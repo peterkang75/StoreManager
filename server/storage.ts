@@ -4073,6 +4073,8 @@ export class DatabaseStorage implements IStorage {
     const allRules = await db.select().from(automationRules).where(eq(automationRules.isActive, true));
 
     return allRules.filter(rule => {
+      // Payroll adjustments prefill the matching Payroll draft on their own; no Execute click.
+      if (rule.actionType === "PAYROLL_ADJUSTMENT") return false;
       const lastExec = rule.lastExecutedAt;
       if (rule.frequency === "WEEKLY") {
         if (!rule.daysOfWeek?.includes(todayDow)) return false;
@@ -4140,14 +4142,9 @@ export class DatabaseStorage implements IStorage {
         }
 
       } else if (rule.actionType === "PAYROLL_ADJUSTMENT") {
-        if (!rule.targetEmployeeId) throw new Error("No target employee set on rule");
-        const payrollList = await this.getPayrolls({ employeeId: rule.targetEmployeeId });
-        if (!payrollList.length) throw new Error("No payroll record found for employee");
-        const latest = payrollList[0];
-        await this.updatePayroll(latest.id, {
-          adjustment: payload.amount,
-          adjustmentReason: payload.reason,
-        });
+        // Used to overwrite the latest SAVED payroll (a past period). Now the Payroll page
+        // prefills the adjustment into the matching period's draft instead.
+        throw new Error("Payroll adjustments are applied automatically in the Payroll draft");
 
       } else if (rule.actionType === "FINANCE_TRANSFER") {
         const transactionType = (payload.transferType ?? "convert").toUpperCase();

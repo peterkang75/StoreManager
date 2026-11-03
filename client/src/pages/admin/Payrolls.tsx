@@ -218,6 +218,29 @@ interface PayrollRow {
   totalAllStoreHours: number; // for display (ratio denominator)
   // Dual-role: employee has a global fixed salary but is paid hourly at THIS store
   isDualRole: boolean;
+  // Set once an Automation Rule prefilled the adjustment, so a manager clearing it sticks
+  autoRuleApplied?: boolean;
+}
+
+type PayrollAdjRule = {
+  actionType: string;
+  frequency: string;
+  isActive: boolean;
+  targetEmployeeId: string | null;
+  targetStoreId: string | null;
+  payload: { amount?: number | string; reason?: string };
+};
+
+// The fortnight paid out around a month's first week: its end date falls from
+// 5 days before to 8 days after the 1st (a 14-day window, so exactly one per month).
+function isFirstWeekPayPeriod(periodEnd: string): boolean {
+  const end = new Date(periodEnd + "T00:00:00");
+  for (let off = -8; off <= 5; off++) {
+    const d = new Date(end);
+    d.setDate(end.getDate() + off);
+    if (d.getDate() === 1) return true;
+  }
+  return false;
 }
 
 interface ApprovedShift {
@@ -240,10 +263,14 @@ function roundTo5(v: number): number {
 // employee attribute updates surface immediately. Manager-authored inputs
 // (adjustment, memo, manual gross/cash split, tax override) are preserved.
 function mergeDraftOverManagerInputs(fresh: PayrollRow, prior: PayrollRow): PayrollRow {
+  // An untouched prior draft (no adjustment, no reason, never auto-filled) lets a
+  // newly matching Automation Rule fill in; anything the manager typed wins.
+  const keepPriorAdj = prior.autoRuleApplied || prior.adjustment !== 0 || !!prior.adjustmentReason;
   const merged: PayrollRow = {
     ...fresh,
-    adjustment: prior.adjustment,
-    adjustmentReason: prior.adjustmentReason,
+    adjustment: keepPriorAdj ? prior.adjustment : fresh.adjustment,
+    adjustmentReason: keepPriorAdj ? prior.adjustmentReason : fresh.adjustmentReason,
+    autoRuleApplied: prior.autoRuleApplied || fresh.autoRuleApplied,
     persistentMemo: prior.persistentMemo,
     taxOverridden: prior.taxOverridden,
     lastEditedField: prior.lastEditedField,
@@ -458,6 +485,17 @@ export function AdminPayrolls() {
     staleTime: 30000,
   });
 
+  // Automation Rules (Payroll Adjustment, Monthly First Week) prefill unsaved drafts.
+  // ADMIN-only endpoint: for other roles the query fails and nothing is prefilled.
+  const { data: automationRules = [] } = useQuery<PayrollAdjRule[]>({
+    queryKey: ["/api/automation-rules"],
+    queryFn: async () => {
+      const res = await fetch("/api/automation-rules");
+      return res.ok ? res.json() : [];
+    },
+    staleTime: 60000,
+  });
+
   // §6.3.12 Back-pay candidates — shifts approved AFTER their period's payroll was created.
   type BackPayShift = {
     shiftTimesheetId: string;
@@ -574,6 +612,40 @@ export function AdminPayrolls() {
     return map;
   }, [approvedShifts, periodStart, periodEnd]);
 
+  // employeeId -> { amount, reason } for rules that apply to this store+period.
+  // A rule without a target store lands on the store where the employee worked
+  // the most approved hours this period, so it is applied once, not per store.
+  const ruleAdjustmentMap = useMemo(() => {
+    const map: Record<string, { amount: number; reason: string }> = {};
+    if (!selectedStoreId || !periodEnd || !isFirstWeekPayPeriod(periodEnd)) return map;
+    for (const rule of automationRules) {
+      if (!rule.isActive || rule.actionType !== "PAYROLL_ADJUSTMENT") continue;
+      if (rule.frequency !== "MONTHLY_FIRST_WEEK" || !rule.targetEmployeeId) continue;
+      const amount = Number(rule.payload?.amount);
+      if (!amount) continue;
+      let storeId = rule.targetStoreId;
+      if (!storeId) {
+        const byStore: Record<string, number> = {};
+        for (const ts of approvedShifts) {
+          if (ts.status !== "APPROVED" || ts.employeeId !== rule.targetEmployeeId) continue;
+          if (ts.date < periodStart || ts.date > periodEnd) continue;
+          const [sh, sm] = ts.actualStartTime.split(":").map(Number);
+          const [eh, em] = ts.actualEndTime.split(":").map(Number);
+          const mins = eh * 60 + em - (sh * 60 + sm);
+          byStore[ts.storeId] = (byStore[ts.storeId] || 0) + (mins < 0 ? mins + 1440 : mins);
+        }
+        storeId = Object.keys(byStore).sort((a, b) => byStore[b] - byStore[a] || a.localeCompare(b))[0] ?? null;
+      }
+      if (storeId !== selectedStoreId) continue;
+      const prev = map[rule.targetEmployeeId];
+      const reason = rule.payload?.reason || "";
+      map[rule.targetEmployeeId] = prev
+        ? { amount: prev.amount + amount, reason: [prev.reason, reason].filter(Boolean).join(", ") }
+        : { amount, reason };
+    }
+    return map;
+  }, [automationRules, approvedShifts, selectedStoreId, periodStart, periodEnd]);
+
   // Build a single PayrollRow from API data + hours maps
   const buildPayrollRow = useCallback(
     (employee: any, payroll: any | null): PayrollRow => {
@@ -674,9 +746,15 @@ export function AdminPayrolls() {
         intercompanyAmount,
         totalAllStoreHours: totalHours,
       };
+      const ruleAdj = ruleAdjustmentMap[employee.id];
+      if (ruleAdj) {
+        base.adjustment = ruleAdj.amount;
+        base.adjustmentReason = ruleAdj.reason;
+        base.autoRuleApplied = true;
+      }
       return recalcRow(base);
     },
-    [approvedHoursMap, totalAllStoreHoursMap],
+    [approvedHoursMap, totalAllStoreHoursMap, ruleAdjustmentMap],
   );
 
   useEffect(() => {
