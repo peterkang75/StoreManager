@@ -1375,16 +1375,22 @@ export function AdminTimesheetApprovals() {
   // ── Approval deadline / lock status for the displayed cycle (+ selected store) ──
   const { data: cycleStatus } = useQuery<{
     cycleStart: string; cycleEnd: string; deadlineMonday: string;
-    closed: boolean; overrideActive: boolean; serverToday: string;
+    closed: boolean; overrideActive: boolean; unlockedStoreIds?: string[]; serverToday: string;
   }>({
     queryKey: ["/api/admin/approvals/cycle-status", cycleStart, storeFilter],
     queryFn: () => fetch(`/api/admin/approvals/cycle-status?cycleStart=${cycleStart}&storeId=${storeFilter}`).then(r => r.json()),
   });
   const isAdmin = currentRole === "ADMIN";
   const cycleClosed = !!cycleStatus?.closed;
-  const overrideActive = !!cycleStatus?.overrideActive;
+  const unlockedStoreIds = cycleStatus?.unlockedStoreIds ?? [];
   // Managers are locked out once a cycle closes, unless the Director opened an
-  // override for the selected store. ADMIN (Director) is never locked.
+  // override for that store. ADMIN (Director) is never locked.
+  const isStoreLocked = (id: string) => cycleClosed && !isAdmin && !unlockedStoreIds.includes(id);
+  // "All stores" view: the Director's unlock is per store, so any re-opened store counts here;
+  // the review modal and the server still enforce the lock store by store.
+  const overrideActive = cycleClosed && (storeFilter === "ALL"
+    ? unlockedStoreIds.length > 0
+    : unlockedStoreIds.includes(storeFilter));
   const approvalsLocked = cycleClosed && !overrideActive && !isAdmin;
 
   const unlockMutation = useMutation({
@@ -1438,7 +1444,7 @@ export function AdminTimesheetApprovals() {
               variant="outline"
               className="h-9 gap-2 text-sm"
               onClick={() => autoFillMutation.mutate()}
-              disabled={autoFillMutation.isPending || approvalsLocked}
+              disabled={autoFillMutation.isPending || approvalsLocked || (cycleClosed && !isAdmin && storeFilter === "ALL")}
               data-testid="button-auto-fill"
             >
               {autoFillMutation.isPending
@@ -1719,7 +1725,7 @@ export function AdminTimesheetApprovals() {
           group={reviewingGroup}
           cycleStart={cycleStart}
           cycleEnd={cycleEnd}
-          locked={approvalsLocked}
+          locked={reviewingGroup.timesheets.some(t => isStoreLocked(t.storeId))}
           onClose={() => setReviewingGroup(null)}
           onSaved={() => setReviewingGroup(null)}
         />

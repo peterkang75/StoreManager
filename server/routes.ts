@@ -6260,12 +6260,20 @@ export async function registerRoutes(
       const overrideActive = storeId && storeId !== "ALL"
         ? !!(await storage.getApprovalOverride(storeId, cycleStart))
         : false;
+      // Per-store list so the "All stores" view can tell which stores the Director re-opened.
+      const unlockedStoreIds: string[] = [];
+      if (closed) {
+        for (const s of await storage.getStores()) {
+          if (await storage.getApprovalOverride(s.id, cycleStart)) unlockedStoreIds.push(s.id);
+        }
+      }
       res.json({
         cycleStart,
         cycleEnd: getPayrollCycleEnd(cycleStart),
         deadlineMonday: getApprovalDeadlineMonday(cycleStart),
         closed,
         overrideActive,
+        unlockedStoreIds,
         serverToday: today,
       });
     } catch (err) {
