@@ -11,7 +11,7 @@ import { NSW_SCHOOL_HOLIDAYS } from "../shared/nswSchoolHolidays";
 import { storeColorFor } from "../shared/storeColors";
 import { extractPdfText, parseInvoiceWithAI, parseUploadedFile, parseInvoiceFromUnknownSender, triageEmail, summarizeTaskFromEmail, translateSummarizeEmail, classifyDocumentForAP } from "./invoiceParser";
 import { parseApDocument, type ApParseResult, type ApStoreProfile } from "./apDocumentParser";
-import { attachOriginalInvoicePdf, invoiceKey, recoverRejectedOriginals } from "./originalInvoice";
+import { attachOriginalInvoicePdf, invoiceKey, looksLikeSalesReport, recoverRejectedOriginals } from "./originalInvoice";
 import { keepStatement, backfillStatements } from "./statementStore";
 import { getDocStatus, refreshDocStatus, startDocStatusRefresh } from "./docStatus";
 import { sweepLineItems, startLineItemSweep } from "./lineItemStore";
@@ -7323,6 +7323,10 @@ export async function registerRoutes(
         // Statement guard: if AI classified as a Statement but returned only 1 row,
         // the grand total was likely grabbed by mistake. Force REVIEW to avoid
         // double-counting the entire statement balance as a single invoice.
+        if (pdfResult && looksLikeSalesReport(pdfResult.text)) {
+          console.warn(`[Webhook] Attachment "${attName}": supplier SALES REPORT (other customers' invoices) — not creating any invoice.`);
+          continue;
+        }
         const isStatementAttachment = parsedItems[0]?.isStatement === true;
         if (isStatementAttachment) keepStatement(pdfResult?.pdfBase64, `webhook:${senderEmail}`);
         if (isStatementAttachment) {

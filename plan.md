@@ -767,3 +767,10 @@ All tables use `varchar` UUID primary keys (`gen_random_uuid()`).
 - [x] 2026-10-29 중복 점검(사장님 요청): 결제됨 ↔ 미결제 중복 없음(Total 6월 Sushi/Sandwich는 매장별 정상). 미결제끼리 진짜 중복 1건 — Number Keepers ASIC Olitin $342(7/19) 같은 PDF가 번호 2개로 2건 → `22 152179916` 휴지통(DELETED, 되살리기 가능), `5X4165597480B` 유지. MULTIZ(QonUS POS 구독) 자동이체 공급처로 변경
 - [ ] 아이디어: 같은 PDF(파일 지문 같음)로 인보이스가 두 건 만들어지면 막거나 경고
 
+- [x] 2026-11-06 Green Star 11/6 명세서 대조(읽기 전용): 인보이스 10건 번호·금액 일치, 잔액만 $3.00 차이(명세서 $6,452.40 / Crew $6,455.40). $3는 2025-12 정산 때 사장님 계산 $457.70과 Green Star 잔액 $454.70의 차이로 생긴 초과 입금 추정(명세서 잔액 역산 기준, 은행 내역 미확인). 데이터 수정 없음.
+- [ ] Crew Green Star 기한일 문제: 미결제 10건 중 5건은 기한일 비어 있고 5건은 인보이스 날짜와 같음(조건은 14일) → 연체 표시 $3,128.40, 명세서 연체 $1,793.40. 입력 경로 미확인.
+
+### 2026-11-27 Yangzi 결제 리스트 정리
+- [x] 원인: 2026-11-11 메일(ETM261111) 첨부 `FDS261110.pdf`가 우리 인보이스가 아니라 Yangzi의 그날 전체 판매 목록(Sales Register — Sushi Naya·Tomoko 등 다른 가게 25곳)이었는데, 웹훅이 25줄을 전부 Sushi 인보이스로 등록(26111001~26111025, $38,560.45, 결제·품목 기록 없음).
+- [x] 운영 조치: 25건 soft-delete(DELETED, previous_status 보존 → Deleted 탭에서 복원 가능, 메모에 사유 기록). 결과 미지급 8건 $3,935.50 = 2026-11-24 기준 Aged Receivables 명세서와 번호·금액 모두 일치.
+- [x] 재발 방지 (2026-11-27): `looksLikeSalesReport()`(originalInvoice.ts — PDF 앞부분에 SALES REGISTER / SALES JOURNAL / SALES BY CUSTOMER) → 웹훅이 그 첨부는 인보이스를 하나도 만들지 않고 건너뜀(로그만). 시험: 문제 파일 FDS261110 걸림, Yangzi 명세서·Escalate 인보이스 통과. 한계: 웹훅 경로만 막음(분류함·재분석 경로는 미적용), 거래처명 검사는 안 함.

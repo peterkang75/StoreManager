@@ -19,6 +19,15 @@ export function looksLikeStatement(text: string): boolean {
 }
 
 /**
+ * A supplier's own sales report (e.g. MYOB "Sales Register Detail") lists every
+ * customer's invoices for the day — none of the rows are ours to pay.
+ * 2026-11-11 Yangzi sent one and 25 other shops' invoices became Sushi AP.
+ */
+export function looksLikeSalesReport(text: string): boolean {
+  return /SALES REGISTER|SALES JOURNAL|SALES BY CUSTOMER/.test(text.toUpperCase().slice(0, 2000));
+}
+
+/**
  * When an invoice number already exists, the incoming PDF used to be dropped.
  * That lost every real invoice whose record had been created first from a
  * statement row. Attach the incoming original when the record has no document,
