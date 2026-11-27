@@ -7301,7 +7301,8 @@ export async function registerRoutes(
           if (!hasOverlap) {
             console.log(`[Webhook] Attachment "${attName}": SUPPLIER MISMATCH — Email→"${currentSupplier.name}" | PDF→"${pdfSupplierName}"`);
             const pdfSupplier = await storage.findSupplierByName(pdfSupplierName);
-            if (pdfSupplier) {
+            // Never redirect to a deactivated row: "Primeline Butchery" (inactive) = Cn Paultry, matched by email.
+            if (pdfSupplier?.active) {
               console.log(`[Webhook] Cross-check: redirecting to known supplier "${pdfSupplier.name}"`);
               currentSupplier = pdfSupplier;
             } else {

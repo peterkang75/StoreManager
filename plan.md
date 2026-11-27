@@ -774,3 +774,8 @@ All tables use `varchar` UUID primary keys (`gen_random_uuid()`).
 - [x] 원인: 2026-11-11 메일(ETM261111) 첨부 `FDS261110.pdf`가 우리 인보이스가 아니라 Yangzi의 그날 전체 판매 목록(Sales Register — Sushi Naya·Tomoko 등 다른 가게 25곳)이었는데, 웹훅이 25줄을 전부 Sushi 인보이스로 등록(26111001~26111025, $38,560.45, 결제·품목 기록 없음).
 - [x] 운영 조치: 25건 soft-delete(DELETED, previous_status 보존 → Deleted 탭에서 복원 가능, 메모에 사유 기록). 결과 미지급 8건 $3,935.50 = 2026-11-24 기준 Aged Receivables 명세서와 번호·금액 모두 일치.
 - [x] 재발 방지 (2026-11-27): `looksLikeSalesReport()`(originalInvoice.ts — PDF 앞부분에 SALES REGISTER / SALES JOURNAL / SALES BY CUSTOMER) → 웹훅이 그 첨부는 인보이스를 하나도 만들지 않고 건너뜀(로그만). 시험: 문제 파일 FDS261110 걸림, Yangzi 명세서·Escalate 인보이스 통과. 한계: 웹훅 경로만 막음(분류함·재분석 경로는 미적용), 거래처명 검사는 안 함.
+
+### 2026-11-27 Primeline Butchery → Cn Paultry 정리 (사장님 지시: 스시·샌드위치 모두)
+- [x] 원인: 웹훅이 메일 주소로 Cn Paultry를 맞게 찾은 뒤, PDF 공급처명 "Primeline Butchery"로 교차확인하면서 **비활성** 공급처 행으로 갈아탐(`findSupplierByName`이 비활성도 반환). 수정: 교차확인 재지정은 활성 공급처일 때만(routes.ts 웹훅 Step 6).
+- [x] 운영 조치: Primeline 이름 미지급 40건 → 29건 Cn Paultry로 이동(매장은 PDF 받는 곳과 모두 일치), 11건은 Cn Paultry에 같은 번호가 이미 있어 Primeline 사본 DELETED + Cn 기록에 원본 PDF 부착(금액·상태 불변). Cn 기록 매장 정정: INV-20261106-0017·1108-0017·1110-0001·1110-0013·1112-0009·1112-0019 스시→샌드위치, INV-0006 빈칸→샌드위치. 결과 Cn Paultry 미지급 36건 $1,605.58, Primeline 잔여 0.
+- [ ] 사장님 확인: INV-20261106-0017($57.78)·INV-20261108-0017($66.66)은 Crew에 11/15 지급으로 되어 있으나, Primeline 11/23자 샌드위치 미지급 내역에 아직 미지급으로 나옴 → 실제 이체 여부 확인 필요(매장을 스시로 잘못 알고 처리했을 가능성).
