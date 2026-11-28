@@ -49,7 +49,7 @@ const T = {
     counted: (when: string, who: string | null) => `${when}${who ? ` · ${who}` : ""} 셈`, notCounted: "아직 안 셈",
     orderHelp: "주문 칸엔 바로 전 주문 수량이 들어 있습니다. 재고를 넣으면 인보이스로 본 평균 사용량(학기·방학 구분)과 배달 간격으로 계산한 추천 수량으로 바뀝니다. 비우거나 0이면 주문하지 않습니다.", qty: "주문",
     pickSupplier: "주문할 공급처를 고르세요.", backToSuppliers: "← 공급처 목록", lastOrder: (d: string) => `지난 주문 ${d}`, noOrderYet: "주문 기록 없음",
-    usageHelp: "주당 사용량은 인보이스 단위로 넣으세요. 비워 두면 회색 숫자(지난 1년 이 매장 인보이스 주 평균)로 추천합니다. 과거와 달라졌을 때만 넣으세요. 공급처마다 위쪽에서 배달 요일을 고르세요.",
+    settingsHelp: "이 공급처의 주문·배달 요일, 주문 방식, 품목별 주당 사용량을 정합니다.", usageTitle: "주당 사용량", usageHelp: "품목마다 한 주에 쓰는 양을 주문 단위로 넣으세요. 비워 두면 회색 숫자(지난 1년 이 매장 인보이스 평균)를 씁니다. 달라졌을 때만 넣으세요.",
     toOrder: (n: number) => `주문할 품목 ${n}개`, stock: "재고", suggest: "추천 주문", termWk: "학기 주당", holWk: "방학 주당",
     cover: ["한 번 주문으로", "주 분량"], orderDays: "배달 요일", dows: ["일", "월", "화", "수", "목", "금", "토"], orderDaysHelp: "배달 요일을 고르면, 지금 주문이 다음 배달로 와서 그다음 배달까지 버틸 양을 추천합니다. 안 고르면 '주 분량'(비우면 보통 배달 간격)을 씁니다.", placeDays: "주문 요일", how: "주문 방식", methods: { "": "정하지 않음", sms: "문자", website: "웹사이트", email: "이메일", ordermentum: "Ordermentum" } as Record<string, string>, phone: "전화번호", site: "웹사이트 주소", mail: "메일 주소", login: "아이디", password: "비밀번호", pwSaved: "저장됨 · 바꾸려면 새로 입력", savedHow: "주문 방식을 저장했습니다", orderEmail: "주문 메일", noEmail: "주문 메일 없음 (사장님께 요청)", makeOrder: "주문 보내기",
     savedEmail: "주문 메일 주소를 저장했습니다", saveFail: "저장하지 못했습니다", badNum: "0 이상의 숫자로 넣어 주세요", badCover: "주 분량은 0~12 사이로 넣어 주세요",
@@ -73,7 +73,7 @@ const T = {
     counted: (when: string, who: string | null) => `Counted ${when}${who ? ` by ${who}` : ""}`, notCounted: "Not counted yet",
     orderHelp: "Order shows the previous order. Enter stock and it changes to a suggested amount from average use (invoices, term vs holidays) and the usual delivery gap. Blank or 0 = not ordered.", qty: "Order",
     pickSupplier: "Pick a supplier to order from.", backToSuppliers: "← Suppliers", lastOrder: (d: string) => `Last order ${d}`, noOrderYet: "No orders yet",
-    usageHelp: "Weekly usage in the invoice unit. Left blank, the grey number (this store's invoice weekly average, last year) is used. Fill in only when it has changed. Pick each supplier's delivery days above.",
+    settingsHelp: "When this supplier takes orders and delivers, how to order, and each item's weekly usage.", usageTitle: "Weekly usage", usageHelp: "How much of each item the store uses a week, in the order unit. Left blank, the grey number (this store's invoice average, last year) is used — fill in only when it has changed.",
     toOrder: (n: number) => `${n} to order`, stock: "Stock", suggest: "Suggested", termWk: "Term / wk", holWk: "Holidays / wk",
     cover: ["One order covers", "weeks"], orderDays: "Delivery days", dows: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] /* two letters fit seven buttons on a phone */, orderDaysHelp: "With delivery days set, the suggestion lasts from the next delivery to the one after. Otherwise the weeks below (or the usual delivery gap) are used.", placeDays: "Order days", how: "Order by", methods: { "": "Not set", sms: "Text", website: "Website", email: "Email", ordermentum: "Ordermentum" } as Record<string, string>, phone: "Phone number", site: "Website address", mail: "Email address", login: "Login ID", password: "Password", pwSaved: "Saved · type a new one to change", savedHow: "Order method saved", orderEmail: "Order email", noEmail: "No order email (ask the owner)", makeOrder: "Send order",
     savedEmail: "Order email saved", saveFail: "Couldn't save", badNum: "Enter a number of 0 or more", badCover: "Weeks must be between 0 and 12",
@@ -217,7 +217,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
           )}
         </div>
       )}
-      <p className="text-xs text-muted-foreground">{!supplierPick ? t.pickSupplier : mode === "usage" ? t.usageHelp : perms.canOrder ? t.orderHelp : t.countHelp}</p>
+      <p className="text-xs text-muted-foreground">{!supplierPick ? t.pickSupplier : mode === "usage" ? t.settingsHelp : perms.canOrder ? t.orderHelp : t.countHelp}</p>
       {!supplierPick && !isLoading && (
         <div className="grid gap-2 sm:grid-cols-2">
           {blocks.map(b => (
@@ -280,6 +280,12 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                   </div>
                 )}
               </div>
+              {mode === "usage" && (
+                <div className="border-b bg-muted/30 px-3 py-2">
+                  <p className="text-sm font-medium">{t.usageTitle}</p>
+                  <p className="text-[11px] text-muted-foreground">{t.usageHelp}</p>
+                </div>
+              )}
               <div className="divide-y">
                 {lines.map(({ it, q }) => (
                   <div key={it.productId} className={`flex items-center gap-x-3 gap-y-1.5 px-3 py-2 text-sm ${mode === "usage" ? "flex-wrap" : ""}`}>
