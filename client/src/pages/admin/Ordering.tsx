@@ -19,7 +19,7 @@ type Item = {
   termWeekly: number | null; holidayWeekly: number | null; hintTerm: number | null; hintHoliday: number | null;
   stock: number | null; stockAt: string | null; stockBy: string | null;
 };
-type SupplierBlock = { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; prevOrderDate: string | null; items: Item[] };
+type SupplierBlock = { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; coverAuto: boolean; prevOrderDate: string | null; items: Item[] };
 type Check = "pending" | "match" | "diff" | "no_items" | "unmatched";
 type CheckLine = { name: string; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null };
 type SentOrder = { id: string; supplierName: string; status: "sent" | "failed" | "sending"; channel: "email" | "manual"; toEmail: string | null; error: string | null;
@@ -39,7 +39,7 @@ const T = {
     loading: "불러오는 중…", empty: "이 매장 인보이스에서 읽은 상품이 없습니다.", noneSet: "아직 주당 사용량을 정한 상품이 없습니다. '주당 사용량'에서 먼저 정하세요.",
     countHelp: "남은 양을 인보이스 단위(박스, 병 등)로 넣으세요. 넣는 즉시 저장됩니다.",
     counted: (when: string, who: string | null) => `${when}${who ? ` · ${who}` : ""} 셈`, notCounted: "아직 안 셈",
-    orderHelp: "주문 칸엔 바로 전 주문 수량이 들어 있습니다. 재고를 넣으면 주당 사용량으로 계산한 추천 수량으로 바뀝니다. 비우거나 0이면 주문하지 않습니다.", qty: "주문",
+    orderHelp: "주문 칸엔 바로 전 주문 수량이 들어 있습니다. 재고를 넣으면 인보이스로 본 평균 사용량(학기·방학 구분)과 배달 간격으로 계산한 추천 수량으로 바뀝니다. 비우거나 0이면 주문하지 않습니다.", qty: "주문",
     pickSupplier: "주문할 공급처를 고르세요.", backToSuppliers: "← 공급처 목록", lastOrder: (d: string) => `지난 주문 ${d}`, noOrderYet: "주문 기록 없음",
     usageHelp: "주당 사용량은 인보이스 단위로 넣으세요. 회색 숫자는 지난 1년 동안 이 매장이 산 양의 주 평균(참고용)입니다.",
     toOrder: (n: number) => `주문할 품목 ${n}개`, stock: "재고", suggest: "추천 주문", termWk: "학기 주당", holWk: "방학 주당",
@@ -63,7 +63,7 @@ const T = {
     loading: "Loading…", empty: "No items for this store yet.", noneSet: "No weekly usage set yet. Set it under 'Weekly usage' first.",
     countHelp: "Enter what's left, in the invoice unit (cartons, bottles…). Saved straight away.",
     counted: (when: string, who: string | null) => `Counted ${when}${who ? ` by ${who}` : ""}`, notCounted: "Not counted yet",
-    orderHelp: "Order shows the previous order. Enter stock and it changes to the suggested amount from weekly usage. Blank or 0 = not ordered.", qty: "Order",
+    orderHelp: "Order shows the previous order. Enter stock and it changes to a suggested amount from average use (invoices, term vs holidays) and the usual delivery gap. Blank or 0 = not ordered.", qty: "Order",
     pickSupplier: "Pick a supplier to order from.", backToSuppliers: "← Suppliers", lastOrder: (d: string) => `Last order ${d}`, noOrderYet: "No orders yet",
     usageHelp: "Weekly usage in the invoice unit. Grey numbers are this store's average weekly purchase over the last year (a guide only).",
     toOrder: (n: number) => `${n} to order`, stock: "Stock", suggest: "Suggested", termWk: "Term / wk", holWk: "Holidays / wk",
@@ -144,7 +144,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
   };
 
   const holiday = sheet?.season === "HOLIDAY";
-  const weeklyOf = (i: Item) => (holiday ? i.holidayWeekly : i.termWeekly);
+  const weeklyOf = (i: Item) => (holiday ? i.holidayWeekly ?? i.hintHoliday : i.termWeekly ?? i.hintTerm); // owner's number, else invoice average
   const newestFirst = (a: string | null, b: string | null) => (b ?? "").localeCompare(a ?? "");
   // most recently bought first, suppliers by their latest purchase
   const blocks = useMemo(() => (sheet?.suppliers ?? [])
@@ -158,6 +158,8 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
     const v = q ?? it.prevQty;
     return v ? String(v) : "";
   };
+  const isSuggested = (it: Item, coverWeeks: number) =>
+    orderQty[it.productId] === undefined && stockTouched.has(it.productId) && suggestQty(weeklyOf(it), coverWeeks, it.stock) != null;
 
   return (
     <div className="flex flex-col gap-3">
@@ -249,7 +251,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                             onChange={e => setCounts(c => ({ ...c, [it.productId]: e.target.value }))}
                             onBlur={e => { if (counts[it.productId] !== undefined) saveStock(it, num(e.target.value)); }} data-testid={`input-order-stock-${it.productId}`} />
                         </label>
-                        <label className="text-[11px] font-medium text-foreground">{t.qty}
+                        <label className="text-[11px] font-medium text-foreground">{isSuggested(it, b.coverWeeks) ? t.suggest : t.qty}
                           <Input className="h-10 w-16 text-center text-base font-semibold" inputMode="decimal" value={q}
                             onChange={e => setOrderQty(o => ({ ...o, [it.productId]: e.target.value }))} data-testid={`input-order-qty-${it.productId}`} />
                         </label>

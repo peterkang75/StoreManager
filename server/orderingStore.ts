@@ -61,6 +61,20 @@ export async function orderingSheet(storeId: string) {
   const cover = new Map<string, number>(((await db.execute(sql`
     SELECT supplier_id, cover_weeks FROM ordering_supplier_settings WHERE store_id = ${storeId}`)) as any).rows
     .map((r: any) => [r.supplier_id, Number(r.cover_weeks)]));
+  // Without a set value, one order covers the usual gap between deliveries:
+  // the median gap between this store's invoice days from that supplier, last 90 days.
+  const days: any[] = ((await db.execute(sql`
+    SELECT p.supplier_id, array_agg(DISTINCT pp.price_date ORDER BY pp.price_date) AS days
+    FROM product_prices pp JOIN supplier_products p ON p.id = pp.product_id
+    LEFT JOIN supplier_invoices i ON i.id = pp.invoice_id
+    WHERE pp.store_id = ${storeId} AND pp.price_date >= ${addDays(sydneyToday(), -90)} AND i.status IS DISTINCT FROM 'DELETED'
+    GROUP BY 1`)) as any).rows;
+  const autoCover = new Map<string, number>();
+  for (const r of days) {
+    const d: string[] = (r.days ?? []).map(String);
+    const gaps = d.slice(1).map((x, i) => (Date.parse(x) - Date.parse(d[i])) / 86400000).sort((a, b) => a - b);
+    if (gaps.length) autoCover.set(r.supplier_id, Math.round((gaps[Math.floor(gaps.length / 2)] / 7) * 100) / 100);
+  }
 
   // Default order = the previous order from that supplier: its latest invoice day for this
   // store, or the latest order sent from Crew when that is as new (invoices can arrive late).
@@ -93,9 +107,9 @@ export async function orderingSheet(storeId: string) {
     return b && (!a || b.day >= a.day) ? b : a;
   };
 
-  const suppliers = new Map<string, { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; prevOrderDate: string | null; items: any[] }>();
+  const suppliers = new Map<string, { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; coverAuto: boolean; prevOrderDate: string | null; items: any[] }>();
   for (const r of rows) {
-    const sup = suppliers.get(r.supplier_id) ?? suppliers.set(r.supplier_id, { supplierId: r.supplier_id, supplierName: r.supplier_name, orderEmail: r.order_email ?? null, coverWeeks: cover.get(r.supplier_id) ?? 1, prevOrderDate: prevOf(r.supplier_id)?.day ?? null, items: [] }).get(r.supplier_id)!;
+    const sup = suppliers.get(r.supplier_id) ?? suppliers.set(r.supplier_id, { supplierId: r.supplier_id, supplierName: r.supplier_name, orderEmail: r.order_email ?? null, coverWeeks: cover.get(r.supplier_id) ?? autoCover.get(r.supplier_id) ?? 1, coverAuto: !cover.has(r.supplier_id) && autoCover.has(r.supplier_id), prevOrderDate: prevOf(r.supplier_id)?.day ?? null, items: [] }).get(r.supplier_id)!;
     const unit = r.last_unit ?? r.unit;
     const h = hint(r.id);
     sup.items.push({
