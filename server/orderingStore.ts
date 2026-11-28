@@ -4,6 +4,7 @@ import { storage } from "./storage";
 import { classifyWeekSeason, type Season } from "@shared/rosterCaps";
 import { parsePack } from "@shared/packSize";
 import { coverDays } from "@shared/orderQty";
+import { seal } from "./gmailInbox";
 
 // Ordering stage C-1/2: per store, how much of each product is used a week in
 // school term and in holidays (in the product's invoice unit: boxes, bottles…),
@@ -60,9 +61,10 @@ export async function orderingSheet(storeId: string) {
   };
 
   const settings: any[] = ((await db.execute(sql`
-    SELECT supplier_id, cover_weeks, order_days FROM ordering_supplier_settings WHERE store_id = ${storeId}`)) as any).rows;
+    SELECT supplier_id, cover_weeks, order_days, place_days, order_method, order_target, order_login, order_password IS NOT NULL AS has_password FROM ordering_supplier_settings WHERE store_id = ${storeId}`)) as any).rows;
   const cover = new Map<string, number>(settings.filter(r => r.cover_weeks != null).map(r => [r.supplier_id, Number(r.cover_weeks)]));
   const orderDays = new Map<string, number[]>(settings.filter(r => r.order_days?.length).map(r => [r.supplier_id, r.order_days.map(Number)]));
+  const how = new Map<string, any>(settings.map(r => [r.supplier_id, r]));
   // Without a set value, one order covers the usual gap between deliveries:
   // the median gap between this store's invoice days from that supplier, last 90 days.
   const days: any[] = ((await db.execute(sql`
@@ -117,10 +119,12 @@ export async function orderingSheet(storeId: string) {
     return b && (!a || b.day >= a.day) ? b : a;
   };
 
-  const suppliers = new Map<string, { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; coverAuto: boolean; orderDays: number[]; prevOrderDate: string | null; items: any[] }>();
+  const suppliers = new Map<string, { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; prevOrderDate: string | null; items: any[] }>();
   for (const r of rows) {
     const sup = suppliers.get(r.supplier_id) ?? suppliers.set(r.supplier_id, { supplierId: r.supplier_id, supplierName: r.supplier_name, orderEmail: r.order_email ?? null, coverWeeks: coverFor(r.supplier_id), coverAuto: !orderDays.has(r.supplier_id) && !cover.has(r.supplier_id) && autoCover.has(r.supplier_id),
-      orderDays: orderDays.get(r.supplier_id) ?? [], prevOrderDate: prevOf(r.supplier_id)?.day ?? null, items: [] }).get(r.supplier_id)!;
+      orderDays: orderDays.get(r.supplier_id) ?? [], placeDays: (how.get(r.supplier_id)?.place_days ?? []).map(Number),
+      orderMethod: how.get(r.supplier_id)?.order_method ?? null, orderTarget: how.get(r.supplier_id)?.order_target ?? null, orderLogin: how.get(r.supplier_id)?.order_login ?? null, hasPassword: !!how.get(r.supplier_id)?.has_password,
+      prevOrderDate: prevOf(r.supplier_id)?.day ?? null, items: [] }).get(r.supplier_id)!;
     const unit = r.last_unit ?? r.unit;
     const h = hint(r.id);
     sup.items.push({
@@ -146,11 +150,24 @@ export async function setUsage(storeId: string, productId: string, termWeekly: n
     ON CONFLICT (store_id, product_id) DO UPDATE SET term_weekly = EXCLUDED.term_weekly, holiday_weekly = EXCLUDED.holiday_weekly, updated_at = now()`);
 }
 
-export async function setOrderDays(storeId: string, supplierId: string, days: number[]) {
+// kind "delivery" = days the goods arrive (drives the suggestion), "order" = days the order is placed
+export async function setOrderDays(storeId: string, supplierId: string, days: number[], kind: "delivery" | "order" = "delivery") {
+  const col = sql.raw(kind === "order" ? "place_days" : "order_days");
   await db.execute(sql`
-    INSERT INTO ordering_supplier_settings (store_id, supplier_id, cover_weeks, order_days)
+    INSERT INTO ordering_supplier_settings (store_id, supplier_id, cover_weeks, ${col})
     VALUES (${storeId}, ${supplierId}, NULL, ${days.length ? sql`ARRAY[${sql.join(days.map(d => sql`${d}`), sql`, `)}]::int[]` : sql`NULL`})
-    ON CONFLICT (store_id, supplier_id) DO UPDATE SET order_days = EXCLUDED.order_days`);
+    ON CONFLICT (store_id, supplier_id) DO UPDATE SET ${col} = EXCLUDED.${col}`);
+}
+
+export const ORDER_METHODS = ["sms", "website", "email", "ordermentum"] as const;
+// password: undefined keeps the saved one, "" clears it, anything else is sealed; it is never read back to a screen
+export async function setOrderMethod(storeId: string, supplierId: string, m: { method: string | null; target: string | null; login: string | null; password?: string }) {
+  const pw = m.password === undefined ? undefined : m.password === "" ? null : seal(m.password);
+  await db.execute(sql`
+    INSERT INTO ordering_supplier_settings (store_id, supplier_id, cover_weeks, order_method, order_target, order_login, order_password)
+    VALUES (${storeId}, ${supplierId}, NULL, ${m.method}, ${m.target}, ${m.login}, ${pw ?? null})
+    ON CONFLICT (store_id, supplier_id) DO UPDATE SET order_method = EXCLUDED.order_method, order_target = EXCLUDED.order_target, order_login = EXCLUDED.order_login,
+      order_password = CASE WHEN ${pw !== undefined} THEN EXCLUDED.order_password ELSE ordering_supplier_settings.order_password END`);
 }
 
 export async function setCoverWeeks(storeId: string, supplierId: string, coverWeeks: number) {

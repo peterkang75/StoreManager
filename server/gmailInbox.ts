@@ -18,13 +18,13 @@ const GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me";
 
 // ── refresh token at rest: AES-256-GCM, key from the server's secrets ─────────
 const key = () => createHash("sha256").update(process.env.SESSION_SECRET || process.env.GOOGLE_CLIENT_SECRET || "").digest();
-function seal(plain: string): string {
+export function seal(plain: string): string {
   const iv = randomBytes(12);
   const c = createCipheriv("aes-256-gcm", key(), iv);
   const enc = Buffer.concat([c.update(plain, "utf8"), c.final()]);
   return [iv, c.getAuthTag(), enc].map(b => b.toString("base64")).join(".");
 }
-function unseal(sealed: string): string {
+export function unseal(sealed: string): string {
   const [iv, tag, enc] = sealed.split(".").map(s => Buffer.from(s, "base64"));
   const d = createDecipheriv("aes-256-gcm", key(), iv);
   d.setAuthTag(tag);

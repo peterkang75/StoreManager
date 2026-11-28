@@ -315,6 +315,13 @@ const STATEMENTS: string[] = [
   // weekdays the supplier delivers to this store (0 = Sun); a row may hold only these, so cover can be empty
   `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS order_days int[]`,
   `ALTER TABLE ordering_supplier_settings ALTER COLUMN cover_weeks DROP NOT NULL`,
+  // how this store orders from the supplier: sms | website | email | ordermentum, the number/address/URL,
+  // the login, the password sealed (AES-GCM, never sent back to a screen), and the weekdays orders are placed
+  `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS order_method text`,
+  `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS order_target text`,
+  `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS order_login text`,
+  `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS order_password text`,
+  `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS place_days int[]`,
   // Ordering C-3: where a supplier takes orders (kept apart from the invoice sender
   // addresses), and every order sent, with its lines and the stock counted then.
   `ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS order_email text`,

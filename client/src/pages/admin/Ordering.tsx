@@ -19,7 +19,7 @@ type Item = {
   termWeekly: number | null; holidayWeekly: number | null; hintTerm: number | null; hintHoliday: number | null;
   stock: number | null; stockAt: string | null; stockBy: string | null;
 };
-type SupplierBlock = { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; coverAuto: boolean; orderDays: number[]; prevOrderDate: string | null; items: Item[] };
+type SupplierBlock = { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; prevOrderDate: string | null; items: Item[] };
 type Check = "pending" | "match" | "diff" | "no_items" | "unmatched";
 type CheckLine = { name: string; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null };
 type SentOrder = { id: string; supplierName: string; status: "sent" | "failed" | "sending"; channel: "email" | "manual"; toEmail: string | null; error: string | null;
@@ -43,7 +43,7 @@ const T = {
     pickSupplier: "주문할 공급처를 고르세요.", backToSuppliers: "← 공급처 목록", lastOrder: (d: string) => `지난 주문 ${d}`, noOrderYet: "주문 기록 없음",
     usageHelp: "주당 사용량은 인보이스 단위로 넣으세요. 비워 두면 회색 숫자(지난 1년 이 매장 인보이스 주 평균)로 추천합니다. 과거와 달라졌을 때만 넣으세요. 공급처마다 위쪽에서 배달 요일을 고르세요.",
     toOrder: (n: number) => `주문할 품목 ${n}개`, stock: "재고", suggest: "추천 주문", termWk: "학기 주당", holWk: "방학 주당",
-    cover: ["한 번 주문으로", "주 분량"], orderDays: "배달 요일", dows: ["일", "월", "화", "수", "목", "금", "토"], orderDaysHelp: "배달 요일을 고르면, 지금 주문이 다음 배달로 와서 그다음 배달까지 버틸 양을 추천합니다. 안 고르면 '주 분량'(비우면 보통 배달 간격)을 씁니다.", orderEmail: "주문 메일", noEmail: "주문 메일 없음 (사장님께 요청)", makeOrder: "주문 보내기",
+    cover: ["한 번 주문으로", "주 분량"], orderDays: "배달 요일", dows: ["일", "월", "화", "수", "목", "금", "토"], orderDaysHelp: "배달 요일을 고르면, 지금 주문이 다음 배달로 와서 그다음 배달까지 버틸 양을 추천합니다. 안 고르면 '주 분량'(비우면 보통 배달 간격)을 씁니다.", placeDays: "주문 요일", how: "주문 방식", methods: { "": "정하지 않음", sms: "문자", website: "웹사이트", email: "이메일", ordermentum: "Ordermentum" } as Record<string, string>, phone: "전화번호", site: "웹사이트 주소", mail: "메일 주소", login: "아이디", password: "비밀번호", pwSaved: "저장됨 · 바꾸려면 새로 입력", savedHow: "주문 방식을 저장했습니다", orderEmail: "주문 메일", noEmail: "주문 메일 없음 (사장님께 요청)", makeOrder: "주문 보내기",
     savedEmail: "주문 메일 주소를 저장했습니다", saveFail: "저장하지 못했습니다", badNum: "0 이상의 숫자로 넣어 주세요", badCover: "주 분량은 0~12 사이로 넣어 주세요",
     dlgTitle: (s: string) => `${s} 주문서`, dlgHelp: "추천 주문량이 채워져 있습니다. 필요하면 고치세요. 비우거나 0이면 빠집니다.", note: "메모 (선택)",
     to: "받는 곳", subject: "제목", noTo: "주문 메일 주소 없음 — 메일로는 못 보냅니다. 복사해서 Ordermentum이나 문자로 보내세요.",
@@ -67,7 +67,7 @@ const T = {
     pickSupplier: "Pick a supplier to order from.", backToSuppliers: "← Suppliers", lastOrder: (d: string) => `Last order ${d}`, noOrderYet: "No orders yet",
     usageHelp: "Weekly usage in the invoice unit. Left blank, the grey number (this store's invoice weekly average, last year) is used. Fill in only when it has changed. Pick each supplier's delivery days above.",
     toOrder: (n: number) => `${n} to order`, stock: "Stock", suggest: "Suggested", termWk: "Term / wk", holWk: "Holidays / wk",
-    cover: ["One order covers", "weeks"], orderDays: "Delivery days", dows: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], orderDaysHelp: "With delivery days set, the suggestion lasts from the next delivery to the one after. Otherwise the weeks below (or the usual delivery gap) are used.", orderEmail: "Order email", noEmail: "No order email (ask the owner)", makeOrder: "Send order",
+    cover: ["One order covers", "weeks"], orderDays: "Delivery days", dows: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], orderDaysHelp: "With delivery days set, the suggestion lasts from the next delivery to the one after. Otherwise the weeks below (or the usual delivery gap) are used.", placeDays: "Order days", how: "Order by", methods: { "": "Not set", sms: "Text", website: "Website", email: "Email", ordermentum: "Ordermentum" } as Record<string, string>, phone: "Phone number", site: "Website address", mail: "Email address", login: "Login ID", password: "Password", pwSaved: "Saved · type a new one to change", savedHow: "Order method saved", orderEmail: "Order email", noEmail: "No order email (ask the owner)", makeOrder: "Send order",
     savedEmail: "Order email saved", saveFail: "Couldn't save", badNum: "Enter a number of 0 or more", badCover: "Weeks must be between 0 and 12",
     dlgTitle: (s: string) => `Order: ${s}`, dlgHelp: "Suggested quantities are filled in — change them if needed. Blank or 0 is left out.", note: "Note (optional)",
     to: "To", subject: "Subject", noTo: "No order email — can't send by email. Copy it into Ordermentum or a text message.",
@@ -138,10 +138,24 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
     if (weeks == null || !(weeks > 0 && weeks <= 12)) { toast({ title: t.badCover, variant: "destructive" }); return; }
     try { await apiRequest("PUT", `${key}/cover`, { supplierId: b.supplierId, coverWeeks: weeks }); refresh(); } catch (e) { fail(e); }
   };
-  const toggleOrderDay = async (b: SupplierBlock, d: number) => {
-    const days = b.orderDays.includes(d) ? b.orderDays.filter(x => x !== d) : [...b.orderDays, d];
-    try { await apiRequest("PUT", `${key}/order-days`, { supplierId: b.supplierId, days }); refresh(); } catch (e) { fail(e); }
+  const toggleOrderDay = async (b: SupplierBlock, d: number, kind: "delivery" | "order" = "delivery") => {
+    const cur = kind === "order" ? b.placeDays : b.orderDays;
+    const days = cur.includes(d) ? cur.filter(x => x !== d) : [...cur, d];
+    try { await apiRequest("PUT", `${key}/order-days`, { supplierId: b.supplierId, days, kind }); refresh(); } catch (e) { fail(e); }
   };
+  // the password is write-only: sent only when typed, never shown again
+  const saveHow = async (b: SupplierBlock, patch: { method?: string | null; target?: string; login?: string; password?: string }) => {
+    const next = { method: b.orderMethod, target: b.orderTarget ?? "", login: b.orderLogin ?? "", ...patch };
+    if (patch.password === undefined && next.method === b.orderMethod && next.target === (b.orderTarget ?? "") && next.login === (b.orderLogin ?? "")) return;
+    try { await apiRequest("PUT", `${key}/order-method`, { supplierId: b.supplierId, ...next }); refresh(); toast({ title: t.savedHow }); } catch (e) { fail(e); }
+  };
+  const dayButtons = (b: SupplierBlock, kind: "delivery" | "order") => [1, 2, 3, 4, 5, 6, 0].map(d => {
+    const on = (kind === "order" ? b.placeDays : b.orderDays).includes(d);
+    return (
+      <button key={d} type="button" aria-pressed={on} onClick={() => toggleOrderDay(b, d, kind)} data-testid={`button-${kind}-day-${b.supplierId}-${d}`}
+        className={`h-7 min-w-8 rounded border px-1.5 ${on ? "bg-primary text-primary-foreground border-primary" : "text-muted-foreground"}`}>{t.dows[d]}</button>
+    );
+  });
   const saveOrderEmail = async (b: SupplierBlock, email: string) => {
     if (email.trim() === (b.orderEmail ?? "")) return;
     try { await apiRequest("PUT", `/api/ordering/supplier/${b.supplierId}/email`, { email: email.trim() }); refresh(); toast({ title: t.savedEmail }); } catch (e) { fail(e); }
@@ -230,16 +244,32 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                           onBlur={e => saveOrderEmail(b, e.target.value)} data-testid={`input-order-email-${b.supplierId}`} />
                       </label>
                     ) : <span className="text-muted-foreground">{b.orderEmail ? `${t.orderEmail}: ${b.orderEmail}` : t.noEmail}</span>}
-                    <div className="flex items-center gap-1" title={t.orderDaysHelp}>{t.orderDays}
-                      {[1, 2, 3, 4, 5, 6, 0].map(d => (
-                        <button key={d} type="button" aria-pressed={b.orderDays.includes(d)} onClick={() => toggleOrderDay(b, d)} data-testid={`button-order-day-${b.supplierId}-${d}`}
-                          className={`h-7 min-w-8 rounded border px-1.5 ${b.orderDays.includes(d) ? "bg-primary text-primary-foreground border-primary" : "text-muted-foreground"}`}>{t.dows[d]}</button>
-                      ))}
-                    </div>
+                    <div className="flex items-center gap-1">{t.placeDays}{dayButtons(b, "order")}</div>
+                    <div className="flex items-center gap-1" title={t.orderDaysHelp}>{t.orderDays}{dayButtons(b, "delivery")}</div>
                     {b.orderDays.length === 0 && <label className="flex items-center gap-1.5">{t.cover[0]}
                       <Input key={`${b.supplierId}-${b.coverWeeks}`} className="h-7 w-14 text-right" inputMode="decimal" defaultValue={String(b.coverWeeks)}
                         onBlur={e => saveCover(b, num(e.target.value))} data-testid={`input-cover-${b.supplierId}`} />{t.cover[1]}
                     </label>}
+                    <div className="flex w-full flex-wrap items-center gap-2">
+                      <label className="flex items-center gap-1.5">{t.how}
+                        <Select value={b.orderMethod ?? ""} onValueChange={v => saveHow(b, { method: v || null })}>
+                          <SelectTrigger className="h-7 w-36 text-xs" data-testid={`select-order-method-${b.supplierId}`}><SelectValue placeholder={t.methods[""]} /></SelectTrigger>
+                          <SelectContent>{["sms", "website", "email", "ordermentum"].map(m => <SelectItem key={m} value={m}>{t.methods[m]}</SelectItem>)}</SelectContent>
+                        </Select>
+                      </label>
+                      {(b.orderMethod === "sms" || b.orderMethod === "website" || b.orderMethod === "email") && (
+                        <Input key={`${b.supplierId}-t-${b.orderTarget}`} className="h-7 w-56 text-xs" aria-label={b.orderMethod === "sms" ? t.phone : b.orderMethod === "email" ? t.mail : t.site}
+                          placeholder={b.orderMethod === "sms" ? t.phone : b.orderMethod === "email" ? t.mail : t.site} type={b.orderMethod === "sms" ? "tel" : b.orderMethod === "email" ? "email" : "url"}
+                          defaultValue={b.orderTarget ?? ""} onBlur={e => saveHow(b, { target: e.target.value.trim() })} data-testid={`input-order-target-${b.supplierId}`} />
+                      )}
+                      {(b.orderMethod === "website" || b.orderMethod === "ordermentum") && (<>
+                        <Input key={`${b.supplierId}-l-${b.orderLogin}`} className="h-7 w-44 text-xs" aria-label={t.login} placeholder={t.login} autoComplete="off"
+                          defaultValue={b.orderLogin ?? ""} onBlur={e => saveHow(b, { login: e.target.value.trim() })} data-testid={`input-order-login-${b.supplierId}`} />
+                        <Input key={`${b.supplierId}-p-${b.hasPassword}`} className="h-7 w-56 text-xs" type="password" autoComplete="new-password" aria-label={t.password}
+                          placeholder={b.hasPassword ? t.pwSaved : t.password}
+                          onBlur={e => { const v = e.target.value; if (v) { e.target.value = ""; saveHow(b, { password: v }); } }} data-testid={`input-order-password-${b.supplierId}`} />
+                      </>)}
+                    </div>
                   </div>
                 )}
               </div>

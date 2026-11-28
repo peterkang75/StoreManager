@@ -21,7 +21,7 @@ import { startAutoPaySweep } from "./autoPay";
 import { syncProducts, startProductSync, listProducts, productHistory, createManualProduct, addManualPrice, updateProduct, listGroups, createGroup, renameGroup, deleteGroup, suggestGroups, hiddenSuggestions, setSuggestionHidden } from "./productStore";
 import { fetchLinkedPdfs, backfillLinkedPdfs } from "./linkedPdf";
 import { gmailConfigured, gmailAuthUrl, gmailCallback, gmailDisconnect, gmailStatus, pollGmail, startGmailPoll, backfillGmail, claimMessageId } from "./gmailInbox";
-import { orderingSheet, orderingPerms, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
+import { orderingSheet, orderingPerms, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
 import { sendPlainEmail } from "./mailer";
 import {
   insertStoreSchema,
@@ -4567,7 +4567,22 @@ export async function registerRoutes(
     const days = req.body?.days;
     if (typeof req.body?.supplierId !== "string" || !Array.isArray(days) || !days.every((d: any) => Number.isInteger(d) && d >= 0 && d <= 6))
       return res.status(400).json({ error: "supplierId and days (weekday numbers 0-6) are required" });
-    try { await setOrderDays(req.params.storeId, req.body.supplierId, Array.from(new Set<number>(days)).sort()); res.json({ ok: true }); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
+    try { await setOrderDays(req.params.storeId, req.body.supplierId, Array.from(new Set<number>(days)).sort(), req.body?.kind === "order" ? "order" : "delivery"); res.json({ ok: true }); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
+  });
+  // how this store orders from a supplier; the password is write-only
+  app.put("/api/ordering/:storeId/order-method", async (req: Request, res: Response) => {
+    const deny = await orderGate(req, "usage"); if (deny) return res.status(403).json({ error: deny });
+    const b = req.body ?? {};
+    const str = (v: any) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 300) : null);
+    const method = b.method == null || b.method === "" ? null : String(b.method);
+    if (typeof b.supplierId !== "string" || (method && !(ORDER_METHODS as readonly string[]).includes(method)))
+      return res.status(400).json({ error: "supplierId and a method (sms, website, email, ordermentum) are required" });
+    const target = method === "sms" || method === "email" || method === "website" ? str(b.target) : null;
+    if (target && method === "email" && !validEmail(target)) return res.status(400).json({ error: "Not an email address" });
+    if (target && method === "sms" && !/^\+?[\d\s()-]{8,20}$/.test(target)) return res.status(400).json({ error: "Not a phone number" });
+    const login = method === "website" || method === "ordermentum" ? str(b.login) : null;
+    const password = method === "website" || method === "ordermentum" ? (typeof b.password === "string" ? b.password.slice(0, 200) : undefined) : "";
+    try { await setOrderMethod(req.params.storeId, b.supplierId, { method, target, login, password }); res.json({ ok: true }); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
   // C-3: order email per supplier (owner sets it), preview, send, history
   app.put("/api/ordering/supplier/:supplierId/email", async (req: Request, res: Response) => {
