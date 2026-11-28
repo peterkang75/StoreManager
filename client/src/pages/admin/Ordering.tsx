@@ -334,7 +334,7 @@ export function AdminOrdering() {
   const { user } = useAuth();
   const { data: stores = [] } = useQuery<Store[]>({ queryKey: ["/api/stores"] });
   const mine = stores.filter(s => s.active && (user?.role === "ADMIN" || (user?.allowedStoreIds ?? []).includes(s.id))).sort((a, b) => a.name.localeCompare(b.name));
-  return <AdminLayout title="Ordering"><OrderingPanel stores={mine} lang="ko" isAdmin={user?.role === "ADMIN"} /></AdminLayout>;
+  return <AdminLayout title="Ordering"><OrderingPanel stores={mine} lang="en" isAdmin={user?.role === "ADMIN"} /></AdminLayout>;
 }
 
 function UsageInput({ label, value, hint, active, onSave, testId }: {
