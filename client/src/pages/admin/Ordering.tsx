@@ -178,12 +178,10 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        {stores.length > 1 && (
-          <Select value={storeId} onValueChange={setStoreId}>
-            <SelectTrigger className="w-[180px]" data-testid="select-ordering-store"><SelectValue placeholder={t.pickStore} /></SelectTrigger>
-            <SelectContent>{stores.map(s => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectContent>
-          </Select>
-        )}
+        {stores.length > 1 && stores.map(s => (
+          <button key={s.id} type="button" aria-pressed={storeId === s.id} onClick={() => setStoreId(s.id)} data-testid={`button-ordering-store-${s.name}`}
+            className={`px-3 py-1.5 text-sm rounded-md border ${storeId === s.id ? "bg-primary text-primary-foreground border-primary" : "text-muted-foreground hover:text-foreground"}`}>{s.name}</button>
+        ))}
         {sheet && (
           <span className={`rounded px-2 py-1 text-xs font-medium ${holiday ? "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100" : "bg-sky-100 text-sky-900 dark:bg-sky-900/40 dark:text-sky-100"}`}>
             {t.weekIs(holiday)}
@@ -326,7 +324,8 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
 export function AdminOrdering() {
   const { user } = useAuth();
   const { data: stores = [] } = useQuery<Store[]>({ queryKey: ["/api/stores"] });
-  const mine = stores.filter(s => s.active && (user?.role === "ADMIN" || (user?.allowedStoreIds ?? []).includes(s.id))).sort((a, b) => a.name.localeCompare(b.name));
+  // ordering is for the two shops only, Sushi first (same as the phone and Products)
+  const mine = ["Sushi", "Sandwich"].map(n => stores.find(s => s.active && s.name === n)).filter((s): s is Store => !!s && (user?.role === "ADMIN" || (user?.allowedStoreIds ?? []).includes(s.id)));
   return <AdminLayout title="Ordering"><OrderingPanel stores={mine} lang="en" isAdmin={user?.role === "ADMIN"} /></AdminLayout>;
 }
 
