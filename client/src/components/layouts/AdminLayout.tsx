@@ -353,7 +353,8 @@ export function AdminLayout({ children, title }: AdminLayoutProps) {
       <div className="flex h-screen w-full overflow-x-hidden">
         <AdminSidebar />
         <div className="flex flex-col flex-1 min-w-0 max-w-full">
-          <header className="h-14 flex items-center gap-2 sm:gap-4 px-3 sm:px-4 border-b bg-background sticky top-0 z-40">
+          {/* phones: a little lower so the browser's see-through top bar doesn't blur the title */}
+          <header className="h-14 max-sm:h-[4.5rem] max-sm:pt-4 flex items-center gap-2 sm:gap-4 px-3 sm:px-4 border-b bg-background sticky top-0 z-40">
             <SidebarTrigger data-testid="button-sidebar-toggle" />
             {title && (
               <h1

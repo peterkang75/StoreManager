@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Loader2, Mail, Minus, Plus } from "lucide-react";
+import { Loader2, Minus, Plus, Send } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -172,26 +172,27 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
     const v = q ?? it.prevQty;
     return v ? String(v) : "";
   };
+  const picked = supplierPick ? blocks.find(b => b.supplierId === supplierPick) ?? null : null;
   const isSuggested = (it: Item, coverWeeks: number) =>
     orderQty[it.productId] === undefined && stockTouched.has(it.productId) && suggestQty(weeklyOf(it), coverWeeks, it.stock) != null;
 
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        {stores.length > 1 && stores.map(s => (
-          <button key={s.id} type="button" aria-pressed={storeId === s.id} onClick={() => setStoreId(s.id)} data-testid={`button-ordering-store-${s.name}`}
-            className={`px-3 py-1.5 text-sm rounded-md border ${storeId === s.id ? "bg-primary text-primary-foreground border-primary" : "text-muted-foreground hover:text-foreground"}`}>{s.name}</button>
-        ))}
+        {supplierPick
+          ? <Button variant="outline" size="sm" onClick={() => setSupplierPick(null)} data-testid="button-ordering-suppliers">{t.backToSuppliers}</Button>
+          : stores.length > 1 && stores.map(s => (
+            <button key={s.id} type="button" aria-pressed={storeId === s.id} onClick={() => setStoreId(s.id)} data-testid={`button-ordering-store-${s.name}`}
+              className={`px-3 py-1.5 text-sm rounded-md border ${storeId === s.id ? "bg-primary text-primary-foreground border-primary" : "text-muted-foreground hover:text-foreground"}`}>{s.name}</button>
+          ))}
         {sheet && (
-          <span className={`rounded px-2 py-1 text-xs font-medium ${holiday ? "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100" : "bg-sky-100 text-sky-900 dark:bg-sky-900/40 dark:text-sky-100"}`}>
+          <span className={`ml-auto rounded px-2 py-1 text-xs font-medium ${holiday ? "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100" : "bg-sky-100 text-sky-900 dark:bg-sky-900/40 dark:text-sky-100"}`}>
             {t.weekIs(holiday)}
           </span>
         )}
       </div>
-      <p className="text-xs text-muted-foreground">{!supplierPick ? t.pickSupplier : mode === "usage" ? t.usageHelp : perms.canOrder ? t.orderHelp : t.countHelp}</p>
-      {supplierPick && (
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" onClick={() => setSupplierPick(null)} data-testid="button-ordering-suppliers">{t.backToSuppliers}</Button>
+      {picked && (canSettings || (mode === "order" && perms.canOrder)) && (
+        <div className="flex items-center gap-2">
           {canSettings && (
             <div className="inline-flex rounded-md border p-0.5" role="tablist">
               {(["order", "usage"] as Mode[]).map(m => (
@@ -200,8 +201,15 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
               ))}
             </div>
           )}
+          {mode === "order" && perms.canOrder && (
+            <Button size="sm" className="ml-auto h-8 gap-1.5" data-testid={`button-order-${picked.supplierId}`}
+              onClick={() => setDraft({ block: picked, qty: Object.fromEntries(picked.items.map(it => [it.productId, qtyOf(it, picked.coverWeeks)])) })}>
+              <Send className="h-3.5 w-3.5" />{t.makeOrder}
+            </Button>
+          )}
         </div>
       )}
+      <p className="text-xs text-muted-foreground">{!supplierPick ? t.pickSupplier : mode === "usage" ? t.usageHelp : perms.canOrder ? t.orderHelp : t.countHelp}</p>
       {!supplierPick && !isLoading && (
         <div className="grid gap-2 sm:grid-cols-2">
           {blocks.map(b => (
@@ -229,11 +237,6 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                 <p className="text-sm font-medium">{b.supplierName}
                   {mode === "order" && perms.canOrder && <span className="text-muted-foreground font-normal"> · {t.toOrder(lines.filter(l => Number(l.q) > 0).length)}</span>}
                 </p>
-                {mode === "order" && perms.canOrder && (
-                  <Button size="sm" className="h-8 gap-1.5" onClick={() => setDraft({ block: b, qty: Object.fromEntries(lines.map(l => [l.it.productId, l.q])) })} data-testid={`button-order-${b.supplierId}`}>
-                    <Mail className="h-3.5 w-3.5" />{t.makeOrder}
-                  </Button>
-                )}
                 {mode === "usage" && (
                   <div className="grid max-w-xl grid-cols-[6.5rem_1fr] items-center gap-x-2 gap-y-2 text-xs">
                     <span>{t.placeDays}</span><div className="grid grid-cols-7 gap-1">{dayButtons(b, "order")}</div>
