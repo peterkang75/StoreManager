@@ -373,6 +373,7 @@ All tables use `varchar` UUID primary keys (`gen_random_uuid()`).
   - [x] Settings 휴대폰에서도 (2026-11-28, 사장님 요청): 설정 권한(canSetUsage) 있는 매니저면 휴대폰에서도 보임 — 주문 담당 매니저가 주문 방식 정보를 넣게. 권한 없는 직원은 여전히 안 보임.
   - [x] 주문 권한 정리 (2026-11-28, 사장님 결정): 주문은 그 매장에 배정된 직원 누구나. Settings만 Access Control 표의 새 줄 'Ordering – Settings'(`/admin/ordering/settings`, Manager 켜짐·Staff 꺼짐)로. Employees 화면의 사람별 'Can send orders / Can set weekly usage' 칸 없앰(DB 칸은 남았지만 안 읽음). 일반 직원(EMPLOYEE 역할)은 표에 칸이 없어 Settings 못 씀.
   - [x] 공급처 화면 배치 (2026-11-28, 사장님 휴대폰 보고): 맨 윗줄 왼쪽 '← Suppliers'(밖에선 매장 버튼), 오른쪽 학기/방학 배지. 둘째 줄 왼쪽 Order·Settings, 오른쪽 Send order(보내기 아이콘). 휴대폰에서 관리 화면 머리 부분을 조금 내림(브라우저 반투명 주소창에 가려 흐려 보임) — 모든 관리 화면 공통.
+  - [x] 주문 줄 다듬기 (2026-11-28, 운영 화면을 직접 열어 확인): Stock·Order 이름표 칸 가운데, Order 칸 옆에 주문 단위. 단위 = 이름의 '(400/CTN)'·'(100/PCK)' 묶음 표시 우선(인보이스엔 EA나 빈칸이어도 실제론 박스: 샐러드 그릇 $58.58/줄), 없으면 인보이스 단위(EACH·UN→ea, CAR→ctn), 없으면 ea — 36/254개가 묶음 단위. Settings 요일 버튼 두 글자(Mo…), 휴대폰에선 요일 줄을 이름표 아래 전체 폭으로.
 - [ ] C단계: 주문(공급처별 주문서) — 2026-10-19 사장님 답: 주문은 매장 매니저가 · Ordermentum 앱/문자/이메일 혼용 · 수량은 학기/방학 주당 사용량 − 남은 재고 · 보낸 주문은 인보이스와 대조
   - Ordermentum 직접 주문 연동: 매장(venue)용 공개 API 없음(회계 연동만) → 주문 목록 보여주고 매니저가 앱에서 입력. 필요하면 사장님이 Ordermentum에 venue API 문의
   - [x] C-1·2 주당 사용량·재고·추천 주문량 (2026-10-19 배포): `/admin/ordering` (Operations → Ordering, 매니저 첫 화면에도)

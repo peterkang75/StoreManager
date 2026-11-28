@@ -29,8 +29,14 @@ type Sheet = { season: "TERM" | "HOLIDAY"; weekStart: string; suppliers: Supplie
 type Mode = "order" | "usage"; // inside one supplier: the order list (stock only without order permission), or its settings
 type Lang = "ko" | "en";
 
-// invoice units spelled several ways → one short label (EACH/UN → ea, CAR → ctn); none on the invoice → ea
-const unitLabel = (u: string | null) => ({ each: "ea", un: "ea", car: "ctn" } as Record<string, string>)[(u || "ea").toLowerCase()] ?? (u || "ea").toLowerCase();
+// The unit one ordered "1" is. A name like "… (400/CTN)" is sold by the carton even when the invoice says EA or nothing
+// ($58 a line for salad bowls); otherwise the invoice unit, spelled one way (EACH/UN → ea, CAR → ctn), none → ea.
+const UNIT_WORDS: Record<string, string> = { each: "ea", un: "ea", car: "ctn", carton: "ctn", ctn: "ctn", pck: "pack", pack: "pack", pkt: "pack", box: "box", bag: "bag" };
+const unitLabel = (unit: string | null, name: string) => {
+  const per = /\/\s*(ctn|carton|pck|pack|pkt|box|bag)\b/i.exec(name)?.[1];
+  const u = (per ?? unit ?? "ea").toLowerCase();
+  return UNIT_WORDS[u] ?? u;
+};
 const num = (s: string) => (s.trim() === "" ? null : Number(s));
 
 // Owner's screen is Korean, the staff portal English.
@@ -297,7 +303,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                             onChange={e => setOrderQty(o => ({ ...o, [it.productId]: e.target.value }))} data-testid={`input-order-qty-${it.productId}`} />
                         </label>
                         {/* the unit the supplier sells it in, as on the invoice */}
-                        <span className="w-9 pb-3 text-xs text-muted-foreground">{unitLabel(it.unit)}</span>
+                        <span className="w-9 pb-3 text-xs text-muted-foreground">{unitLabel(it.unit, it.officialName ?? it.name)}</span>
                       </div>
                     )}
                     {mode === "order" && !perms.canOrder && (
