@@ -360,6 +360,9 @@ All tables use `varchar` UUID primary keys (`gen_random_uuid()`).
   - 한 번 주문 분량 = 사장님 설정값, 없으면 최근 90일 그 매장 인보이스 날짜 간격의 중앙값(일→주). Sushi 예: Escalate 12일, Green Star 약 2일, Nippon 7일
   - 이번 방문에 재고를 넣으면 주문 칸이 추천 수량으로 바뀌고 칸 이름이 "Suggested"로 표시. 손으로 고친 값이 최우선
   - 예: Salad Bowl 750ml 1년 52박스(주 약 1.4) × 12일분 − 재고 3 = 0 → 바로 전 주문 4 대신 0 제안
+  - [x] 배달 요일 (2026-11-28 배포, 사장님 지적: 보통 간격만으론 주기를 모름): 매장·공급처별 배달 요일(`ordering_supplier_settings.order_days`, 0=일). 추천 = 사용량 × (오늘부터 두 번째 다음 배달일까지 날 수) − 재고 — 지금 주문은 다음 배달로 와서 그다음 배달까지 버텨야 하므로. 재고가 충분하면 0 → 그날 건너뜀. 우선순위: 배달 요일 > 주 분량 설정 > 최근 90일 배달 간격 중앙값. 설정 위치: 컴퓨터 Ordering "배달 요일·사용량" 탭(매장마다 다를 수 있어 공급처 화면 대신 여기). `shared/orderQty.check.ts`
+    - 처음 값: 최근 13주 중 6번 이상 배달 온 요일 — Sandwich: Bakery 일~금, Campos 수, Foodlink 금, Riverina 화·목·토 / Sushi: Green Star 월~토, Nippon 금, Pearl 월~토, MARU 화·목. Escalate(두 매장)는 불규칙 → 비움(배달 간격 사용)
+    - [ ] 사장님: 처음 값 확인(특히 Nippon 금요일만 맞는지)
 - [ ] C단계: 주문(공급처별 주문서) — 2026-10-19 사장님 답: 주문은 매장 매니저가 · Ordermentum 앱/문자/이메일 혼용 · 수량은 학기/방학 주당 사용량 − 남은 재고 · 보낸 주문은 인보이스와 대조
   - Ordermentum 직접 주문 연동: 매장(venue)용 공개 API 없음(회계 연동만) → 주문 목록 보여주고 매니저가 앱에서 입력. 필요하면 사장님이 Ordermentum에 venue API 문의
   - [x] C-1·2 주당 사용량·재고·추천 주문량 (2026-10-19 배포): `/admin/ordering` (Operations → Ordering, 매니저 첫 화면에도)
