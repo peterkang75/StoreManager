@@ -29,6 +29,8 @@ type Sheet = { season: "TERM" | "HOLIDAY"; weekStart: string; suppliers: Supplie
 type Mode = "order" | "usage"; // inside one supplier: the order list (stock only without order permission), or its settings
 type Lang = "ko" | "en";
 
+// invoice units spelled several ways → one short label (EACH/UN → ea, CAR → ctn); none on the invoice → ea
+const unitLabel = (u: string | null) => ({ each: "ea", un: "ea", car: "ctn" } as Record<string, string>)[(u || "ea").toLowerCase()] ?? (u || "ea").toLowerCase();
 const num = (s: string) => (s.trim() === "" ? null : Number(s));
 
 // Owner's screen is Korean, the staff portal English.
@@ -284,16 +286,18 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                       </p>
                     </div>
                     {mode === "order" && perms.canOrder && (
-                      <div className="flex items-end gap-2 text-right">
-                        <label className="text-[11px] text-muted-foreground">{t.stock}
+                      <div className="flex items-end gap-2">
+                        <label className="flex flex-col items-center gap-0.5 text-[11px] text-muted-foreground">{t.stock}
                           <Input className="h-10 w-16 text-center text-base" inputMode="decimal" value={counts[it.productId] ?? (it.stock == null ? "" : String(it.stock))}
                             onChange={e => setCounts(c => ({ ...c, [it.productId]: e.target.value }))}
                             onBlur={e => { if (counts[it.productId] !== undefined) saveStock(it, num(e.target.value)); }} data-testid={`input-order-stock-${it.productId}`} />
                         </label>
-                        <label className="text-[11px] font-medium text-foreground">{isSuggested(it, b.coverWeeks) ? t.suggest : t.qty}
+                        <label className="flex flex-col items-center gap-0.5 text-[11px] font-medium text-foreground">{isSuggested(it, b.coverWeeks) ? t.suggest : t.qty}
                           <Input className="h-10 w-16 text-center text-base font-semibold" inputMode="decimal" value={q}
                             onChange={e => setOrderQty(o => ({ ...o, [it.productId]: e.target.value }))} data-testid={`input-order-qty-${it.productId}`} />
                         </label>
+                        {/* the unit the supplier sells it in, as on the invoice */}
+                        <span className="w-9 pb-3 text-xs text-muted-foreground">{unitLabel(it.unit)}</span>
                       </div>
                     )}
                     {mode === "order" && !perms.canOrder && (
