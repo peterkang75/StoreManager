@@ -287,7 +287,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                       <p className="leading-snug">{it.name}</p>
                       {it.officialName && <p className="text-[11px] leading-snug text-muted-foreground">{it.officialName}</p>}
                       <p className="text-[11px] text-muted-foreground">
-                        {it.unit || "EA"}{it.pack ? ` · ${formatPack(it.pack)}` : ""}
+                        {unitLabel(it.unit, it.officialName ?? it.name).toUpperCase()}{it.pack ? ` · ${formatPack(it.pack)}` : ""}
                         {mode === "order" && ` · ${it.stockAt ? t.counted(ago(it.stockAt, lang), it.stockBy) : t.notCounted}`}
                       </p>
                     </div>
