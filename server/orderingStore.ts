@@ -3,7 +3,7 @@ import { db } from "./db";
 import { storage } from "./storage";
 import { classifyWeekSeason, type Season } from "@shared/rosterCaps";
 import { parsePack } from "@shared/packSize";
-import { daysToNextOrder } from "@shared/orderQty";
+import { coverDays } from "@shared/orderQty";
 
 // Ordering stage C-1/2: per store, how much of each product is used a week in
 // school term and in holidays (in the product's invoice unit: boxes, bottles…),
@@ -97,11 +97,11 @@ export async function orderingSheet(storeId: string) {
       ORDER BY supplier_id, coalesce(sent_at, created_at) DESC)
     SELECT o.supplier_id, l.product_id, o.day, sum(l.qty) AS qty FROM o JOIN purchase_order_lines l ON l.order_id = o.id
     WHERE l.product_id IS NOT NULL GROUP BY 1, 2, 3`)) as any).rows;
-  // an order placed today has to last until the next order day (order days win, then the set cover, then the usual gap)
+  // delivery days win, then the set cover, then the usual gap between deliveries
   const todayDow = new Date(`${sydneyToday()}T00:00:00Z`).getUTCDay();
   const coverFor = (supplierId: string) => {
     const d = orderDays.get(supplierId);
-    if (d) return daysToNextOrder(todayDow, d) / 7;
+    if (d) return coverDays(todayDow, d) / 7;
     return cover.get(supplierId) ?? autoCover.get(supplierId) ?? 1;
   };
 
