@@ -19,7 +19,7 @@ type Item = {
   termWeekly: number | null; holidayWeekly: number | null; hintTerm: number | null; hintHoliday: number | null;
   stock: number | null; stockAt: string | null; stockBy: string | null;
 };
-type SupplierBlock = { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; coverAuto: boolean; prevOrderDate: string | null; items: Item[] };
+type SupplierBlock = { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; coverAuto: boolean; orderDays: number[]; prevOrderDate: string | null; items: Item[] };
 type Check = "pending" | "match" | "diff" | "no_items" | "unmatched";
 type CheckLine = { name: string; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null };
 type SentOrder = { id: string; supplierName: string; status: "sent" | "failed" | "sending"; channel: "email" | "manual"; toEmail: string | null; error: string | null;
@@ -35,15 +35,15 @@ const num = (s: string) => (s.trim() === "" ? null : Number(s));
 const T = {
   ko: {
     pickStore: "매장 선택", term: "학기 중", holiday: "방학", weekIs: (h: boolean) => `이번 주는 ${h ? "방학" : "학기 중"} — ${h ? "방학" : "학기"} 사용량으로 계산합니다`,
-    modes: { count: "재고 세기", order: "주문", usage: "주당 사용량" } as Record<Mode, string>,
+    modes: { count: "재고 세기", order: "주문", usage: "주문 요일·사용량" } as Record<Mode, string>,
     loading: "불러오는 중…", empty: "이 매장 인보이스에서 읽은 상품이 없습니다.", noneSet: "아직 주당 사용량을 정한 상품이 없습니다. '주당 사용량'에서 먼저 정하세요.",
     countHelp: "남은 양을 인보이스 단위(박스, 병 등)로 넣으세요. 넣는 즉시 저장됩니다.",
     counted: (when: string, who: string | null) => `${when}${who ? ` · ${who}` : ""} 셈`, notCounted: "아직 안 셈",
     orderHelp: "주문 칸엔 바로 전 주문 수량이 들어 있습니다. 재고를 넣으면 인보이스로 본 평균 사용량(학기·방학 구분)과 배달 간격으로 계산한 추천 수량으로 바뀝니다. 비우거나 0이면 주문하지 않습니다.", qty: "주문",
     pickSupplier: "주문할 공급처를 고르세요.", backToSuppliers: "← 공급처 목록", lastOrder: (d: string) => `지난 주문 ${d}`, noOrderYet: "주문 기록 없음",
-    usageHelp: "주당 사용량은 인보이스 단위로 넣으세요. 회색 숫자는 지난 1년 동안 이 매장이 산 양의 주 평균(참고용)입니다.",
+    usageHelp: "주당 사용량은 인보이스 단위로 넣으세요. 비워 두면 회색 숫자(지난 1년 이 매장 인보이스 주 평균)로 추천합니다. 과거와 달라졌을 때만 넣으세요. 공급처마다 위쪽에서 주문 요일을 고르세요.",
     toOrder: (n: number) => `주문할 품목 ${n}개`, stock: "재고", suggest: "추천 주문", termWk: "학기 주당", holWk: "방학 주당",
-    cover: ["한 번 주문으로", "주 분량"], orderEmail: "주문 메일", noEmail: "주문 메일 없음 (사장님께 요청)", makeOrder: "주문 보내기",
+    cover: ["한 번 주문으로", "주 분량"], orderDays: "주문 요일", dows: ["일", "월", "화", "수", "목", "금", "토"], orderDaysHelp: "요일을 고르면 다음 주문 요일까지 쓸 양을 추천합니다. 안 고르면 '주 분량'(비우면 보통 배달 간격)을 씁니다.", orderEmail: "주문 메일", noEmail: "주문 메일 없음 (사장님께 요청)", makeOrder: "주문 보내기",
     savedEmail: "주문 메일 주소를 저장했습니다", saveFail: "저장하지 못했습니다", badNum: "0 이상의 숫자로 넣어 주세요", badCover: "주 분량은 0~12 사이로 넣어 주세요",
     dlgTitle: (s: string) => `${s} 주문서`, dlgHelp: "추천 주문량이 채워져 있습니다. 필요하면 고치세요. 비우거나 0이면 빠집니다.", note: "메모 (선택)",
     to: "받는 곳", subject: "제목", noTo: "주문 메일 주소 없음 — 메일로는 못 보냅니다. 복사해서 Ordermentum이나 문자로 보내세요.",
@@ -59,15 +59,15 @@ const T = {
   },
   en: {
     pickStore: "Store", term: "School term", holiday: "Holidays", weekIs: (h: boolean) => `This week: ${h ? "school holidays" : "school term"}`,
-    modes: { count: "Count stock", order: "Order", usage: "Weekly usage" } as Record<Mode, string>,
+    modes: { count: "Count stock", order: "Order", usage: "Order days & usage" } as Record<Mode, string>,
     loading: "Loading…", empty: "No items for this store yet.", noneSet: "No weekly usage set yet. Set it under 'Weekly usage' first.",
     countHelp: "Enter what's left, in the invoice unit (cartons, bottles…). Saved straight away.",
     counted: (when: string, who: string | null) => `Counted ${when}${who ? ` by ${who}` : ""}`, notCounted: "Not counted yet",
     orderHelp: "Order shows the previous order. Enter stock and it changes to a suggested amount from average use (invoices, term vs holidays) and the usual delivery gap. Blank or 0 = not ordered.", qty: "Order",
     pickSupplier: "Pick a supplier to order from.", backToSuppliers: "← Suppliers", lastOrder: (d: string) => `Last order ${d}`, noOrderYet: "No orders yet",
-    usageHelp: "Weekly usage in the invoice unit. Grey numbers are this store's average weekly purchase over the last year (a guide only).",
+    usageHelp: "Weekly usage in the invoice unit. Left blank, the grey number (this store's invoice weekly average, last year) is used. Fill in only when it has changed. Pick each supplier's order days above.",
     toOrder: (n: number) => `${n} to order`, stock: "Stock", suggest: "Suggested", termWk: "Term / wk", holWk: "Holidays / wk",
-    cover: ["One order covers", "weeks"], orderEmail: "Order email", noEmail: "No order email (ask the owner)", makeOrder: "Send order",
+    cover: ["One order covers", "weeks"], orderDays: "Order days", dows: ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], orderDaysHelp: "With order days set, the suggestion covers until the next order day. Otherwise the weeks below (or the usual delivery gap) are used.", orderEmail: "Order email", noEmail: "No order email (ask the owner)", makeOrder: "Send order",
     savedEmail: "Order email saved", saveFail: "Couldn't save", badNum: "Enter a number of 0 or more", badCover: "Weeks must be between 0 and 12",
     dlgTitle: (s: string) => `Order: ${s}`, dlgHelp: "Suggested quantities are filled in — change them if needed. Blank or 0 is left out.", note: "Note (optional)",
     to: "To", subject: "Subject", noTo: "No order email — can't send by email. Copy it into Ordermentum or a text message.",
@@ -137,6 +137,10 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
     if (weeks === b.coverWeeks) return;
     if (weeks == null || !(weeks > 0 && weeks <= 12)) { toast({ title: t.badCover, variant: "destructive" }); return; }
     try { await apiRequest("PUT", `${key}/cover`, { supplierId: b.supplierId, coverWeeks: weeks }); refresh(); } catch (e) { fail(e); }
+  };
+  const toggleOrderDay = async (b: SupplierBlock, d: number) => {
+    const days = b.orderDays.includes(d) ? b.orderDays.filter(x => x !== d) : [...b.orderDays, d];
+    try { await apiRequest("PUT", `${key}/order-days`, { supplierId: b.supplierId, days }); refresh(); } catch (e) { fail(e); }
   };
   const saveOrderEmail = async (b: SupplierBlock, email: string) => {
     if (email.trim() === (b.orderEmail ?? "")) return;
@@ -226,10 +230,16 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                           onBlur={e => saveOrderEmail(b, e.target.value)} data-testid={`input-order-email-${b.supplierId}`} />
                       </label>
                     ) : <span className="text-muted-foreground">{b.orderEmail ? `${t.orderEmail}: ${b.orderEmail}` : t.noEmail}</span>}
-                    <label className="flex items-center gap-1.5">{t.cover[0]}
+                    <div className="flex items-center gap-1" title={t.orderDaysHelp}>{t.orderDays}
+                      {[1, 2, 3, 4, 5, 6, 0].map(d => (
+                        <button key={d} type="button" aria-pressed={b.orderDays.includes(d)} onClick={() => toggleOrderDay(b, d)} data-testid={`button-order-day-${b.supplierId}-${d}`}
+                          className={`h-7 min-w-8 rounded border px-1.5 ${b.orderDays.includes(d) ? "bg-primary text-primary-foreground border-primary" : "text-muted-foreground"}`}>{t.dows[d]}</button>
+                      ))}
+                    </div>
+                    {b.orderDays.length === 0 && <label className="flex items-center gap-1.5">{t.cover[0]}
                       <Input key={`${b.supplierId}-${b.coverWeeks}`} className="h-7 w-14 text-right" inputMode="decimal" defaultValue={String(b.coverWeeks)}
                         onBlur={e => saveCover(b, num(e.target.value))} data-testid={`input-cover-${b.supplierId}`} />{t.cover[1]}
-                    </label>
+                    </label>}
                   </div>
                 )}
               </div>

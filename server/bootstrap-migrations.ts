@@ -312,6 +312,9 @@ const STATEMENTS: string[] = [
      cover_weeks real NOT NULL DEFAULT 1,
      PRIMARY KEY (store_id, supplier_id)
    )`,
+  // weekdays this store orders from the supplier (0 = Sun); a row may hold only these, so cover can be empty
+  `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS order_days int[]`,
+  `ALTER TABLE ordering_supplier_settings ALTER COLUMN cover_weeks DROP NOT NULL`,
   // Ordering C-3: where a supplier takes orders (kept apart from the invoice sender
   // addresses), and every order sent, with its lines and the stock counted then.
   `ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS order_email text`,

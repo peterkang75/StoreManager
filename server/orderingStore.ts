@@ -3,6 +3,7 @@ import { db } from "./db";
 import { storage } from "./storage";
 import { classifyWeekSeason, type Season } from "@shared/rosterCaps";
 import { parsePack } from "@shared/packSize";
+import { daysToNextOrder } from "@shared/orderQty";
 
 // Ordering stage C-1/2: per store, how much of each product is used a week in
 // school term and in holidays (in the product's invoice unit: boxes, bottles…),
@@ -58,9 +59,10 @@ export async function orderingSheet(storeId: string) {
     return { TERM: avg("TERM"), HOLIDAY: avg("HOLIDAY") };
   };
 
-  const cover = new Map<string, number>(((await db.execute(sql`
-    SELECT supplier_id, cover_weeks FROM ordering_supplier_settings WHERE store_id = ${storeId}`)) as any).rows
-    .map((r: any) => [r.supplier_id, Number(r.cover_weeks)]));
+  const settings: any[] = ((await db.execute(sql`
+    SELECT supplier_id, cover_weeks, order_days FROM ordering_supplier_settings WHERE store_id = ${storeId}`)) as any).rows;
+  const cover = new Map<string, number>(settings.filter(r => r.cover_weeks != null).map(r => [r.supplier_id, Number(r.cover_weeks)]));
+  const orderDays = new Map<string, number[]>(settings.filter(r => r.order_days?.length).map(r => [r.supplier_id, r.order_days.map(Number)]));
   // Without a set value, one order covers the usual gap between deliveries:
   // the median gap between this store's invoice days from that supplier, last 90 days.
   const days: any[] = ((await db.execute(sql`
@@ -95,6 +97,14 @@ export async function orderingSheet(storeId: string) {
       ORDER BY supplier_id, coalesce(sent_at, created_at) DESC)
     SELECT o.supplier_id, l.product_id, o.day, sum(l.qty) AS qty FROM o JOIN purchase_order_lines l ON l.order_id = o.id
     WHERE l.product_id IS NOT NULL GROUP BY 1, 2, 3`)) as any).rows;
+  // an order placed today has to last until the next order day (order days win, then the set cover, then the usual gap)
+  const todayDow = new Date(`${sydneyToday()}T00:00:00Z`).getUTCDay();
+  const coverFor = (supplierId: string) => {
+    const d = orderDays.get(supplierId);
+    if (d) return daysToNextOrder(todayDow, d) / 7;
+    return cover.get(supplierId) ?? autoCover.get(supplierId) ?? 1;
+  };
+
   type Prev = { day: string; qty: Map<string, number> };
   const bySupplier = (rows: any[]) => {
     const m = new Map<string, Prev>();
@@ -107,9 +117,10 @@ export async function orderingSheet(storeId: string) {
     return b && (!a || b.day >= a.day) ? b : a;
   };
 
-  const suppliers = new Map<string, { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; coverAuto: boolean; prevOrderDate: string | null; items: any[] }>();
+  const suppliers = new Map<string, { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; coverAuto: boolean; orderDays: number[]; prevOrderDate: string | null; items: any[] }>();
   for (const r of rows) {
-    const sup = suppliers.get(r.supplier_id) ?? suppliers.set(r.supplier_id, { supplierId: r.supplier_id, supplierName: r.supplier_name, orderEmail: r.order_email ?? null, coverWeeks: cover.get(r.supplier_id) ?? autoCover.get(r.supplier_id) ?? 1, coverAuto: !cover.has(r.supplier_id) && autoCover.has(r.supplier_id), prevOrderDate: prevOf(r.supplier_id)?.day ?? null, items: [] }).get(r.supplier_id)!;
+    const sup = suppliers.get(r.supplier_id) ?? suppliers.set(r.supplier_id, { supplierId: r.supplier_id, supplierName: r.supplier_name, orderEmail: r.order_email ?? null, coverWeeks: coverFor(r.supplier_id), coverAuto: !orderDays.has(r.supplier_id) && !cover.has(r.supplier_id) && autoCover.has(r.supplier_id),
+      orderDays: orderDays.get(r.supplier_id) ?? [], prevOrderDate: prevOf(r.supplier_id)?.day ?? null, items: [] }).get(r.supplier_id)!;
     const unit = r.last_unit ?? r.unit;
     const h = hint(r.id);
     sup.items.push({
@@ -133,6 +144,13 @@ export async function setUsage(storeId: string, productId: string, termWeekly: n
     INSERT INTO ordering_usage (store_id, product_id, term_weekly, holiday_weekly, updated_at)
     VALUES (${storeId}, ${productId}, ${termWeekly}, ${holidayWeekly}, now())
     ON CONFLICT (store_id, product_id) DO UPDATE SET term_weekly = EXCLUDED.term_weekly, holiday_weekly = EXCLUDED.holiday_weekly, updated_at = now()`);
+}
+
+export async function setOrderDays(storeId: string, supplierId: string, days: number[]) {
+  await db.execute(sql`
+    INSERT INTO ordering_supplier_settings (store_id, supplier_id, cover_weeks, order_days)
+    VALUES (${storeId}, ${supplierId}, NULL, ${days.length ? sql`ARRAY[${sql.join(days.map(d => sql`${d}`), sql`, `)}]::int[]` : sql`NULL`})
+    ON CONFLICT (store_id, supplier_id) DO UPDATE SET order_days = EXCLUDED.order_days`);
 }
 
 export async function setCoverWeeks(storeId: string, supplierId: string, coverWeeks: number) {
