@@ -53,6 +53,7 @@ interface Family {
   endOnJoined?: boolean;   // test rowEnd on the gathered item, not the last line (the closing numbers can themselves wrap)
   skip?: RegExp;           // lines that are never part of an item (barcodes, category headings)
   rowStart?: RegExp;       // a line that begins an item: drop whatever was buffered before it
+  unit?: string;           // the unit when the layout prints none (Primeline sells by weight)
 }
 
 // Foodlink prints its three totals as bare figures after their labels:
@@ -181,6 +182,29 @@ const FAMILIES: Family[] = [
     itemsTotal: t => grab(t, /^Subtotal\([^)]*\)\s+([\d,]+\.\d{2})$/m),
     docTotal: t => grab(t, /^Invoice Total AUD\s+([\d,]+\.\d{2})$/m),
   },
+  // Primeline Butchery (filed as Cn Paultry): meat by weight, no unit printed. Two layouts —
+  // Xero's short one ("Eatem BF 3.44 10.70 36.81", then "View online") and a TCPDF one with $ and GST.
+  {
+    name: "primeline-xero",
+    header: /^Description Quantity Price Amount$/m,
+    end: /^(?:View online|Subtotal)\b/,
+    rowEnd: new RegExp(String.raw`\s[\d.]+\s+${M}\s+${M}$`),
+    row: new RegExp(String.raw`^(?<desc>.+?)\s+(?<qty>-?[\d.]+)\s+(?<unitPrice>${M})\s+(?<lineTotal>${M})$`),
+    unit: "KG",
+    itemsTotal: t => grab(t, new RegExp(String.raw`^Subtotal\s+(${M})$`, "m")),
+    docTotal: t => grab(t, new RegExp(String.raw`^Total\s+(${M})$`, "m")),
+  },
+  {
+    name: "primeline-tcpdf",
+    header: /^Item Description Qty Price GST Total$/m,
+    end: /^Subtotal:/,
+    rowEnd: new RegExp(String.raw`\$${M}\s+\$${M}\s+\$${M}$`),
+    row: new RegExp(String.raw`^(?<desc>.+?)\s+(?<qty>-?[\d.]+)\s+\$(?<unitPrice>${M})\s+\$(?<gst>${M})\s+\$(?<lineTotal>${M})$`),
+    gstPerLine: true,
+    unit: "KG",
+    itemsTotal: t => grab(t, /^Subtotal:\s*\$([\d,]+\.\d{2})$/m),
+    docTotal: t => grab(t, /^Total:\s*\$([\d,]+\.\d{2})$/m),
+  },
   {
     name: "riverina",
     header: /^Item Code Item Description Shipped UOM Item Price GST Line Total$/m,
@@ -231,7 +255,7 @@ export function parseInvoiceLines(text: string): { ok: true; result: ParsedInvoi
     const code = desc.match(/^([A-Z]{2}\d{5}),\s*/); // Maru prints "AB50220," before the name
     if (!sku && code) { sku = code[1]; desc = desc.slice(code[0].length); }
     lines.push({
-      description: desc, sku, qty: num(g.qty), unit: g.unit ?? null, unitPrice: num(g.unitPrice),
+      description: desc, sku, qty: num(g.qty), unit: g.unit ?? fam.unit ?? null, unitPrice: num(g.unitPrice),
       lineTotal: num(g.lineTotal)!, gstAmount: fam.gstPerLine ? num(g.gst) : null,
     });
   }
