@@ -26,7 +26,7 @@ type SentOrder = { id: string; supplierName: string; status: "sent" | "failed" |
   sentAt: string | null; createdAt: string; sentByName: string | null; check: Check; lines: CheckLine[];
   invoice: { id: string; number: string; date: string; amount?: number; mode: "auto" | "manual" } | null };
 type Sheet = { season: "TERM" | "HOLIDAY"; weekStart: string; suppliers: SupplierBlock[]; perms: { canOrder: boolean; canSetUsage: boolean } };
-type Mode = "count" | "order" | "usage";
+type Mode = "order" | "usage"; // inside one supplier: the order list (stock only without order permission), or its settings
 type Lang = "ko" | "en";
 
 const num = (s: string) => (s.trim() === "" ? null : Number(s));
@@ -35,7 +35,7 @@ const num = (s: string) => (s.trim() === "" ? null : Number(s));
 const T = {
   ko: {
     pickStore: "매장 선택", term: "학기 중", holiday: "방학", weekIs: (h: boolean) => `이번 주는 ${h ? "방학" : "학기 중"} — ${h ? "방학" : "학기"} 사용량으로 계산합니다`,
-    modes: { count: "재고 세기", order: "주문", usage: "배달 요일·사용량" } as Record<Mode, string>,
+    modes: { order: "주문", usage: "설정" } as Record<Mode, string>, stockMode: "재고", orderToday: "오늘 주문",
     loading: "불러오는 중…", empty: "이 매장 인보이스에서 읽은 상품이 없습니다.", noneSet: "아직 주당 사용량을 정한 상품이 없습니다. '주당 사용량'에서 먼저 정하세요.",
     countHelp: "남은 양을 인보이스 단위(박스, 병 등)로 넣으세요. 넣는 즉시 저장됩니다.",
     counted: (when: string, who: string | null) => `${when}${who ? ` · ${who}` : ""} 셈`, notCounted: "아직 안 셈",
@@ -58,8 +58,8 @@ const T = {
     noItemsHelp: "이 공급처 인보이스는 품목을 읽지 못해 합계만 있습니다.", pendingHelp: "주문 후 7일 안에 이 공급처 인보이스가 들어오면 자동으로 짝을 짓습니다.",
   },
   en: {
-    pickStore: "Store", term: "School term", holiday: "Holidays", weekIs: (h: boolean) => `This week: ${h ? "school holidays" : "school term"}`,
-    modes: { count: "Count stock", order: "Order", usage: "Delivery days & usage" } as Record<Mode, string>,
+    pickStore: "Store", orderToday: "Order today", stockMode: "Stock", term: "School term", holiday: "Holidays", weekIs: (h: boolean) => `This week: ${h ? "school holidays" : "school term"}`,
+    modes: { order: "Order", usage: "Settings" } as Record<Mode, string>,
     loading: "Loading…", empty: "No items for this store yet.", noneSet: "No weekly usage set yet. Set it under 'Weekly usage' first.",
     countHelp: "Enter what's left, in the invoice unit (cartons, bottles…). Saved straight away.",
     counted: (when: string, who: string | null) => `Counted ${when}${who ? ` by ${who}` : ""}`, notCounted: "Not counted yet",
@@ -101,14 +101,13 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
   const key = `/api/ordering/${storeId}`;
   const { data: sheet, isLoading } = useQuery<Sheet>({ queryKey: [key], enabled: !!storeId });
   const perms = sheet?.perms ?? { canOrder: false, canSetUsage: false };
-  const modes: Mode[] = ["count", ...(perms.canOrder ? ["order" as const] : []), ...(perms.canSetUsage && !mobile ? ["usage" as const] : [])];
+  const canSettings = perms.canSetUsage && !mobile; // settings stay on the manager's computer
   const [mode, setMode] = useState<Mode>("order");
-  useEffect(() => { if (sheet && !modes.includes(mode)) setMode("count"); }, [modes.join(), mode, !!sheet]);
   const [draft, setDraft] = useState<{ block: SupplierBlock; qty: Record<string, string> } | null>(null);
   const [counts, setCounts] = useState<Record<string, string>>({}); // typed but not yet saved
   const [orderQty, setOrderQty] = useState<Record<string, string>>({}); // order amounts typed by hand
   const [stockTouched, setStockTouched] = useState<Set<string>>(new Set()); // stock entered on this visit → use the suggestion
-  const [supplierPick, setSupplierPick] = useState<string | null>(null); // order tab: suppliers first, then one supplier's list
+  const [supplierPick, setSupplierPick] = useState<string | null>(null); // suppliers first, then one supplier's screen
   useEffect(() => { setCounts({}); setOrderQty({}); setStockTouched(new Set()); setSupplierPick(null); }, [storeId]);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: [key] });
@@ -159,12 +158,13 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
 
   const holiday = sheet?.season === "HOLIDAY";
   const weeklyOf = (i: Item) => (holiday ? i.holidayWeekly ?? i.hintHoliday : i.termWeekly ?? i.hintTerm); // owner's number, else invoice average
+  const today = new Date().getDay(); // the phone's own day (the shops' local day)
   const newestFirst = (a: string | null, b: string | null) => (b ?? "").localeCompare(a ?? "");
   // most recently bought first, suppliers by their latest purchase
   const blocks = useMemo(() => (sheet?.suppliers ?? [])
     .map(b => ({ ...b, items: b.items.slice().sort((x, y) => newestFirst(x.lastDate, y.lastDate)) }))
     .filter(b => b.items.length > 0)
-    .sort((x, y) => newestFirst(x.items[0].lastDate, y.items[0].lastDate)), [sheet]);
+    .sort((x, y) => Number(y.placeDays.includes(today)) - Number(x.placeDays.includes(today)) || newestFirst(x.items[0].lastDate, y.items[0].lastDate)), [sheet]);
   // order box: typed by hand > suggestion once stock is entered here > last week's amount
   const qtyOf = (it: Item, coverWeeks: number) => {
     if (orderQty[it.productId] !== undefined) return orderQty[it.productId];
@@ -188,24 +188,28 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
           </span>
         )}
       </div>
-      {modes.length > 1 && (
-        <div className="grid rounded-md border p-0.5" style={{ gridTemplateColumns: `repeat(${modes.length}, 1fr)` }} role="tablist">
-          {modes.map(m => (
-            <button key={m} role="tab" aria-selected={mode === m} onClick={() => setMode(m)} data-testid={`tab-ordering-${m}`}
-              className={`py-2 text-sm rounded ${mode === m ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>{t.modes[m]}</button>
-          ))}
+      <p className="text-xs text-muted-foreground">{!supplierPick ? t.pickSupplier : mode === "usage" ? t.usageHelp : perms.canOrder ? t.orderHelp : t.countHelp}</p>
+      {supplierPick && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => setSupplierPick(null)} data-testid="button-ordering-suppliers">{t.backToSuppliers}</Button>
+          {canSettings && (
+            <div className="inline-flex rounded-md border p-0.5" role="tablist">
+              {(["order", "usage"] as Mode[]).map(m => (
+                <button key={m} role="tab" aria-selected={mode === m} onClick={() => setMode(m)} data-testid={`tab-ordering-${m}`}
+                  className={`px-3 py-1 text-sm rounded ${mode === m ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>{m === "order" && !perms.canOrder ? t.stockMode : t.modes[m]}</button>
+              ))}
+            </div>
+          )}
         </div>
       )}
-      <p className="text-xs text-muted-foreground">{mode === "count" ? t.countHelp : mode === "order" ? (supplierPick ? t.orderHelp : t.pickSupplier) : t.usageHelp}</p>
-      {mode === "order" && supplierPick && (
-        <Button variant="outline" size="sm" className="self-start" onClick={() => setSupplierPick(null)} data-testid="button-ordering-suppliers">{t.backToSuppliers}</Button>
-      )}
-      {mode === "order" && !supplierPick && !isLoading && (
+      {!supplierPick && !isLoading && (
         <div className="grid gap-2 sm:grid-cols-2">
           {blocks.map(b => (
-            <button key={b.supplierId} onClick={() => setSupplierPick(b.supplierId)} data-testid={`button-ordering-supplier-${b.supplierId}`}
+            <button key={b.supplierId} onClick={() => { setSupplierPick(b.supplierId); setMode("order"); }} data-testid={`button-ordering-supplier-${b.supplierId}`}
               className="rounded-md border px-4 py-3 text-left hover:bg-muted/40">
-              <p className="font-medium leading-snug">{b.supplierName}</p>
+              <p className="flex items-center justify-between gap-2 font-medium leading-snug">{b.supplierName}
+                {b.placeDays.includes(today) && <span className="shrink-0 rounded bg-primary px-1.5 py-0.5 text-[11px] font-medium text-primary-foreground">{t.orderToday}</span>}
+              </p>
               <p className="text-xs text-muted-foreground">{b.prevOrderDate
                 ? t.lastOrder(new Date(`${b.prevOrderDate}T00:00:00`).toLocaleDateString(lang === "ko" ? "ko-KR" : "en-AU", { day: "numeric", month: "short" }))
                 : t.noOrderYet}</p>
@@ -216,16 +220,16 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
 
       {isLoading ? <p className="text-sm text-muted-foreground">{t.loading}</p>
         : blocks.length === 0 ? <p className="text-sm text-muted-foreground">{t.empty}</p>
-        : mode === "order" && !supplierPick ? null
-        : blocks.filter(b => mode !== "order" || b.supplierId === supplierPick).map(b => {
+        : !supplierPick ? null
+        : blocks.filter(b => b.supplierId === supplierPick).map(b => {
           const lines = b.items.map(it => ({ it, q: qtyOf(it, b.coverWeeks) }));
           return (
             <div key={b.supplierId} className="rounded-md border">
               <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b bg-muted/30">
                 <p className="text-sm font-medium">{b.supplierName}
-                  {mode === "order" && <span className="text-muted-foreground font-normal"> · {t.toOrder(lines.filter(l => Number(l.q) > 0).length)}</span>}
+                  {mode === "order" && perms.canOrder && <span className="text-muted-foreground font-normal"> · {t.toOrder(lines.filter(l => Number(l.q) > 0).length)}</span>}
                 </p>
-                {mode === "order" && (
+                {mode === "order" && perms.canOrder && (
                   <Button size="sm" className="h-8 gap-1.5" onClick={() => setDraft({ block: b, qty: Object.fromEntries(lines.map(l => [l.it.productId, l.q])) })} data-testid={`button-order-${b.supplierId}`}>
                     <Mail className="h-3.5 w-3.5" />{t.makeOrder}
                   </Button>
@@ -272,10 +276,10 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                       {it.officialName && <p className="text-[11px] leading-snug text-muted-foreground">{it.officialName}</p>}
                       <p className="text-[11px] text-muted-foreground">
                         {it.unit || "EA"}{it.pack ? ` · ${formatPack(it.pack)}` : ""}
-                        {mode === "count" && ` · ${it.stockAt ? t.counted(ago(it.stockAt, lang), it.stockBy) : t.notCounted}`}
+                        {mode === "order" && ` · ${it.stockAt ? t.counted(ago(it.stockAt, lang), it.stockBy) : t.notCounted}`}
                       </p>
                     </div>
-                    {mode === "order" && (
+                    {mode === "order" && perms.canOrder && (
                       <div className="flex items-end gap-2 text-right">
                         <label className="text-[11px] text-muted-foreground">{t.stock}
                           <Input className="h-10 w-16 text-center text-base" inputMode="decimal" value={counts[it.productId] ?? (it.stock == null ? "" : String(it.stock))}
@@ -288,7 +292,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                         </label>
                       </div>
                     )}
-                    {mode === "count" && (
+                    {mode === "order" && !perms.canOrder && (
                       <div className="flex items-center gap-1.5">
                         <Button type="button" size="icon" variant="outline" className="h-10 w-10" aria-label="minus"
                           onClick={() => bump(it, -1)}><Minus className="h-4 w-4" /></Button>
