@@ -246,7 +246,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                   {mode === "order" && perms.canOrder && <span className="text-muted-foreground font-normal"> · {t.toOrder(lines.filter(l => Number(l.q) > 0).length)}</span>}
                 </p>
                 {mode === "usage" && (
-                  <div className="grid max-w-xl grid-cols-[6.5rem_1fr] items-center gap-x-2 gap-y-2 text-xs">
+                  <div className="grid w-full max-w-xl grid-cols-[6.5rem_1fr] items-center gap-x-2 gap-y-2 text-xs">
                     {/* phones: label above, seven buttons across the full width */}
                     <span className="max-sm:col-span-2">{t.placeDays}</span><div className="grid grid-cols-7 gap-1 max-sm:col-span-2">{dayButtons(b, "order")}</div>
                     <span className="max-sm:col-span-2" title={t.orderDaysHelp}>{t.orderDays}</span><div className="grid grid-cols-7 gap-1 max-sm:col-span-2">{dayButtons(b, "delivery")}</div>
