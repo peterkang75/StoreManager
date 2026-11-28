@@ -239,8 +239,9 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                 </p>
                 {mode === "usage" && (
                   <div className="grid max-w-xl grid-cols-[6.5rem_1fr] items-center gap-x-2 gap-y-2 text-xs">
-                    <span>{t.placeDays}</span><div className="grid grid-cols-7 gap-1">{dayButtons(b, "order")}</div>
-                    <span title={t.orderDaysHelp}>{t.orderDays}</span><div className="grid grid-cols-7 gap-1">{dayButtons(b, "delivery")}</div>
+                    {/* phones: label above, seven buttons across the full width */}
+                    <span className="max-sm:col-span-2">{t.placeDays}</span><div className="grid grid-cols-7 gap-1 max-sm:col-span-2">{dayButtons(b, "order")}</div>
+                    <span className="max-sm:col-span-2" title={t.orderDaysHelp}>{t.orderDays}</span><div className="grid grid-cols-7 gap-1 max-sm:col-span-2">{dayButtons(b, "delivery")}</div>
                     {b.orderDays.length === 0 && (<>
                       <span>{t.cover[0]}</span>
                       <label className="flex items-center gap-1.5">
