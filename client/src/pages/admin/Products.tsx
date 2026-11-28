@@ -71,7 +71,8 @@ export function AdminProducts() {
   const { data: storeProducts = [], isLoading } = useQuery<ProductRow[]>({ queryKey: [`/api/products?${params.toString()}`], enabled: !!storeId });
   // supplier buttons = suppliers this store has bought from
   const storeSuppliers = Array.from(new Map(storeProducts.map(p => [p.supplierId, p.supplierName])).entries()).sort((a, b) => a[1].localeCompare(b[1]));
-  const products = supplierId === "all" ? storeProducts : storeProducts.filter(p => p.supplierId === supplierId);
+  const products = (supplierId === "all" ? storeProducts : storeProducts.filter(p => p.supplierId === supplierId))
+    .slice().sort((a, b) => (b.lastDate ?? "").localeCompare(a.lastDate ?? "")); // newest purchase first, never-bought last
   const { data: suppliers = [] } = useQuery<Supplier[]>({ queryKey: ["/api/suppliers"] });
   const filtersOff = !q.trim() && supplierId === "all" && !includeHidden;
   const pill = (on: boolean) => `px-3 py-1.5 text-sm rounded-md border ${on ? "bg-primary text-primary-foreground border-primary" : "text-muted-foreground hover:text-foreground"}`;
