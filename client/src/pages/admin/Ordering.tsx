@@ -282,28 +282,27 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
               </div>
               <div className="divide-y">
                 {lines.map(({ it, q }) => (
-                  <div key={it.productId} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 text-sm">
-                    <div className="min-w-0 flex-1 basis-48">
+                  <div key={it.productId} className={`flex items-center gap-x-3 gap-y-1.5 px-3 py-2 text-sm ${mode === "usage" ? "flex-wrap" : ""}`}>
+                    <div className={`min-w-0 flex-1 ${mode === "usage" ? "basis-48" : ""}`}>
                       <p className="leading-snug">{it.name}</p>
                       {it.officialName && <p className="text-[11px] leading-snug text-muted-foreground">{it.officialName}</p>}
                       <p className="text-[11px] text-muted-foreground">
                         {unitLabel(it.unit, it.officialName ?? it.name).toUpperCase()}{it.pack ? ` · ${formatPack(it.pack)}` : ""}
-                        {mode === "order" && ` · ${it.stockAt ? t.counted(ago(it.stockAt, lang), it.stockBy) : t.notCounted}`}
                       </p>
                     </div>
                     {mode === "order" && perms.canOrder && (
-                      <div className="flex items-end gap-2">
+                      <div className="flex shrink-0 items-end gap-1.5">
                         <label className="flex flex-col items-center gap-0.5 text-[11px] text-muted-foreground">{t.stock}
-                          <Input className="h-10 w-16 text-center text-base" inputMode="decimal" value={counts[it.productId] ?? (it.stock == null ? "" : String(it.stock))}
+                          <Input className="h-10 w-14 px-1 text-center text-base" inputMode="decimal" value={counts[it.productId] ?? (it.stock == null ? "" : String(it.stock))}
                             onChange={e => setCounts(c => ({ ...c, [it.productId]: e.target.value }))}
                             onBlur={e => { if (counts[it.productId] !== undefined) saveStock(it, num(e.target.value)); }} data-testid={`input-order-stock-${it.productId}`} />
                         </label>
                         <label className="flex flex-col items-center gap-0.5 text-[11px] font-medium text-foreground">{isSuggested(it, b.coverWeeks) ? t.suggest : t.qty}
-                          <Input className="h-10 w-16 text-center text-base font-semibold" inputMode="decimal" value={q}
+                          <Input className="h-10 w-14 px-1 text-center text-base font-semibold" inputMode="decimal" value={q}
                             onChange={e => setOrderQty(o => ({ ...o, [it.productId]: e.target.value }))} data-testid={`input-order-qty-${it.productId}`} />
                         </label>
                         {/* the unit the supplier sells it in, as on the invoice */}
-                        <span className="w-9 pb-3 text-xs text-muted-foreground">{unitLabel(it.unit, it.officialName ?? it.name)}</span>
+                        <span className="w-7 pb-3 text-xs text-muted-foreground">{unitLabel(it.unit, it.officialName ?? it.name)}</span>
                       </div>
                     )}
                     {mode === "order" && !perms.canOrder && (
