@@ -92,7 +92,7 @@ const ago = (iso: string | null, lang: Lang) => {
 };
 
 /** Count stock / order / weekly usage for one store. Used by the owner's page and the staff portal. */
-/** mobile: opens on Order, no Weekly usage tab (set on the desktop screen). */
+/** mobile: the staff portal; Settings shows wherever the user has the usage permission. */
 export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { stores: Store[]; lang: Lang; isAdmin: boolean; mobile?: boolean }) {
   const t = T[lang];
   const { toast } = useToast();
@@ -101,7 +101,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
   const key = `/api/ordering/${storeId}`;
   const { data: sheet, isLoading } = useQuery<Sheet>({ queryKey: [key], enabled: !!storeId });
   const perms = sheet?.perms ?? { canOrder: false, canSetUsage: false };
-  const canSettings = perms.canSetUsage && !mobile; // settings stay on the manager's computer
+  const canSettings = perms.canSetUsage; // managers with the usage permission, phone or computer
   const [mode, setMode] = useState<Mode>("order");
   const [draft, setDraft] = useState<{ block: SupplierBlock; qty: Record<string, string> } | null>(null);
   const [counts, setCounts] = useState<Record<string, string>>({}); // typed but not yet saved
