@@ -385,6 +385,12 @@ const STATEMENTS: string[] = [
      ('MANAGER', '/admin/ordering', 'Ordering', true),
      ('STAFF', '/admin/ordering', 'Ordering', false)
    ON CONFLICT (role, route) DO NOTHING`,
+  // Ordering Settings (delivery/order days, order method, weekly usage): managers; everyone else just orders
+  `INSERT INTO admin_permissions (role, route, label, allowed) VALUES
+     ('ADMIN', '/admin/ordering/settings', 'Ordering – Settings', true),
+     ('MANAGER', '/admin/ordering/settings', 'Ordering – Settings', true),
+     ('STAFF', '/admin/ordering/settings', 'Ordering – Settings', false)
+   ON CONFLICT (role, route) DO NOTHING`,
 ];
 
 // Phase B: seed the OWNER's password from environment variables on first deploy.

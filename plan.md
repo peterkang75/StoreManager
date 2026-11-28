@@ -371,6 +371,7 @@ All tables use `varchar` UUID primary keys (`gen_random_uuid()`).
   - [x] Ordering 매장 선택: 드롭다운 → Sushi·Sandwich 버튼 (2026-11-28, Products와 같은 모양). 컴퓨터 화면도 두 매장만.
   - [x] 주문 화면 구조: 공급처 먼저 (2026-11-28, 사장님 제안). 첫 화면 = 공급처 버튼(주문 요일이 오늘이면 'Order today' 표시, 맨 앞으로). 들어가면 Order(재고+주문 칸)가 기본, 컴퓨터에서 권한 있는 매니저만 Settings(요일·주문 방식·주당 사용량). Count Stock 탭 없앰 — 주문 줄에 재고 칸이 이미 있고 전체 재고 조사는 안 함(사장님 확인). 주문 권한 없는 직원은 같은 자리에서 재고 칸(±)만.
   - [x] Settings 휴대폰에서도 (2026-11-28, 사장님 요청): 설정 권한(canSetUsage) 있는 매니저면 휴대폰에서도 보임 — 주문 담당 매니저가 주문 방식 정보를 넣게. 권한 없는 직원은 여전히 안 보임.
+  - [x] 주문 권한 정리 (2026-11-28, 사장님 결정): 주문은 그 매장에 배정된 직원 누구나. Settings만 Access Control 표의 새 줄 'Ordering – Settings'(`/admin/ordering/settings`, Manager 켜짐·Staff 꺼짐)로. Employees 화면의 사람별 'Can send orders / Can set weekly usage' 칸 없앰(DB 칸은 남았지만 안 읽음). 일반 직원(EMPLOYEE 역할)은 표에 칸이 없어 Settings 못 씀.
 - [ ] C단계: 주문(공급처별 주문서) — 2026-10-19 사장님 답: 주문은 매장 매니저가 · Ordermentum 앱/문자/이메일 혼용 · 수량은 학기/방학 주당 사용량 − 남은 재고 · 보낸 주문은 인보이스와 대조
   - Ordermentum 직접 주문 연동: 매장(venue)용 공개 API 없음(회계 연동만) → 주문 목록 보여주고 매니저가 앱에서 입력. 필요하면 사장님이 Ordermentum에 venue API 문의
   - [x] C-1·2 주당 사용량·재고·추천 주문량 (2026-10-19 배포): `/admin/ordering` (Operations → Ordering, 매니저 첫 화면에도)

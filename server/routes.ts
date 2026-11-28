@@ -4531,18 +4531,18 @@ export async function registerRoutes(
   });
 
   // Ordering (C-1/2). Managers only for their own stores.
-  // store: anyone working there (stock counts) · order: can_order · usage: can_set_order_usage. ADMIN passes all.
+  // store / order: anyone working there · usage (Settings): Access Control row "Ordering – Settings". ADMIN passes all.
   const orderGate = async (req: Request, need: "store" | "order" | "usage"): Promise<string | null> => {
     if (req.user?.role === "ADMIN") return null;
     if (!req.user || !(req.user.allowedStoreIds ?? []).includes(req.params.storeId)) return "FORBIDDEN_STORE";
     if (need === "store") return null;
-    const p = await orderingPerms(req.user.id);
+    const p = orderingPerms(req.user);
     return (need === "order" ? p.canOrder : p.canSetUsage) ? null : need === "order" ? "NO_ORDER_PERMISSION" : "NO_USAGE_PERMISSION";
   };
   const optNum = (v: any) => (v === null || v === "" || v === undefined ? null : Number(v));
   app.get("/api/ordering/:storeId", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "store"); if (deny) return res.status(403).json({ error: deny });
-    try { res.json({ ...(await orderingSheet(req.params.storeId)), perms: req.user?.role === "ADMIN" ? { canOrder: true, canSetUsage: true } : await orderingPerms(req.user!.id) }); } catch (err: any) { console.error("Error building ordering sheet:", err); res.status(500).json({ error: err?.message ?? "Failed" }); }
+    try { res.json({ ...(await orderingSheet(req.params.storeId)), perms: orderingPerms(req.user!) }); } catch (err: any) { console.error("Error building ordering sheet:", err); res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
   app.put("/api/ordering/:storeId/usage", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "usage"); if (deny) return res.status(403).json({ error: deny });

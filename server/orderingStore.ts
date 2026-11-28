@@ -366,9 +366,12 @@ export async function setOrderInvoice(storeId: string, orderId: string, invoiceI
 
 // ── staff portal: who may do what, and the stock count ─────────────────────
 
-export async function orderingPerms(employeeId: string) {
-  const [e] = ((await db.execute(sql`SELECT can_order, can_set_order_usage FROM employees WHERE id = ${employeeId}`)) as any).rows;
-  return { canOrder: !!e?.can_order, canSetUsage: !!e?.can_set_order_usage };
+// Everyone working at the store orders; the Settings view follows the Access Control
+// matrix row "Ordering – Settings" (Manager on by default). employees.can_order /
+// can_set_order_usage are no longer read.
+export const ORDERING_SETTINGS_ROUTE = "/admin/ordering/settings";
+export function orderingPerms(user: { role: string; allowedRoutes: string[] }) {
+  return { canOrder: true, canSetUsage: user.role === "ADMIN" || user.allowedRoutes.includes(ORDERING_SETTINGS_ROUTE) || user.allowedRoutes.includes("*") };
 }
 
 /** Latest count wins; null clears it. The product must be one this store buys (or has usage for). */
