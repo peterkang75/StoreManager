@@ -26,13 +26,20 @@ export async function orderingSheet(storeId: string) {
            g.name AS group_name, u.term_weekly, u.holiday_weekly,
            st.qty AS stock_qty, st.counted_at::text AS stock_at, coalesce(nullif(ce.nickname, ''), ce.first_name) AS stock_by,
            (SELECT max(x.price_date)::text FROM product_prices x WHERE x.product_id = p.id AND x.store_id = ${storeId}) AS last_date,
-           (SELECT x.unit FROM product_prices x WHERE x.product_id = p.id AND x.store_id = ${storeId} ORDER BY x.price_date DESC LIMIT 1) AS last_unit
+           (SELECT x.unit FROM product_prices x WHERE x.product_id = p.id AND x.store_id = ${storeId} ORDER BY x.price_date DESC LIMIT 1) AS last_unit,
+           -- last day it was ordered: on an invoice, or in an order sent from Crew (Sydney day)
+           greatest((SELECT max(x.price_date)::date FROM product_prices x WHERE x.product_id = p.id AND x.store_id = ${storeId}),
+                    (SELECT max(((coalesce(po.sent_at, po.created_at) AT TIME ZONE 'UTC') AT TIME ZONE 'Australia/Sydney')::date)
+                       FROM purchase_order_lines pl JOIN purchase_orders po ON po.id = pl.order_id
+                      WHERE pl.product_id = p.id AND po.store_id = ${storeId} AND po.status = 'sent' AND pl.qty > 0))::text AS last_ordered,
+           ((pin.pinned_at AT TIME ZONE 'UTC') AT TIME ZONE 'Australia/Sydney')::date::text AS pinned_on
     FROM supplier_products p
     JOIN suppliers s ON s.id = p.supplier_id
     LEFT JOIN item_groups g ON g.id = p.group_id
     LEFT JOIN ordering_usage u ON u.product_id = p.id AND u.store_id = ${storeId}
     LEFT JOIN ordering_stock st ON st.product_id = p.id AND st.store_id = ${storeId}
     LEFT JOIN employees ce ON ce.id = st.counted_by
+    LEFT JOIN ordering_pins pin ON pin.product_id = p.id AND pin.store_id = ${storeId}
     WHERE p.kind = 'goods' AND NOT p.hidden
       AND (u.product_id IS NOT NULL OR EXISTS (SELECT 1 FROM product_prices x WHERE x.product_id = p.id AND x.store_id = ${storeId}))
     ORDER BY s.name, coalesce(g.name, p.nickname, p.name), coalesce(p.nickname, p.name)`)) as any).rows;
@@ -128,7 +135,7 @@ export async function orderingSheet(storeId: string) {
     const unit = r.last_unit ?? r.unit;
     const h = hint(r.id);
     sup.items.push({
-      productId: r.id, prevQty: prevOf(r.supplier_id)?.qty.get(r.id) ?? null, name: r.nickname || r.name, officialName: r.nickname ? r.name : null, unit, groupName: r.group_name, lastDate: r.last_date,
+      productId: r.id, lastOrdered: r.last_ordered, pinnedOn: r.pinned_on, prevQty: prevOf(r.supplier_id)?.qty.get(r.id) ?? null, name: r.nickname || r.name, officialName: r.nickname ? r.name : null, unit, groupName: r.group_name, lastDate: r.last_date,
       pack: r.pack_qty > 0 && r.pack_unit ? { qty: Number(r.pack_qty), unit: r.pack_unit } : parsePack(r.raw_description ?? r.name, unit),
       termWeekly: r.term_weekly == null ? null : Number(r.term_weekly),
       holidayWeekly: r.holiday_weekly == null ? null : Number(r.holiday_weekly),
@@ -136,7 +143,14 @@ export async function orderingSheet(storeId: string) {
       stock: r.stock_qty == null ? null : Number(r.stock_qty), stockAt: r.stock_at, stockBy: r.stock_by,
     });
   }
-  return { season, weekStart: thisWeek, suppliers: Array.from(suppliers.values()) };
+  return { season, weekStart: thisWeek, today: sydneyToday(), suppliers: Array.from(suppliers.values()) };
+}
+
+/** "+" on an inactive item: back in the order list for another month. */
+export async function pinItem(storeId: string, productId: string) {
+  await db.execute(sql`
+    INSERT INTO ordering_pins (store_id, product_id, pinned_at) VALUES (${storeId}, ${productId}, now())
+    ON CONFLICT (store_id, product_id) DO UPDATE SET pinned_at = now()`);
 }
 
 export async function setUsage(storeId: string, productId: string, termWeekly: number | null, holidayWeekly: number | null) {

@@ -21,7 +21,7 @@ import { startAutoPaySweep } from "./autoPay";
 import { syncProducts, startProductSync, listProducts, productHistory, createManualProduct, addManualPrice, updateProduct, listGroups, createGroup, renameGroup, deleteGroup, suggestGroups, hiddenSuggestions, setSuggestionHidden } from "./productStore";
 import { fetchLinkedPdfs, backfillLinkedPdfs } from "./linkedPdf";
 import { gmailConfigured, gmailAuthUrl, gmailCallback, gmailDisconnect, gmailStatus, pollGmail, startGmailPoll, backfillGmail, claimMessageId } from "./gmailInbox";
-import { orderingSheet, orderingPerms, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
+import { orderingSheet, orderingPerms, pinItem, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
 import { sendPlainEmail } from "./mailer";
 import {
   insertStoreSchema,
@@ -4555,6 +4555,11 @@ export async function registerRoutes(
     const qty = optNum(req.body?.qty);
     if (typeof req.body?.productId !== "string" || (qty !== null && !(qty >= 0 && qty < 100000))) return res.status(400).json({ error: "productId and qty ≥ 0 (or null to clear) are required" });
     try { res.json(await setStock(req.params.storeId, req.body.productId, qty, req.user?.id ?? null)); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
+  });
+  app.put("/api/ordering/:storeId/pin", async (req: Request, res: Response) => {
+    const deny = await orderGate(req, "store"); if (deny) return res.status(403).json({ error: deny });
+    if (typeof req.body?.productId !== "string") return res.status(400).json({ error: "productId is required" });
+    try { await pinItem(req.params.storeId, req.body.productId); res.json({ ok: true }); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
   app.put("/api/ordering/:storeId/cover", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "usage"); if (deny) return res.status(403).json({ error: deny });

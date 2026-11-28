@@ -322,6 +322,13 @@ const STATEMENTS: string[] = [
   `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS order_login text`,
   `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS order_password text`,
   `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS place_days int[]`,
+  // an item not ordered for a month sits in the lower "inactive" list; "+" brings it up for another month
+  `CREATE TABLE IF NOT EXISTS ordering_pins (
+     store_id varchar NOT NULL REFERENCES stores(id),
+     product_id varchar NOT NULL REFERENCES supplier_products(id) ON DELETE CASCADE,
+     pinned_at timestamptz NOT NULL DEFAULT now(),
+     PRIMARY KEY (store_id, product_id)
+   )`,
   // Ordering C-3: where a supplier takes orders (kept apart from the invoice sender
   // addresses), and every order sent, with its lines and the stock counted then.
   `ALTER TABLE suppliers ADD COLUMN IF NOT EXISTS order_email text`,

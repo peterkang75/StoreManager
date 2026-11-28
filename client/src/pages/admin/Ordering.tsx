@@ -15,7 +15,7 @@ import { formatPack, type Pack } from "@shared/packSize";
 import { suggestQty } from "@shared/orderQty";
 
 type Item = {
-  productId: string; prevQty: number | null; name: string; officialName: string | null; unit: string | null; groupName: string | null; lastDate: string | null; pack: Pack | null;
+  productId: string; prevQty: number | null; name: string; officialName: string | null; unit: string | null; groupName: string | null; lastDate: string | null; lastOrdered: string | null; pinnedOn: string | null; pack: Pack | null;
   termWeekly: number | null; holidayWeekly: number | null; hintTerm: number | null; hintHoliday: number | null;
   stock: number | null; stockAt: string | null; stockBy: string | null;
 };
@@ -25,7 +25,7 @@ type CheckLine = { name: string; unit: string | null; ordered: number; received:
 type SentOrder = { id: string; supplierName: string; status: "sent" | "failed" | "sending"; channel: "email" | "manual"; toEmail: string | null; error: string | null;
   sentAt: string | null; createdAt: string; sentByName: string | null; check: Check; lines: CheckLine[];
   invoice: { id: string; number: string; date: string; amount?: number; mode: "auto" | "manual" } | null };
-type Sheet = { season: "TERM" | "HOLIDAY"; weekStart: string; suppliers: SupplierBlock[]; perms: { canOrder: boolean; canSetUsage: boolean } };
+type Sheet = { season: "TERM" | "HOLIDAY"; weekStart: string; today: string; suppliers: SupplierBlock[]; perms: { canOrder: boolean; canSetUsage: boolean } };
 type Mode = "order" | "usage"; // inside one supplier: the order list (stock only without order permission), or its settings
 type Lang = "ko" | "en";
 
@@ -49,6 +49,7 @@ const T = {
     counted: (when: string, who: string | null) => `${when}${who ? ` · ${who}` : ""} 셈`, notCounted: "아직 안 셈",
     orderHelp: "주문 칸엔 바로 전 주문 수량이 들어 있습니다. 재고를 넣으면 인보이스로 본 평균 사용량(학기·방학 구분)과 배달 간격으로 계산한 추천 수량으로 바뀝니다. 비우거나 0이면 주문하지 않습니다.", qty: "주문",
     pickSupplier: "주문할 공급처를 고르세요.", backToSuppliers: "← 공급처 목록", lastOrder: (d: string) => `지난 주문 ${d}`, noOrderYet: "주문 기록 없음",
+    idleTitle: (n: number) => `한 달 넘게 주문 안 한 물품 · ${n}`, idleHelp: "+를 누르면 한 달 동안 위 목록으로 올라갑니다.", bringUp: "주문 목록으로 올리기",
     settingsHelp: "이 공급처의 주문·배달 요일, 주문 방식, 품목별 주당 사용량을 정합니다.", usageTitle: "주당 사용량", usageHelp: "품목마다 한 주에 쓰는 양을 주문 단위로 넣으세요. 비워 두면 회색 숫자(지난 1년 이 매장 인보이스 평균)를 씁니다. 달라졌을 때만 넣으세요.",
     toOrder: (n: number) => `주문할 품목 ${n}개`, stock: "재고", suggest: "추천 주문", termWk: "학기 주당", holWk: "방학 주당",
     cover: ["한 번 주문으로", "주 분량"], orderDays: "배달 요일", dows: ["일", "월", "화", "수", "목", "금", "토"], orderDaysHelp: "배달 요일을 고르면, 지금 주문이 다음 배달로 와서 그다음 배달까지 버틸 양을 추천합니다. 안 고르면 '주 분량'(비우면 보통 배달 간격)을 씁니다.", placeDays: "주문 요일", how: "주문 방식", methods: { "": "정하지 않음", sms: "문자", website: "웹사이트", email: "이메일", ordermentum: "Ordermentum" } as Record<string, string>, phone: "전화번호", site: "웹사이트 주소", mail: "메일 주소", login: "아이디", password: "비밀번호", pwSaved: "저장됨 · 바꾸려면 새로 입력", savedHow: "주문 방식을 저장했습니다", orderEmail: "주문 메일", noEmail: "주문 메일 없음 (사장님께 요청)", makeOrder: "주문 보내기",
@@ -73,6 +74,7 @@ const T = {
     counted: (when: string, who: string | null) => `Counted ${when}${who ? ` by ${who}` : ""}`, notCounted: "Not counted yet",
     orderHelp: "Order shows the previous order. Enter stock and it changes to a suggested amount from average use (invoices, term vs holidays) and the usual delivery gap. Blank or 0 = not ordered.", qty: "Order",
     pickSupplier: "Pick a supplier to order from.", backToSuppliers: "← Suppliers", lastOrder: (d: string) => `Last order ${d}`, noOrderYet: "No orders yet",
+    idleTitle: (n: number) => `Not ordered in a month · ${n}`, idleHelp: "Tap + to put an item back on the list above for a month.", bringUp: "Put back on the order list",
     settingsHelp: "When this supplier takes orders and delivers, how to order, and each item's weekly usage.", usageTitle: "Weekly usage", usageHelp: "How much of each item the store uses a week, in the order unit. Left blank, the grey number (this store's invoice average, last year) is used — fill in only when it has changed.",
     toOrder: (n: number) => `${n} to order`, stock: "Stock", suggest: "Suggested", termWk: "Term / wk", holWk: "Holidays / wk",
     cover: ["One order covers", "weeks"], orderDays: "Delivery days", dows: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] /* two letters fit seven buttons on a phone */, orderDaysHelp: "With delivery days set, the suggestion lasts from the next delivery to the one after. Otherwise the weeks below (or the usual delivery gap) are used.", placeDays: "Order days", how: "Order by", methods: { "": "Not set", sms: "Text", website: "Website", email: "Email", ordermentum: "Ordermentum" } as Record<string, string>, phone: "Phone number", site: "Website address", mail: "Email address", login: "Login ID", password: "Password", pwSaved: "Saved · type a new one to change", savedHow: "Order method saved", orderEmail: "Order email", noEmail: "No order email (ask the owner)", makeOrder: "Send order",
@@ -180,6 +182,17 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
     const v = q ?? it.prevQty;
     return v ? String(v) : "";
   };
+  const shiftDay = (d: string, n: number) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+  // on the list: ordered within a month of this supplier's latest order (so a supplier not used for a while
+  // keeps its usual items), or put back with "+" in the last month, or typed into just now
+  const isActive = (it: Item, b: SupplierBlock) => {
+    const latest = b.items.reduce((m, i) => (i.lastOrdered && i.lastOrdered > m ? i.lastOrdered : m), "");
+    return (!!it.lastOrdered && !!latest && it.lastOrdered >= shiftDay(latest, -30))
+      || (!!it.pinnedOn && !!sheet && it.pinnedOn >= shiftDay(sheet.today, -30))
+      || orderQty[it.productId] !== undefined;
+  };
+  const pin = async (it: Item) => { try { await apiRequest("PUT", `${key}/pin`, { productId: it.productId }); refresh(); } catch (e) { fail(e); } };
+  const fmtDay = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString(lang === "ko" ? "ko-KR" : "en-AU", { day: "numeric", month: "short" });
   const picked = supplierPick ? blocks.find(b => b.supplierId === supplierPick) ?? null : null;
   const isSuggested = (it: Item, coverWeeks: number) =>
     orderQty[it.productId] === undefined && stockTouched.has(it.productId) && suggestQty(weeklyOf(it), coverWeeks, it.stock) != null;
@@ -211,7 +224,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
           )}
           {mode === "order" && perms.canOrder && (
             <Button size="sm" className="ml-auto h-8 gap-1.5" data-testid={`button-order-${picked.supplierId}`}
-              onClick={() => setDraft({ block: picked, qty: Object.fromEntries(picked.items.map(it => [it.productId, qtyOf(it, picked.coverWeeks)])) })}>
+              onClick={() => setDraft({ block: picked, qty: Object.fromEntries(picked.items.filter(it => isActive(it, picked)).map(it => [it.productId, qtyOf(it, picked.coverWeeks)])) })}>
               <Send className="h-3.5 w-3.5" />{t.makeOrder}
             </Button>
           )}
@@ -227,7 +240,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                 {b.placeDays.includes(today) && <span className="shrink-0 rounded bg-primary px-1.5 py-0.5 text-[11px] font-medium text-primary-foreground">{t.orderToday}</span>}
               </p>
               <p className="text-xs text-muted-foreground">{b.prevOrderDate
-                ? t.lastOrder(new Date(`${b.prevOrderDate}T00:00:00`).toLocaleDateString(lang === "ko" ? "ko-KR" : "en-AU", { day: "numeric", month: "short" }))
+                ? t.lastOrder(fmtDay(b.prevOrderDate))
                 : t.noOrderYet}</p>
             </button>
           ))}
@@ -238,7 +251,8 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
         : blocks.length === 0 ? <p className="text-sm text-muted-foreground">{t.empty}</p>
         : !supplierPick ? null
         : blocks.filter(b => b.supplierId === supplierPick).map(b => {
-          const lines = b.items.map(it => ({ it, q: qtyOf(it, b.coverWeeks) }));
+          const lines = b.items.filter(it => isActive(it, b)).map(it => ({ it, q: qtyOf(it, b.coverWeeks) }));
+          const idle = b.items.filter(it => !isActive(it, b));
           return (
             <div key={b.supplierId} className="rounded-md border">
               <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b bg-muted/30">
@@ -331,6 +345,24 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                   </div>
                 ))}
               </div>
+              {idle.length > 0 && (<>
+                <div className="border-y bg-muted/30 px-3 py-2">
+                  <p className="text-sm font-medium text-muted-foreground">{t.idleTitle(idle.length)}</p>
+                  <p className="text-[11px] text-muted-foreground">{t.idleHelp}</p>
+                </div>
+                <div className="divide-y">
+                  {idle.map(it => (
+                    <div key={it.productId} className="flex items-center gap-3 px-3 py-1.5 text-sm text-muted-foreground">
+                      <div className="min-w-0 flex-1">
+                        <p className="leading-snug">{it.name}</p>
+                        <p className="text-[11px]">{it.lastOrdered ? t.lastOrder(fmtDay(it.lastOrdered)) : t.noOrderYet}</p>
+                      </div>
+                      <Button type="button" size="icon" variant="outline" className="h-9 w-9 shrink-0" aria-label={t.bringUp} title={t.bringUp}
+                        onClick={() => pin(it)} data-testid={`button-pin-${it.productId}`}><Plus className="h-4 w-4" /></Button>
+                    </div>
+                  ))}
+                </div>
+              </>)}
             </div>
           );
         })}
