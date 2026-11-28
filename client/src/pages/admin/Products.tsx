@@ -17,7 +17,7 @@ import { formatPack, type Pack, type PackUnit } from "@shared/packSize";
 import { Checkbox } from "@/components/ui/checkbox";
 
 type ProductRow = {
-  id: string; supplierId: string; supplierName: string; name: string; brand: string | null; sku: string | null;
+  id: string; supplierId: string; supplierName: string; name: string; nickname: string | null; brand: string | null; sku: string | null;
   unit: string | null; kind: "goods" | "fee"; hidden: boolean; source: "invoice" | "manual";
   lastPrice: number | null; lastDate: string | null; prevPrice: number | null; buyCount: number; avgQty: number | null; storeIds: string[];
   groupId: string | null; groupName: string | null; pack: Pack | null; packAuto: boolean; perUnitPrice: number | null;
@@ -131,7 +131,8 @@ export function AdminProducts() {
               ) : products.map(p => (
                 <tr key={p.id} className={`border-t cursor-pointer hover:bg-muted/30 ${p.hidden ? "opacity-50" : ""}`} onClick={() => setOpenId(p.id)} data-testid={`row-product-${p.id}`}>
                   <td className="py-2 px-3">
-                    <div className="font-medium">{p.name}</div>
+                    <div className="font-medium">{p.nickname || p.name}</div>
+                    {p.nickname && <div className="text-xs">{p.name}</div>}
                     <div className="text-xs text-muted-foreground">
                       {[p.groupName && `묶음: ${p.groupName}`, p.brand, p.sku && `코드 ${p.sku}`, p.source === "manual" && "직접 등록", p.kind === "fee" && "비용 항목", p.hidden && "숨김"].filter(Boolean).join(" · ")}
                     </div>
@@ -214,6 +215,7 @@ function ProductDialog({ id, row, onClose }: { id: string; row: ProductRow | nul
   const { toast } = useToast();
   const { data: history = [], isLoading } = useQuery<PriceRow[]>({ queryKey: [`/api/products/${id}/prices`] });
   const [name, setName] = useState(row?.name ?? "");
+  const [nickname, setNickname] = useState(row?.nickname ?? "");
   const [brand, setBrand] = useState(row?.brand ?? "");
   const [unit, setUnit] = useState(row?.unit ?? "");
   const [hidden, setHidden] = useState(row?.hidden ?? false);
@@ -238,7 +240,7 @@ function ProductDialog({ id, row, onClose }: { id: string; row: ProductRow | nul
       }
       const pack = packQty.trim() === "" ? null : { qty: Number(packQty), unit: packUnit };
       if (pack && !(pack.qty > 0)) { toast({ title: "포장 수량을 0보다 큰 숫자로 넣어 주세요", variant: "destructive" }); setBusy(false); return; }
-      await apiRequest("PATCH", `/api/products/${id}`, { name, brand, unit, hidden, kind: fee ? "fee" : "goods", groupId: gid, pack });
+      await apiRequest("PATCH", `/api/products/${id}`, { name: name.trim() !== (row?.name ?? "") ? name : undefined, nickname, brand, unit, hidden, kind: fee ? "fee" : "goods", groupId: gid, pack });
       invalidateProducts(); toast({ title: "저장했습니다" }); onClose();
     } catch (e: any) { toast({ title: "저장에 실패했습니다", description: e?.message, variant: "destructive" }); }
     finally { setBusy(false); }
@@ -256,7 +258,7 @@ function ProductDialog({ id, row, onClose }: { id: string; row: ProductRow | nul
   return (
     <Dialog open onOpenChange={o => { if (!o && !busy) onClose(); }}>
       <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader><DialogTitle>{row?.name ?? "상품"} <span className="text-sm font-normal text-muted-foreground">· {row?.supplierName}</span></DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>{row?.nickname || row?.name || "상품"} <span className="text-sm font-normal text-muted-foreground">· {row?.supplierName}</span></DialogTitle></DialogHeader>
 
         <div className="space-y-1">
           <p className="text-sm font-medium">단가 변화{row?.unit ? ` (${row.unit}당)` : ""}</p>
@@ -276,7 +278,8 @@ function ProductDialog({ id, row, onClose }: { id: string; row: ProductRow | nul
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div><Label>상품명</Label><Input value={name} onChange={e => setName(e.target.value)} /></div>
+          <div><Label>우리 이름 (매장에서 부르는 이름)</Label><Input value={nickname} onChange={e => setNickname(e.target.value)} placeholder="예: Glove Small" /></div>
+          <div><Label>상품명 (공급처 이름)</Label><Input value={name} onChange={e => setName(e.target.value)} /></div>
           <div><Label>브랜드</Label><Input value={brand} onChange={e => setBrand(e.target.value)} placeholder="예: Birch & Waite" /></div>
           <div><Label>단위</Label><Input value={unit} onChange={e => setUnit(e.target.value)} placeholder="예: EA, KG, CTN" /></div>
           <div>
@@ -486,7 +489,7 @@ function GroupsView({ storeId, onOpen }: { storeId?: string; onOpen: (id: string
                 <tbody>
                   {g.items.map(i => (
                     <tr key={i.id} className="border-t cursor-pointer hover:bg-muted/30" onClick={() => onOpen(i.id)}>
-                      <td className="py-1.5 px-3">{i.name}{i.brand ? <span className="text-xs text-muted-foreground"> · {i.brand}</span> : null}</td>
+                      <td className="py-1.5 px-3">{i.nickname || i.name}{i.brand ? <span className="text-xs text-muted-foreground"> · {i.brand}</span> : null}</td>
                       <td className="py-1.5 px-3">{i.supplierName}</td>
                       <td className="py-1.5 px-3 whitespace-nowrap">{formatPack(i.pack)}{i.packAuto && <span className="ml-1 text-[10px] text-muted-foreground">자동</span>}</td>
                       <td className="py-1.5 px-3 text-right font-mono">{aud(i.lastPrice)}</td>
@@ -522,7 +525,7 @@ function GroupsView({ storeId, onOpen }: { storeId?: string; onOpen: (id: string
               {pick?.items.map(i => (
                 <label key={i.id} className={`flex items-start gap-2 text-sm ${i.groupId ? "opacity-50" : "cursor-pointer"}`}>
                   <Checkbox disabled={!!i.groupId} checked={picked.has(i.id)} onCheckedChange={v => setPicked(prev => { const n = new Set(prev); v ? n.add(i.id) : n.delete(i.id); return n; })} />
-                  <span>{i.name} <span className="text-xs text-muted-foreground">· {i.supplierName} · {formatPack(i.pack)} · {perUnit(i)}</span>
+                  <span>{i.nickname || i.name} <span className="text-xs text-muted-foreground">· {i.supplierName} · {formatPack(i.pack)} · {perUnit(i)}</span>
                     {i.groupId && <span className="ml-1 text-xs">· 이미 '{i.groupName}' 묶음에 있음</span>}</span>
                 </label>
               ))}

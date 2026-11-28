@@ -652,6 +652,7 @@ export const supplierProducts = pgTable("supplier_products", {
   productKey: text("product_key").notNull(),
   name: text("name").notNull(),
   nameEdited: boolean("name_edited").default(false).notNull(), // owner renamed it: invoices no longer overwrite
+  nickname: text("nickname"), // what store staff call it ("Glove Small"); the supplier's name stays for orders
   rawDescription: text("raw_description"),
   sku: text("sku"),
   brand: text("brand"),

@@ -4478,6 +4478,7 @@ export async function registerRoutes(
       if (b.kind !== undefined && b.kind !== "goods" && b.kind !== "fee") return res.status(400).json({ error: "kind must be goods or fee" });
       await updateProduct(req.params.id, {
         name: typeof b.name === "string" && b.name.trim() ? b.name.trim() : undefined,
+        nickname: b.nickname === undefined ? undefined : (String(b.nickname ?? "").trim() || null),
         brand: b.brand === undefined ? undefined : (b.brand || null),
         unit: b.unit === undefined ? undefined : (b.unit || null),
         hidden: typeof b.hidden === "boolean" ? b.hidden : undefined,

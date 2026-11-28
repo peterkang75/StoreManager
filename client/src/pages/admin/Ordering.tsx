@@ -16,7 +16,7 @@ import { formatPack, type Pack } from "@shared/packSize";
 import { suggestQty } from "@shared/orderQty";
 
 type Item = {
-  productId: string; name: string; unit: string | null; groupName: string | null; lastDate: string | null; pack: Pack | null;
+  productId: string; name: string; officialName: string | null; unit: string | null; groupName: string | null; lastDate: string | null; pack: Pack | null;
   termWeekly: number | null; holidayWeekly: number | null; hintTerm: number | null; hintHoliday: number | null;
   stock: number | null; stockAt: string | null; stockBy: string | null;
 };
@@ -205,6 +205,7 @@ export function OrderingPanel({ stores, lang, isAdmin }: { stores: Store[]; lang
                   <div key={it.productId} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 text-sm">
                     <div className="min-w-0 flex-1 basis-48">
                       <p className="leading-snug">{it.name}</p>
+                      {it.officialName && <p className="text-[11px] leading-snug text-muted-foreground">{it.officialName}</p>}
                       <p className="text-[11px] text-muted-foreground">
                         {it.unit || "EA"}{it.pack ? ` · ${formatPack(it.pack)}` : ""}
                         {mode === "count" && ` · ${it.stockAt ? t.counted(ago(it.stockAt, lang), it.stockBy) : t.notCounted}`}

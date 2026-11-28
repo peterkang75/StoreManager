@@ -94,13 +94,13 @@ export async function listProducts(opts: { supplierId?: string; q?: string; incl
   if (opts.storeId) where.push(sql`EXISTS (SELECT 1 FROM product_prices x WHERE x.product_id = p.id AND x.store_id = ${opts.storeId})`);
   if (opts.q?.trim()) {
     const like = `%${opts.q.trim()}%`;
-    where.push(sql`(p.name ILIKE ${like} OR coalesce(p.brand,'') ILIKE ${like} OR coalesce(p.sku,'') ILIKE ${like} OR coalesce(p.raw_description,'') ILIKE ${like})`);
+    where.push(sql`(p.name ILIKE ${like} OR coalesce(p.nickname,'') ILIKE ${like} OR coalesce(p.brand,'') ILIKE ${like} OR coalesce(p.sku,'') ILIKE ${like} OR coalesce(p.raw_description,'') ILIKE ${like})`);
   }
   const rows: any[] = ((await db.execute(sql`
     WITH h AS (
       SELECT pp.*, row_number() OVER (PARTITION BY pp.product_id ORDER BY pp.price_date DESC, pp.created_at DESC) rn
       FROM product_prices pp WHERE pp.unit_price IS NOT NULL)
-    SELECT p.id, p.supplier_id, s.name AS supplier_name, p.name, p.brand, p.sku, p.unit, p.kind, p.hidden, p.source,
+    SELECT p.id, p.supplier_id, s.name AS supplier_name, p.name, p.nickname, p.brand, p.sku, p.unit, p.kind, p.hidden, p.source,
            p.group_id, g.name AS group_name, p.pack_qty, p.pack_unit, p.raw_description,
            last.unit_price AS last_price, last.price_date AS last_date, last.unit AS last_unit,
            (SELECT h2.unit_price FROM h h2 WHERE h2.product_id = p.id AND h2.rn > 1 AND abs(h2.unit_price - last.unit_price) > 0.004 ORDER BY h2.rn LIMIT 1) AS prev_price,
@@ -121,7 +121,7 @@ export async function listProducts(opts: { supplierId?: string; q?: string; incl
     const auto = owner ? null : parsePack(r.raw_description ?? r.name, unit);
     const pack = owner ?? auto;
     return {
-      id: r.id, supplierId: r.supplier_id, supplierName: r.supplier_name, name: r.name, brand: r.brand, sku: r.sku,
+      id: r.id, supplierId: r.supplier_id, supplierName: r.supplier_name, name: r.name, nickname: r.nickname, brand: r.brand, sku: r.sku,
       unit, kind: r.kind, hidden: r.hidden, source: r.source, groupId: r.group_id, groupName: r.group_name,
       pack, packAuto: !owner && !!auto,
       lastPrice, lastDate: r.last_date,
@@ -165,11 +165,12 @@ export async function addManualPrice(productId: string, input: { price: number; 
     VALUES (${productId}, ${date}, ${input.price}, ${input.qty ?? null}, ${input.unit ?? null}, 'manual', ${input.note ?? null})`);
 }
 
-export async function updateProduct(productId: string, patch: { name?: string; brand?: string | null; unit?: string | null; hidden?: boolean; kind?: "goods" | "fee"; groupId?: string | null; pack?: Pack | null }) {
+export async function updateProduct(productId: string, patch: { name?: string; nickname?: string | null; brand?: string | null; unit?: string | null; hidden?: boolean; kind?: "goods" | "fee"; groupId?: string | null; pack?: Pack | null }) {
   await db.execute(sql`
     UPDATE supplier_products SET
       name = coalesce(${patch.name ?? null}, name),
       name_edited = name_edited OR ${patch.name != null},
+      nickname = CASE WHEN ${patch.nickname !== undefined} THEN ${patch.nickname ?? null} ELSE nickname END,
       brand = CASE WHEN ${patch.brand !== undefined} THEN ${patch.brand ?? null} ELSE brand END,
       unit = CASE WHEN ${patch.unit !== undefined} THEN ${patch.unit ?? null} ELSE unit END,
       hidden = coalesce(${patch.hidden ?? null}, hidden),
