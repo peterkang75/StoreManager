@@ -24,8 +24,6 @@ export async function orderingSheet(storeId: string) {
            g.name AS group_name, u.term_weekly, u.holiday_weekly,
            st.qty AS stock_qty, st.counted_at::text AS stock_at, coalesce(nullif(ce.nickname, ''), ce.first_name) AS stock_by,
            (SELECT max(x.price_date)::text FROM product_prices x WHERE x.product_id = p.id AND x.store_id = ${storeId}) AS last_date,
-           (SELECT sum(x.qty) FROM product_prices x WHERE x.product_id = p.id AND x.store_id = ${storeId}
-              AND x.price_date >= ${addDays(thisWeek, -7)} AND x.price_date < ${thisWeek}) AS last_week_qty, -- received Mon–Sun last week (invoices)
            (SELECT x.unit FROM product_prices x WHERE x.product_id = p.id AND x.store_id = ${storeId} ORDER BY x.price_date DESC LIMIT 1) AS last_unit
     FROM supplier_products p
     JOIN suppliers s ON s.id = p.supplier_id
@@ -64,13 +62,44 @@ export async function orderingSheet(storeId: string) {
     SELECT supplier_id, cover_weeks FROM ordering_supplier_settings WHERE store_id = ${storeId}`)) as any).rows
     .map((r: any) => [r.supplier_id, Number(r.cover_weeks)]));
 
-  const suppliers = new Map<string, { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; items: any[] }>();
+  // Default order = the previous order from that supplier: its latest invoice day for this
+  // store, or the latest order sent from Crew when that is as new (invoices can arrive late).
+  const prevInvoice: any[] = ((await db.execute(sql`
+    WITH x AS (
+      SELECT p.supplier_id, pp.product_id, pp.price_date, pp.qty FROM product_prices pp
+      JOIN supplier_products p ON p.id = pp.product_id
+      LEFT JOIN supplier_invoices i ON i.id = pp.invoice_id
+      WHERE pp.store_id = ${storeId} AND pp.qty IS NOT NULL AND i.status IS DISTINCT FROM 'DELETED'),
+    d AS (SELECT supplier_id, max(price_date) AS day FROM x GROUP BY 1)
+    SELECT x.supplier_id, x.product_id, d.day, sum(x.qty) AS qty FROM x JOIN d ON d.supplier_id = x.supplier_id AND d.day = x.price_date
+    GROUP BY 1, 2, 3`)) as any).rows;
+  const prevCrew: any[] = ((await db.execute(sql`
+    WITH o AS (
+      SELECT DISTINCT ON (supplier_id) id, supplier_id,
+             ((coalesce(sent_at, created_at) AT TIME ZONE 'UTC') AT TIME ZONE 'Australia/Sydney')::date::text AS day
+      FROM purchase_orders WHERE store_id = ${storeId} AND status = 'sent'
+      ORDER BY supplier_id, coalesce(sent_at, created_at) DESC)
+    SELECT o.supplier_id, l.product_id, o.day, sum(l.qty) AS qty FROM o JOIN purchase_order_lines l ON l.order_id = o.id
+    WHERE l.product_id IS NOT NULL GROUP BY 1, 2, 3`)) as any).rows;
+  type Prev = { day: string; qty: Map<string, number> };
+  const bySupplier = (rows: any[]) => {
+    const m = new Map<string, Prev>();
+    for (const r of rows) (m.get(r.supplier_id) ?? m.set(r.supplier_id, { day: r.day, qty: new Map() }).get(r.supplier_id)!).qty.set(r.product_id, Number(r.qty));
+    return m;
+  };
+  const inv = bySupplier(prevInvoice), crew = bySupplier(prevCrew);
+  const prevOf = (supplierId: string): Prev | undefined => {
+    const a = inv.get(supplierId), b = crew.get(supplierId);
+    return b && (!a || b.day >= a.day) ? b : a;
+  };
+
+  const suppliers = new Map<string, { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; prevOrderDate: string | null; items: any[] }>();
   for (const r of rows) {
-    const sup = suppliers.get(r.supplier_id) ?? suppliers.set(r.supplier_id, { supplierId: r.supplier_id, supplierName: r.supplier_name, orderEmail: r.order_email ?? null, coverWeeks: cover.get(r.supplier_id) ?? 1, items: [] }).get(r.supplier_id)!;
+    const sup = suppliers.get(r.supplier_id) ?? suppliers.set(r.supplier_id, { supplierId: r.supplier_id, supplierName: r.supplier_name, orderEmail: r.order_email ?? null, coverWeeks: cover.get(r.supplier_id) ?? 1, prevOrderDate: prevOf(r.supplier_id)?.day ?? null, items: [] }).get(r.supplier_id)!;
     const unit = r.last_unit ?? r.unit;
     const h = hint(r.id);
     sup.items.push({
-      productId: r.id, lastWeekQty: r.last_week_qty == null ? null : Number(r.last_week_qty), name: r.nickname || r.name, officialName: r.nickname ? r.name : null, unit, groupName: r.group_name, lastDate: r.last_date,
+      productId: r.id, prevQty: prevOf(r.supplier_id)?.qty.get(r.id) ?? null, name: r.nickname || r.name, officialName: r.nickname ? r.name : null, unit, groupName: r.group_name, lastDate: r.last_date,
       pack: r.pack_qty > 0 && r.pack_unit ? { qty: Number(r.pack_qty), unit: r.pack_unit } : parsePack(r.raw_description ?? r.name, unit),
       termWeekly: r.term_weekly == null ? null : Number(r.term_weekly),
       holidayWeekly: r.holiday_weekly == null ? null : Number(r.holiday_weekly),

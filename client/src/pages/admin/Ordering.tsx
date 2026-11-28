@@ -15,11 +15,11 @@ import { formatPack, type Pack } from "@shared/packSize";
 import { suggestQty } from "@shared/orderQty";
 
 type Item = {
-  productId: string; lastWeekQty: number | null; name: string; officialName: string | null; unit: string | null; groupName: string | null; lastDate: string | null; pack: Pack | null;
+  productId: string; prevQty: number | null; name: string; officialName: string | null; unit: string | null; groupName: string | null; lastDate: string | null; pack: Pack | null;
   termWeekly: number | null; holidayWeekly: number | null; hintTerm: number | null; hintHoliday: number | null;
   stock: number | null; stockAt: string | null; stockBy: string | null;
 };
-type SupplierBlock = { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; items: Item[] };
+type SupplierBlock = { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; prevOrderDate: string | null; items: Item[] };
 type Check = "pending" | "match" | "diff" | "no_items" | "unmatched";
 type CheckLine = { name: string; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null };
 type SentOrder = { id: string; supplierName: string; status: "sent" | "failed" | "sending"; channel: "email" | "manual"; toEmail: string | null; error: string | null;
@@ -39,7 +39,8 @@ const T = {
     loading: "불러오는 중…", empty: "이 매장 인보이스에서 읽은 상품이 없습니다.", noneSet: "아직 주당 사용량을 정한 상품이 없습니다. '주당 사용량'에서 먼저 정하세요.",
     countHelp: "남은 양을 인보이스 단위(박스, 병 등)로 넣으세요. 넣는 즉시 저장됩니다.",
     counted: (when: string, who: string | null) => `${when}${who ? ` · ${who}` : ""} 셈`, notCounted: "아직 안 셈",
-    orderHelp: "주문 칸엔 지난주 받은 양이 들어 있습니다. 재고를 넣으면 주당 사용량으로 계산한 추천 수량으로 바뀝니다. 비우거나 0이면 주문하지 않습니다.", qty: "주문",
+    orderHelp: "주문 칸엔 바로 전 주문 수량이 들어 있습니다. 재고를 넣으면 주당 사용량으로 계산한 추천 수량으로 바뀝니다. 비우거나 0이면 주문하지 않습니다.", qty: "주문",
+    pickSupplier: "주문할 공급처를 고르세요.", backToSuppliers: "← 공급처 목록", lastOrder: (d: string) => `지난 주문 ${d}`, noOrderYet: "주문 기록 없음",
     usageHelp: "주당 사용량은 인보이스 단위로 넣으세요. 회색 숫자는 지난 1년 동안 이 매장이 산 양의 주 평균(참고용)입니다.",
     toOrder: (n: number) => `주문할 품목 ${n}개`, stock: "재고", suggest: "추천 주문", termWk: "학기 주당", holWk: "방학 주당",
     cover: ["한 번 주문으로", "주 분량"], orderEmail: "주문 메일", noEmail: "주문 메일 없음 (사장님께 요청)", makeOrder: "주문 보내기",
@@ -62,7 +63,8 @@ const T = {
     loading: "Loading…", empty: "No items for this store yet.", noneSet: "No weekly usage set yet. Set it under 'Weekly usage' first.",
     countHelp: "Enter what's left, in the invoice unit (cartons, bottles…). Saved straight away.",
     counted: (when: string, who: string | null) => `Counted ${when}${who ? ` by ${who}` : ""}`, notCounted: "Not counted yet",
-    orderHelp: "Order shows what came last week. Enter stock and it changes to the suggested amount from weekly usage. Blank or 0 = not ordered.", qty: "Order",
+    orderHelp: "Order shows the previous order. Enter stock and it changes to the suggested amount from weekly usage. Blank or 0 = not ordered.", qty: "Order",
+    pickSupplier: "Pick a supplier to order from.", backToSuppliers: "← Suppliers", lastOrder: (d: string) => `Last order ${d}`, noOrderYet: "No orders yet",
     usageHelp: "Weekly usage in the invoice unit. Grey numbers are this store's average weekly purchase over the last year (a guide only).",
     toOrder: (n: number) => `${n} to order`, stock: "Stock", suggest: "Suggested", termWk: "Term / wk", holWk: "Holidays / wk",
     cover: ["One order covers", "weeks"], orderEmail: "Order email", noEmail: "No order email (ask the owner)", makeOrder: "Send order",
@@ -106,7 +108,8 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
   const [counts, setCounts] = useState<Record<string, string>>({}); // typed but not yet saved
   const [orderQty, setOrderQty] = useState<Record<string, string>>({}); // order amounts typed by hand
   const [stockTouched, setStockTouched] = useState<Set<string>>(new Set()); // stock entered on this visit → use the suggestion
-  useEffect(() => { setCounts({}); setOrderQty({}); setStockTouched(new Set()); }, [storeId]);
+  const [supplierPick, setSupplierPick] = useState<string | null>(null); // order tab: suppliers first, then one supplier's list
+  useEffect(() => { setCounts({}); setOrderQty({}); setStockTouched(new Set()); setSupplierPick(null); }, [storeId]);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: [key] });
   const fail = (e: any) => toast({ title: t.saveFail, description: e?.message, variant: "destructive" });
@@ -152,7 +155,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
   const qtyOf = (it: Item, coverWeeks: number) => {
     if (orderQty[it.productId] !== undefined) return orderQty[it.productId];
     const q = stockTouched.has(it.productId) ? suggestQty(weeklyOf(it), coverWeeks, it.stock) : null;
-    const v = q ?? it.lastWeekQty;
+    const v = q ?? it.prevQty;
     return v ? String(v) : "";
   };
 
@@ -179,11 +182,28 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
           ))}
         </div>
       )}
-      <p className="text-xs text-muted-foreground">{mode === "count" ? t.countHelp : mode === "order" ? t.orderHelp : t.usageHelp}</p>
+      <p className="text-xs text-muted-foreground">{mode === "count" ? t.countHelp : mode === "order" ? (supplierPick ? t.orderHelp : t.pickSupplier) : t.usageHelp}</p>
+      {mode === "order" && supplierPick && (
+        <Button variant="outline" size="sm" className="self-start" onClick={() => setSupplierPick(null)} data-testid="button-ordering-suppliers">{t.backToSuppliers}</Button>
+      )}
+      {mode === "order" && !supplierPick && !isLoading && (
+        <div className="grid gap-2 sm:grid-cols-2">
+          {blocks.map(b => (
+            <button key={b.supplierId} onClick={() => setSupplierPick(b.supplierId)} data-testid={`button-ordering-supplier-${b.supplierId}`}
+              className="rounded-md border px-4 py-3 text-left hover:bg-muted/40">
+              <p className="font-medium leading-snug">{b.supplierName}</p>
+              <p className="text-xs text-muted-foreground">{b.prevOrderDate
+                ? t.lastOrder(new Date(`${b.prevOrderDate}T00:00:00`).toLocaleDateString(lang === "ko" ? "ko-KR" : "en-AU", { day: "numeric", month: "short" }))
+                : t.noOrderYet}</p>
+            </button>
+          ))}
+        </div>
+      )}
 
       {isLoading ? <p className="text-sm text-muted-foreground">{t.loading}</p>
         : blocks.length === 0 ? <p className="text-sm text-muted-foreground">{t.empty}</p>
-        : blocks.map(b => {
+        : mode === "order" && !supplierPick ? null
+        : blocks.filter(b => mode !== "order" || b.supplierId === supplierPick).map(b => {
           const lines = b.items.map(it => ({ it, q: qtyOf(it, b.coverWeeks) }));
           return (
             <div key={b.supplierId} className="rounded-md border">
