@@ -121,7 +121,7 @@ export async function orderingSheet(storeId: string) {
 
   const suppliers = new Map<string, { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; prevOrderDate: string | null; items: any[] }>();
   for (const r of rows) {
-    const sup = suppliers.get(r.supplier_id) ?? suppliers.set(r.supplier_id, { supplierId: r.supplier_id, supplierName: r.supplier_name, orderEmail: r.order_email ?? null, coverWeeks: coverFor(r.supplier_id), coverAuto: !orderDays.has(r.supplier_id) && !cover.has(r.supplier_id) && autoCover.has(r.supplier_id),
+    const sup = suppliers.get(r.supplier_id) ?? suppliers.set(r.supplier_id, { supplierId: r.supplier_id, supplierName: r.supplier_name, orderEmail: (how.get(r.supplier_id)?.order_method === "email" && how.get(r.supplier_id)?.order_target) || r.order_email || null, coverWeeks: coverFor(r.supplier_id), coverAuto: !orderDays.has(r.supplier_id) && !cover.has(r.supplier_id) && autoCover.has(r.supplier_id),
       orderDays: orderDays.get(r.supplier_id) ?? [], placeDays: (how.get(r.supplier_id)?.place_days ?? []).map(Number),
       orderMethod: how.get(r.supplier_id)?.order_method ?? null, orderTarget: how.get(r.supplier_id)?.order_target ?? null, orderLogin: how.get(r.supplier_id)?.order_login ?? null, hasPassword: !!how.get(r.supplier_id)?.has_password,
       prevOrderDate: prevOf(r.supplier_id)?.day ?? null, items: [] }).get(r.supplier_id)!;
@@ -190,7 +190,10 @@ export async function setOrderEmail(supplierId: string, email: string | null) {
 /** The email a supplier would get. Products must belong to that supplier; zero-qty lines are dropped. */
 export async function buildOrderEmail(storeId: string, supplierId: string, lines: OrderLineInput[], note: string | null, senderId: string | null) {
   const [store] = ((await db.execute(sql`SELECT name, address, body_aliases FROM stores WHERE id = ${storeId}`)) as any).rows;
-  const [sup] = ((await db.execute(sql`SELECT name, order_email FROM suppliers WHERE id = ${supplierId}`)) as any).rows;
+  // the store's own email setting (Order by: Email) wins over the older supplier-wide order email
+  const [sup] = ((await db.execute(sql`
+    SELECT s.name, coalesce(CASE WHEN o.order_method = 'email' THEN o.order_target END, s.order_email) AS order_email
+    FROM suppliers s LEFT JOIN ordering_supplier_settings o ON o.supplier_id = s.id AND o.store_id = ${storeId} WHERE s.id = ${supplierId}`)) as any).rows;
   if (!store || !sup) throw new Error("Unknown store or supplier");
   const wanted = lines.filter(l => l.qty > 0);
   if (!wanted.length) throw new Error("Nothing to order");

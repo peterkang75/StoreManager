@@ -153,13 +153,9 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
     const on = (kind === "order" ? b.placeDays : b.orderDays).includes(d);
     return (
       <button key={d} type="button" aria-pressed={on} onClick={() => toggleOrderDay(b, d, kind)} data-testid={`button-${kind}-day-${b.supplierId}-${d}`}
-        className={`h-7 min-w-8 rounded border px-1.5 ${on ? "bg-primary text-primary-foreground border-primary" : "text-muted-foreground"}`}>{t.dows[d]}</button>
+        className={`h-8 rounded border text-xs ${on ? "bg-primary text-primary-foreground border-primary" : "text-muted-foreground"}`}>{t.dows[d]}</button>
     );
   });
-  const saveOrderEmail = async (b: SupplierBlock, email: string) => {
-    if (email.trim() === (b.orderEmail ?? "")) return;
-    try { await apiRequest("PUT", `/api/ordering/supplier/${b.supplierId}/email`, { email: email.trim() }); refresh(); toast({ title: t.savedEmail }); } catch (e) { fail(e); }
-  };
 
   const holiday = sheet?.season === "HOLIDAY";
   const weeklyOf = (i: Item) => (holiday ? i.holidayWeekly ?? i.hintHoliday : i.termWeekly ?? i.hintTerm); // owner's number, else invoice average
@@ -237,39 +233,36 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                   </Button>
                 )}
                 {mode === "usage" && (
-                  <div className="flex flex-wrap items-center gap-3 text-xs">
-                    {isAdmin ? (
-                      <label className="flex items-center gap-1.5">{t.orderEmail}
-                        <Input key={`${b.supplierId}-${b.orderEmail}`} className="h-7 w-52" type="email" placeholder="orders@supplier.com.au" defaultValue={b.orderEmail ?? ""}
-                          onBlur={e => saveOrderEmail(b, e.target.value)} data-testid={`input-order-email-${b.supplierId}`} />
+                  <div className="grid max-w-xl grid-cols-[6.5rem_1fr] items-center gap-x-2 gap-y-2 text-xs">
+                    <span>{t.placeDays}</span><div className="grid grid-cols-7 gap-1">{dayButtons(b, "order")}</div>
+                    <span title={t.orderDaysHelp}>{t.orderDays}</span><div className="grid grid-cols-7 gap-1">{dayButtons(b, "delivery")}</div>
+                    {b.orderDays.length === 0 && (<>
+                      <span>{t.cover[0]}</span>
+                      <label className="flex items-center gap-1.5">
+                        <Input key={`${b.supplierId}-${b.coverWeeks}`} className="h-8 w-16 text-right" inputMode="decimal" defaultValue={String(b.coverWeeks)}
+                          onBlur={e => saveCover(b, num(e.target.value))} data-testid={`input-cover-${b.supplierId}`} />{t.cover[1]}
                       </label>
-                    ) : <span className="text-muted-foreground">{b.orderEmail ? `${t.orderEmail}: ${b.orderEmail}` : t.noEmail}</span>}
-                    <div className="flex items-center gap-1">{t.placeDays}{dayButtons(b, "order")}</div>
-                    <div className="flex items-center gap-1" title={t.orderDaysHelp}>{t.orderDays}{dayButtons(b, "delivery")}</div>
-                    {b.orderDays.length === 0 && <label className="flex items-center gap-1.5">{t.cover[0]}
-                      <Input key={`${b.supplierId}-${b.coverWeeks}`} className="h-7 w-14 text-right" inputMode="decimal" defaultValue={String(b.coverWeeks)}
-                        onBlur={e => saveCover(b, num(e.target.value))} data-testid={`input-cover-${b.supplierId}`} />{t.cover[1]}
-                    </label>}
-                    <div className="flex w-full flex-wrap items-center gap-2">
-                      <label className="flex items-center gap-1.5">{t.how}
-                        <Select value={b.orderMethod ?? ""} onValueChange={v => saveHow(b, { method: v || null })}>
-                          <SelectTrigger className="h-7 w-36 text-xs" data-testid={`select-order-method-${b.supplierId}`}><SelectValue placeholder={t.methods[""]} /></SelectTrigger>
-                          <SelectContent>{["sms", "website", "email", "ordermentum"].map(m => <SelectItem key={m} value={m}>{t.methods[m]}</SelectItem>)}</SelectContent>
-                        </Select>
-                      </label>
-                      {(b.orderMethod === "sms" || b.orderMethod === "website" || b.orderMethod === "email") && (
-                        <Input key={`${b.supplierId}-t-${b.orderTarget}`} className="h-7 w-56 text-xs" aria-label={b.orderMethod === "sms" ? t.phone : b.orderMethod === "email" ? t.mail : t.site}
-                          placeholder={b.orderMethod === "sms" ? t.phone : b.orderMethod === "email" ? t.mail : t.site} type={b.orderMethod === "sms" ? "tel" : b.orderMethod === "email" ? "email" : "url"}
-                          defaultValue={b.orderTarget ?? ""} onBlur={e => saveHow(b, { target: e.target.value.trim() })} data-testid={`input-order-target-${b.supplierId}`} />
-                      )}
-                      {(b.orderMethod === "website" || b.orderMethod === "ordermentum") && (<>
-                        <Input key={`${b.supplierId}-l-${b.orderLogin}`} className="h-7 w-44 text-xs" aria-label={t.login} placeholder={t.login} autoComplete="off"
-                          defaultValue={b.orderLogin ?? ""} onBlur={e => saveHow(b, { login: e.target.value.trim() })} data-testid={`input-order-login-${b.supplierId}`} />
-                        <Input key={`${b.supplierId}-p-${b.hasPassword}`} className="h-7 w-56 text-xs" type="password" autoComplete="new-password" aria-label={t.password}
-                          placeholder={b.hasPassword ? t.pwSaved : t.password}
-                          onBlur={e => { const v = e.target.value; if (v) { e.target.value = ""; saveHow(b, { password: v }); } }} data-testid={`input-order-password-${b.supplierId}`} />
-                      </>)}
-                    </div>
+                    </>)}
+                    <span>{t.how}</span>
+                    <Select value={b.orderMethod ?? ""} onValueChange={v => saveHow(b, { method: v || null })}>
+                      <SelectTrigger className="h-8 w-full text-xs" aria-label={t.how} data-testid={`select-order-method-${b.supplierId}`}><SelectValue placeholder={t.methods[""]} /></SelectTrigger>
+                      <SelectContent>{["sms", "website", "email", "ordermentum"].map(m => <SelectItem key={m} value={m}>{t.methods[m]}</SelectItem>)}</SelectContent>
+                    </Select>
+                    {(b.orderMethod === "sms" || b.orderMethod === "website" || b.orderMethod === "email") && (<>
+                      <span>{b.orderMethod === "sms" ? t.phone : b.orderMethod === "email" ? t.mail : t.site}</span>
+                      <Input key={`${b.supplierId}-t-${b.orderTarget}`} className="h-8 w-full text-xs" aria-label={b.orderMethod === "sms" ? t.phone : b.orderMethod === "email" ? t.mail : t.site}
+                        placeholder={b.orderMethod === "sms" ? "04xx xxx xxx" : b.orderMethod === "email" ? "orders@supplier.com.au" : "https://"} type={b.orderMethod === "sms" ? "tel" : b.orderMethod === "email" ? "email" : "url"}
+                        defaultValue={b.orderTarget ?? ""} onBlur={e => saveHow(b, { target: e.target.value.trim() })} data-testid={`input-order-target-${b.supplierId}`} />
+                    </>)}
+                    {(b.orderMethod === "website" || b.orderMethod === "ordermentum") && (<>
+                      <span>{t.login}</span>
+                      <Input key={`${b.supplierId}-l-${b.orderLogin}`} className="h-8 w-full text-xs" aria-label={t.login} autoComplete="off"
+                        defaultValue={b.orderLogin ?? ""} onBlur={e => saveHow(b, { login: e.target.value.trim() })} data-testid={`input-order-login-${b.supplierId}`} />
+                      <span>{t.password}</span>
+                      <Input key={`${b.supplierId}-p-${b.hasPassword}`} className="h-8 w-full text-xs" type="password" autoComplete="new-password" aria-label={t.password}
+                        placeholder={b.hasPassword ? t.pwSaved : ""}
+                        onBlur={e => { const v = e.target.value; if (v) { e.target.value = ""; saveHow(b, { password: v }); } }} data-testid={`input-order-password-${b.supplierId}`} />
+                    </>)}
                   </div>
                 )}
               </div>
