@@ -57,32 +57,35 @@ export function AdminProducts() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [view, setView] = useState<"list" | "groups">("list");
-  const [storeId, setStoreId] = useState("all");
+  const [pickedStore, setPickedStore] = useState("");
 
+  const { data: stores = [] } = useQuery<Store[]>({ queryKey: ["/api/stores"] });
+  // only the two shops buy stock; the other "stores" are companies
+  const productStores = ["Sushi", "Sandwich"].map(n => stores.find(s => s.active && s.name === n)).filter((s): s is Store => !!s);
+  const storeId = pickedStore || productStores[0]?.id || "";
   const params = new URLSearchParams();
-  if (supplierId !== "all") params.set("supplierId", supplierId);
   if (q.trim()) params.set("q", q.trim());
   if (includeFees) params.set("includeFees", "true");
   if (includeHidden) params.set("includeHidden", "true");
-  if (storeId !== "all") params.set("storeId", storeId);
-  const { data: products = [], isLoading } = useQuery<ProductRow[]>({ queryKey: [`/api/products?${params.toString()}`] });
+  params.set("storeId", storeId);
+  const { data: storeProducts = [], isLoading } = useQuery<ProductRow[]>({ queryKey: [`/api/products?${params.toString()}`], enabled: !!storeId });
+  // supplier buttons = suppliers this store has bought from
+  const storeSuppliers = Array.from(new Map(storeProducts.map(p => [p.supplierId, p.supplierName])).entries()).sort((a, b) => a[1].localeCompare(b[1]));
+  const products = supplierId === "all" ? storeProducts : storeProducts.filter(p => p.supplierId === supplierId);
   const { data: suppliers = [] } = useQuery<Supplier[]>({ queryKey: ["/api/suppliers"] });
-  const { data: stores = [] } = useQuery<Store[]>({ queryKey: ["/api/stores"] });
-  const activeSuppliers = suppliers.filter(s => s.active).sort((a, b) => a.name.localeCompare(b.name));
-  const activeStores = stores.filter(s => s.active).sort((a, b) => a.name.localeCompare(b.name));
-  const filtersOff = !q.trim() && supplierId === "all" && !includeHidden && storeId === "all";
+  const filtersOff = !q.trim() && supplierId === "all" && !includeHidden;
+  const pill = (on: boolean) => `px-3 py-1.5 text-sm rounded-md border ${on ? "bg-primary text-primary-foreground border-primary" : "text-muted-foreground hover:text-foreground"}`;
 
   return (
     <AdminLayout title="Products">
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center gap-3">
-        <Select value={storeId} onValueChange={setStoreId}>
-          <SelectTrigger className="w-[200px]" data-testid="select-product-store"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">모든 매장</SelectItem>
-            {activeStores.map(s => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
-          </SelectContent>
-        </Select>
+        <div className="flex gap-2">
+          {productStores.map(s => (
+            <button key={s.id} className={pill(storeId === s.id)} aria-pressed={storeId === s.id}
+              onClick={() => { setPickedStore(s.id); setSupplierId("all"); }} data-testid={`button-product-store-${s.name}`}>{s.name}</button>
+          ))}
+        </div>
         <div className="inline-flex rounded-md border p-0.5" role="tablist">
           {([["list", "상품 목록"], ["groups", "품목 묶음 · 가격 비교"]] as const).map(([k, label]) => (
             <button key={k} role="tab" aria-selected={view === k} onClick={() => setView(k)}
@@ -91,21 +94,18 @@ export function AdminProducts() {
           ))}
         </div>
         </div>
-        {storeId !== "all" && <p className="text-xs text-muted-foreground -mt-2">이 매장 인보이스로 산 적이 있는 상품만 보입니다. 직접 입력한 가격만 있는 상품은 "모든 매장"에서 보세요.</p>}
-
-        {view === "groups" ? <GroupsView key={storeId} storeId={storeId === "all" ? undefined : storeId} onOpen={setOpenId} /> : <>
+        {view === "groups" ? <GroupsView key={storeId} storeId={storeId || undefined} onOpen={setOpenId} /> : <>
+        <div className="flex flex-wrap gap-2">
+          {[["all", "전체"] as const, ...storeSuppliers].map(([id, name]) => (
+            <button key={id} className={pill(supplierId === id)} aria-pressed={supplierId === id}
+              onClick={() => setSupplierId(id)} data-testid={`button-product-supplier-${id}`}>{name}</button>
+          ))}
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex-1 min-w-[200px]">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden />
             <Input className="pl-8" placeholder="상품 검색 (예: 연어, milk, 마요네즈)" value={q} onChange={e => setQ(e.target.value)} data-testid="input-product-search" />
           </div>
-          <Select value={supplierId} onValueChange={setSupplierId}>
-            <SelectTrigger className="w-[220px]" data-testid="select-product-supplier"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">모든 공급처</SelectItem>
-              {activeSuppliers.map(s => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}
-            </SelectContent>
-          </Select>
           <label className="flex items-center gap-2 text-sm"><Switch checked={includeFees} onCheckedChange={setIncludeFees} />비용 항목 포함</label>
           <label className="flex items-center gap-2 text-sm"><Switch checked={includeHidden} onCheckedChange={setIncludeHidden} />숨긴 상품 포함</label>
           <Button size="sm" className="gap-1.5" onClick={() => setAdding(true)} data-testid="button-product-add"><Plus className="h-4 w-4" />상품 추가</Button>
@@ -153,7 +153,7 @@ export function AdminProducts() {
         </>}
       </div>
       {openId && <ProductDialog id={openId} row={products.find(p => p.id === openId) ?? null} onClose={() => setOpenId(null)} />}
-      {adding && <AddProductDialog suppliers={activeSuppliers} onClose={() => setAdding(false)} />}
+      {adding && <AddProductDialog suppliers={suppliers.filter(s => s.active).sort((a, b) => a.name.localeCompare(b.name))} onClose={() => setAdding(false)} />}
     </AdminLayout>
   );
 }

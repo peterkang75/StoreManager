@@ -347,6 +347,7 @@ All tables use `varchar` UUID primary keys (`gen_random_uuid()`).
   - 운영 상품 242개에 초안 일괄 입력(비어 있는 것만). 초안 목록은 로컬 `data/product-nicknames-draft.csv`(저장소에 올리지 않음)
   - [ ] 사장님: 초안 확인·수정(상품 창 "우리 이름") · MARU `KOSHIHIKARI 20KG`(쌀)가 "Spring Roll" 묶음에 잘못 들어가 있음 → 묶음 빼기
   - [ ] 새로 들어오는 상품은 우리 이름이 비어 있음(목록엔 공식 이름으로 보임) — 필요하면 나중에 자동 초안
+- [x] Products 화면 매장·공급처 버튼 (2026-11-28 배포, 사장님 요청): 매장은 Sushi / Sandwich 버튼 둘만(기본 Sushi, "모든 매장" 없앰 — 두 매장 어디에도 안 산 상품 0개 확인), 그 밑에 공급처 버튼(전체 + 그 매장이 산 공급처만, 매장 바꾸면 전체로). 공급처 버튼은 상품 목록 탭에만
 - [ ] C단계: 주문(공급처별 주문서) — 2026-10-19 사장님 답: 주문은 매장 매니저가 · Ordermentum 앱/문자/이메일 혼용 · 수량은 학기/방학 주당 사용량 − 남은 재고 · 보낸 주문은 인보이스와 대조
   - Ordermentum 직접 주문 연동: 매장(venue)용 공개 API 없음(회계 연동만) → 주문 목록 보여주고 매니저가 앱에서 입력. 필요하면 사장님이 Ordermentum에 venue API 문의
   - [x] C-1·2 주당 사용량·재고·추천 주문량 (2026-10-19 배포): `/admin/ordering` (Operations → Ordering, 매니저 첫 화면에도)
