@@ -27,6 +27,8 @@ export async function orderingSheet(storeId: string) {
            st.qty AS stock_qty, st.counted_at::text AS stock_at, coalesce(nullif(ce.nickname, ''), ce.first_name) AS stock_by,
            (SELECT max(x.price_date)::text FROM product_prices x WHERE x.product_id = p.id AND x.store_id = ${storeId}) AS last_date,
            (SELECT x.unit FROM product_prices x WHERE x.product_id = p.id AND x.store_id = ${storeId} ORDER BY x.price_date DESC LIMIT 1) AS last_unit,
+           -- price per order unit on this store's latest invoice
+           (SELECT x.unit_price FROM product_prices x WHERE x.product_id = p.id AND x.store_id = ${storeId} AND x.unit_price IS NOT NULL ORDER BY x.price_date DESC LIMIT 1) AS last_price,
            -- last day it was ordered: on an invoice, or in an order sent from Crew (Sydney day)
            greatest((SELECT max(x.price_date)::date FROM product_prices x WHERE x.product_id = p.id AND x.store_id = ${storeId}),
                     (SELECT max(((coalesce(po.sent_at, po.created_at) AT TIME ZONE 'UTC') AT TIME ZONE 'Australia/Sydney')::date)
@@ -135,7 +137,7 @@ export async function orderingSheet(storeId: string) {
     const unit = r.last_unit ?? r.unit;
     const h = hint(r.id);
     sup.items.push({
-      productId: r.id, lastOrdered: r.last_ordered, pinnedOn: r.pinned_on, prevQty: prevOf(r.supplier_id)?.qty.get(r.id) ?? null, name: r.nickname || r.name, officialName: r.nickname ? r.name : null, unit, groupName: r.group_name, lastDate: r.last_date,
+      productId: r.id, price: r.last_price == null ? null : Number(r.last_price), lastOrdered: r.last_ordered, pinnedOn: r.pinned_on, prevQty: prevOf(r.supplier_id)?.qty.get(r.id) ?? null, name: r.nickname || r.name, officialName: r.nickname ? r.name : null, unit, groupName: r.group_name, lastDate: r.last_date,
       pack: r.pack_qty > 0 && r.pack_unit ? { qty: Number(r.pack_qty), unit: r.pack_unit } : parsePack(r.raw_description ?? r.name, unit),
       termWeekly: r.term_weekly == null ? null : Number(r.term_weekly),
       holidayWeekly: r.holiday_weekly == null ? null : Number(r.holiday_weekly),

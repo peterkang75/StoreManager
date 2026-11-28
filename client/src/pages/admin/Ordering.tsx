@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Loader2, Minus, Plus, Send } from "lucide-react";
+import { Calculator, Loader2, Minus, Plus, Send } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -15,7 +15,7 @@ import { formatPack, type Pack } from "@shared/packSize";
 import { suggestQty } from "@shared/orderQty";
 
 type Item = {
-  productId: string; prevQty: number | null; name: string; officialName: string | null; unit: string | null; groupName: string | null; lastDate: string | null; lastOrdered: string | null; pinnedOn: string | null; pack: Pack | null;
+  productId: string; price: number | null; prevQty: number | null; name: string; officialName: string | null; unit: string | null; groupName: string | null; lastDate: string | null; lastOrdered: string | null; pinnedOn: string | null; pack: Pack | null;
   termWeekly: number | null; holidayWeekly: number | null; hintTerm: number | null; hintHoliday: number | null;
   stock: number | null; stockAt: string | null; stockBy: string | null;
 };
@@ -47,7 +47,10 @@ const T = {
     loading: "불러오는 중…", empty: "이 매장 인보이스에서 읽은 상품이 없습니다.", noneSet: "아직 주당 사용량을 정한 상품이 없습니다. '주당 사용량'에서 먼저 정하세요.",
     countHelp: "남은 양을 인보이스 단위(박스, 병 등)로 넣으세요. 넣는 즉시 저장됩니다.",
     counted: (when: string, who: string | null) => `${when}${who ? ` · ${who}` : ""} 셈`, notCounted: "아직 안 셈",
-    orderHelp: "주문 칸엔 바로 전 주문 수량이 들어 있습니다. 재고를 넣으면 인보이스로 본 평균 사용량(학기·방학 구분)과 배달 간격으로 계산한 추천 수량으로 바뀝니다. 비우거나 0이면 주문하지 않습니다.", qty: "주문",
+    orderHelp: "주문 칸엔 바로 전 주문 수량이 들어 있습니다. 추천을 눌러 재고를 넣으면 추천 수량이 들어갑니다. 가격은 최근 인보이스 기준입니다. 비우거나 0이면 주문하지 않습니다.",
+    suggestBtn: "추천", askStock: (u: string) => `지금 재고가 몇 ${u} 있나요?`, askUse: (w: number, u: string, d: number) => `한 주에 약 ${w} ${u} 씁니다. 이번 주문은 ${d}일을 버텨야 합니다.`,
+    askResult: (n: number, u: string) => `추천 주문: ${n} ${u}`, noUsage: "아직 사용량 숫자가 없습니다. 주문 수량을 직접 넣어 주세요.", useIt: (n: number) => `${n} 넣기`, saveStockOnly: "재고만 저장",
+    estTotal: "예상 합계", noPrice: (n: number) => `가격 없는 품목 ${n}개`, qty: "주문",
     pickSupplier: "주문할 공급처를 고르세요.", backToSuppliers: "← 공급처 목록", lastOrder: (d: string) => `지난 주문 ${d}`, noOrderYet: "주문 기록 없음",
     idleTitle: (n: number) => `한 달 넘게 주문 안 한 물품 · ${n}`, idleHelp: "+를 누르면 한 달 동안 위 목록으로 올라갑니다.", bringUp: "주문 목록으로 올리기",
     settingsHelp: "이 공급처의 주문·배달 요일, 주문 방식, 품목별 주당 사용량을 정합니다.", usageTitle: "주당 사용량", usageHelp: "품목마다 한 주에 쓰는 양을 주문 단위로 넣으세요. 비워 두면 회색 숫자(지난 1년 이 매장 인보이스 평균)를 씁니다. 달라졌을 때만 넣으세요.",
@@ -72,7 +75,10 @@ const T = {
     loading: "Loading…", empty: "No items for this store yet.", noneSet: "No weekly usage set yet. Set it under 'Weekly usage' first.",
     countHelp: "Enter what's left, in the invoice unit (cartons, bottles…). Saved straight away.",
     counted: (when: string, who: string | null) => `Counted ${when}${who ? ` by ${who}` : ""}`, notCounted: "Not counted yet",
-    orderHelp: "Order shows the previous order. Enter stock and it changes to a suggested amount from average use (invoices, term vs holidays) and the usual delivery gap. Blank or 0 = not ordered.", qty: "Order",
+    orderHelp: "Order shows the previous order. Tap Suggest, enter the stock, and it fills in a suggested amount. Prices are from the latest invoice. Blank or 0 = not ordered.",
+    suggestBtn: "Suggest", askStock: (u: string) => `How many ${u} are in stock now?`, askUse: (w: number, u: string, d: number) => `Uses about ${w} ${u} a week. This order should last ${d} days.`,
+    askResult: (n: number, u: string) => `Suggested order: ${n} ${u}`, noUsage: "No usage figure yet — enter the order yourself.", useIt: (n: number) => `Use ${n}`, saveStockOnly: "Save stock",
+    estTotal: "Estimated total", noPrice: (n: number) => `${n} without a price`, qty: "Order",
     pickSupplier: "Pick a supplier to order from.", backToSuppliers: "← Suppliers", lastOrder: (d: string) => `Last order ${d}`, noOrderYet: "No orders yet",
     idleTitle: (n: number) => `Not ordered in a month · ${n}`, idleHelp: "Tap + to put an item back on the list above for a month.", bringUp: "Put back on the order list",
     settingsHelp: "When this supplier takes orders and delivers, how to order, and each item's weekly usage.", usageTitle: "Weekly usage", usageHelp: "How much of each item the store uses a week, in the order unit. Left blank, the grey number (this store's invoice average, last year) is used — fill in only when it has changed.",
@@ -114,6 +120,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
   const canSettings = perms.canSetUsage; // managers with the usage permission, phone or computer
   const [mode, setMode] = useState<Mode>("order");
   const [draft, setDraft] = useState<{ block: SupplierBlock; qty: Record<string, string> } | null>(null);
+  const [ask, setAsk] = useState<{ it: Item; b: SupplierBlock; stock: string } | null>(null); // Suggest: asks the stock, fills the order box
   const [counts, setCounts] = useState<Record<string, string>>({}); // typed but not yet saved
   const [orderQty, setOrderQty] = useState<Record<string, string>>({}); // order amounts typed by hand
   const [stockTouched, setStockTouched] = useState<Set<string>>(new Set()); // stock entered on this visit → use the suggestion
@@ -194,6 +201,18 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
   const pin = async (it: Item) => { try { await apiRequest("PUT", `${key}/pin`, { productId: it.productId }); refresh(); } catch (e) { fail(e); } };
   const fmtDay = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString(lang === "ko" ? "ko-KR" : "en-AU", { day: "numeric", month: "short" });
   const picked = supplierPick ? blocks.find(b => b.supplierId === supplierPick) ?? null : null;
+  // Suggest popup: save the stock (as counting did), drop a hand-typed amount so the suggestion shows
+  const applyAsk = async () => {
+    if (!ask) return;
+    const v = num(ask.stock);
+    if (v == null || !(v >= 0)) { toast({ title: t.badNum, variant: "destructive" }); return; }
+    const { it } = ask;
+    setAsk(null);
+    setOrderQty(o => { const n = { ...o }; delete n[it.productId]; return n; });
+    setStockTouched(s => new Set(s).add(it.productId));
+    await saveStock(it, v);
+  };
+  const money = (n: number) => `$${n.toFixed(2)}`;
   const isSuggested = (it: Item, coverWeeks: number) =>
     orderQty[it.productId] === undefined && stockTouched.has(it.productId) && suggestQty(weeklyOf(it), coverWeeks, it.stock) != null;
 
@@ -308,21 +327,22 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                       {it.officialName && <p className="text-[11px] leading-snug text-muted-foreground">{it.officialName}</p>}
                       <p className="text-[11px] text-muted-foreground">
                         {unitLabel(it.unit, it.officialName ?? it.name).toUpperCase()}{it.pack ? ` · ${formatPack(it.pack)}` : ""}
+                        {mode === "order" && it.price != null && ` · ${money(it.price)}/${unitLabel(it.unit, it.officialName ?? it.name)}`}
                       </p>
                     </div>
                     {mode === "order" && perms.canOrder && (
-                      <div className="flex shrink-0 items-end gap-1.5">
-                        <label className="flex flex-col items-center gap-0.5 text-[11px] text-muted-foreground">{t.stock}
-                          <Input className="h-10 w-14 px-1 text-center text-base" inputMode="decimal" value={counts[it.productId] ?? (it.stock == null ? "" : String(it.stock))}
-                            onChange={e => setCounts(c => ({ ...c, [it.productId]: e.target.value }))}
-                            onBlur={e => { if (counts[it.productId] !== undefined) saveStock(it, num(e.target.value)); }} data-testid={`input-order-stock-${it.productId}`} />
-                        </label>
+                      <div className="flex shrink-0 items-start gap-1.5">
+                        <div className="flex flex-col items-center gap-0.5 text-[11px] text-muted-foreground">{t.suggestBtn}
+                          <Button type="button" variant="outline" size="icon" className="h-10 w-10" aria-label={`${t.suggestBtn} ${it.name}`}
+                            onClick={() => setAsk({ it, b, stock: it.stock == null ? "" : String(it.stock) })} data-testid={`button-suggest-${it.productId}`}><Calculator className="h-4 w-4" /></Button>
+                        </div>
                         <label className="flex flex-col items-center gap-0.5 text-[11px] font-medium text-foreground">{isSuggested(it, b.coverWeeks) ? t.suggest : t.qty}
                           <Input className="h-10 w-14 px-1 text-center text-base font-semibold" inputMode="decimal" value={q}
                             onChange={e => setOrderQty(o => ({ ...o, [it.productId]: e.target.value }))} data-testid={`input-order-qty-${it.productId}`} />
+                          <span className="h-4 font-normal text-muted-foreground">{it.price != null && Number(q) > 0 ? money(it.price * Number(q)) : ""}</span>
                         </label>
                         {/* the unit the supplier sells it in, as on the invoice */}
-                        <span className="w-7 pb-3 text-xs text-muted-foreground">{unitLabel(it.unit, it.officialName ?? it.name)}</span>
+                        <span className="w-7 pt-7 text-xs text-muted-foreground">{unitLabel(it.unit, it.officialName ?? it.name)}</span>
                       </div>
                     )}
                     {mode === "order" && !perms.canOrder && (
@@ -345,6 +365,17 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                   </div>
                 ))}
               </div>
+              {mode === "order" && perms.canOrder && (() => {
+                const priced = lines.filter(l => Number(l.q) > 0);
+                const total = priced.reduce((a, l) => a + (l.it.price ?? 0) * Number(l.q), 0);
+                const missing = priced.filter(l => l.it.price == null).length;
+                return (
+                  <div className="sticky bottom-0 flex items-baseline justify-between gap-2 border-t bg-background/95 px-3 py-2 text-sm backdrop-blur" data-testid="text-order-total">
+                    <span className="text-muted-foreground">{t.estTotal}{missing > 0 && <span className="text-[11px]"> · {t.noPrice(missing)}</span>}</span>
+                    <span className="text-base font-semibold">{money(total)}</span>
+                  </div>
+                );
+              })()}
               {idle.length > 0 && (<>
                 <div className="border-y bg-muted/30 px-3 py-2">
                   <p className="text-sm font-medium text-muted-foreground">{t.idleTitle(idle.length)}</p>
@@ -368,6 +399,33 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
         })}
 
       {storeId && perms.canOrder && <RecentOrders storeId={storeId} lang={lang} />}
+      {ask && (() => {
+        const u = unitLabel(ask.it.unit, ask.it.officialName ?? ask.it.name);
+        const weekly = weeklyOf(ask.it);
+        const v = num(ask.stock);
+        const sug = v != null && v >= 0 ? suggestQty(weekly, ask.b.coverWeeks, v) : null;
+        return (
+          <Dialog open onOpenChange={o => { if (!o) setAsk(null); }}>
+            <DialogContent className="max-w-sm">
+              <DialogHeader><DialogTitle>{ask.it.name}</DialogTitle></DialogHeader>
+              <label className="flex flex-col gap-1.5 text-sm">{t.askStock(u)}
+                <div className="flex items-center gap-2">
+                  <Input autoFocus className="h-11 w-24 text-center text-lg" inputMode="decimal" value={ask.stock}
+                    onChange={e => setAsk(a => a && { ...a, stock: e.target.value })}
+                    onKeyDown={e => { if (e.key === "Enter") applyAsk(); }} data-testid="input-ask-stock" />
+                  <span className="text-muted-foreground">{u}</span>
+                </div>
+              </label>
+              <p className="text-xs text-muted-foreground">{weekly != null ? t.askUse(weekly, u, Math.round(ask.b.coverWeeks * 7)) : t.noUsage}</p>
+              {sug != null && <p className="text-base font-semibold" data-testid="text-ask-result">{t.askResult(sug, u)}</p>}
+              <DialogFooter className="gap-2">
+                <Button variant="outline" onClick={() => setAsk(null)}>{t.cancel}</Button>
+                <Button onClick={applyAsk} disabled={v == null || !(v >= 0)} data-testid="button-ask-apply">{sug != null ? t.useIt(sug) : t.saveStockOnly}</Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        );
+      })()}
       {draft && sheet && (
         <OrderDialog storeId={storeId} block={draft.block} lang={lang} initial={draft.qty}
           onClose={sent => { setDraft(null); if (sent) setOrderQty(o => { const n = { ...o }; draft.block.items.forEach(i => delete n[i.productId]); return n; }); }} />
