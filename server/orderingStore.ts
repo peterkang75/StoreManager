@@ -24,6 +24,8 @@ export async function orderingSheet(storeId: string) {
            g.name AS group_name, u.term_weekly, u.holiday_weekly,
            st.qty AS stock_qty, st.counted_at::text AS stock_at, coalesce(nullif(ce.nickname, ''), ce.first_name) AS stock_by,
            (SELECT max(x.price_date)::text FROM product_prices x WHERE x.product_id = p.id AND x.store_id = ${storeId}) AS last_date,
+           (SELECT sum(x.qty) FROM product_prices x WHERE x.product_id = p.id AND x.store_id = ${storeId}
+              AND x.price_date >= ${addDays(thisWeek, -7)} AND x.price_date < ${thisWeek}) AS last_week_qty, -- received Mon–Sun last week (invoices)
            (SELECT x.unit FROM product_prices x WHERE x.product_id = p.id AND x.store_id = ${storeId} ORDER BY x.price_date DESC LIMIT 1) AS last_unit
     FROM supplier_products p
     JOIN suppliers s ON s.id = p.supplier_id
@@ -68,7 +70,7 @@ export async function orderingSheet(storeId: string) {
     const unit = r.last_unit ?? r.unit;
     const h = hint(r.id);
     sup.items.push({
-      productId: r.id, name: r.nickname || r.name, officialName: r.nickname ? r.name : null, unit, groupName: r.group_name, lastDate: r.last_date,
+      productId: r.id, lastWeekQty: r.last_week_qty == null ? null : Number(r.last_week_qty), name: r.nickname || r.name, officialName: r.nickname ? r.name : null, unit, groupName: r.group_name, lastDate: r.last_date,
       pack: r.pack_qty > 0 && r.pack_unit ? { qty: Number(r.pack_qty), unit: r.pack_unit } : parsePack(r.raw_description ?? r.name, unit),
       termWeekly: r.term_weekly == null ? null : Number(r.term_weekly),
       holidayWeekly: r.holiday_weekly == null ? null : Number(r.holiday_weekly),

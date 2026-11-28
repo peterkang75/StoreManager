@@ -3981,7 +3981,8 @@ export function EmployeePortal() {
 function PortalOrdering({ session }: { session: Session }) {
   const { data: stores = [] } = useQuery<Store[]>({ queryKey: ["/api/stores"] });
   const ids = new Set([...(session.storeIds ?? []), ...(session.storeId ? [session.storeId] : [])]);
-  const mine = stores.filter(s => s.active && ids.has(s.id)).sort((a, b) => a.name.localeCompare(b.name));
+  // only the two shops order stock; the other "stores" are companies
+  const mine = ["Sushi", "Sandwich"].map(n => stores.find(s => s.active && s.name === n && ids.has(s.id))).filter((s): s is Store => !!s);
   if (!mine.length) return <p style={{ fontSize: 14, color: "#6a6a6a" }}>You are not assigned to a store yet.</p>;
-  return <OrderingPanel stores={mine} lang="en" isAdmin={false} />;
+  return <OrderingPanel stores={mine} lang="en" isAdmin={false} mobile />;
 }

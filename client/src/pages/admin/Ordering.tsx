@@ -6,7 +6,6 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Loader2, Mail, Minus, Plus } from "lucide-react";
-import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -16,7 +15,7 @@ import { formatPack, type Pack } from "@shared/packSize";
 import { suggestQty } from "@shared/orderQty";
 
 type Item = {
-  productId: string; name: string; officialName: string | null; unit: string | null; groupName: string | null; lastDate: string | null; pack: Pack | null;
+  productId: string; lastWeekQty: number | null; name: string; officialName: string | null; unit: string | null; groupName: string | null; lastDate: string | null; pack: Pack | null;
   termWeekly: number | null; holidayWeekly: number | null; hintTerm: number | null; hintHoliday: number | null;
   stock: number | null; stockAt: string | null; stockBy: string | null;
 };
@@ -40,10 +39,10 @@ const T = {
     loading: "불러오는 중…", empty: "이 매장 인보이스에서 읽은 상품이 없습니다.", noneSet: "아직 주당 사용량을 정한 상품이 없습니다. '주당 사용량'에서 먼저 정하세요.",
     countHelp: "남은 양을 인보이스 단위(박스, 병 등)로 넣으세요. 넣는 즉시 저장됩니다.",
     counted: (when: string, who: string | null) => `${when}${who ? ` · ${who}` : ""} 셈`, notCounted: "아직 안 셈",
-    orderHelp: "추천 주문 = 주당 사용량 × 주 분량 − 마지막으로 센 재고.", showAll: "모든 상품 보기",
+    orderHelp: "주문 칸엔 지난주 받은 양이 들어 있습니다. 재고를 넣으면 주당 사용량으로 계산한 추천 수량으로 바뀝니다. 비우거나 0이면 주문하지 않습니다.", qty: "주문",
     usageHelp: "주당 사용량은 인보이스 단위로 넣으세요. 회색 숫자는 지난 1년 동안 이 매장이 산 양의 주 평균(참고용)입니다.",
     toOrder: (n: number) => `주문할 품목 ${n}개`, stock: "재고", suggest: "추천 주문", termWk: "학기 주당", holWk: "방학 주당",
-    cover: ["한 번 주문으로", "주 분량"], orderEmail: "주문 메일", noEmail: "주문 메일 없음 (사장님께 요청)", makeOrder: "주문서 만들기",
+    cover: ["한 번 주문으로", "주 분량"], orderEmail: "주문 메일", noEmail: "주문 메일 없음 (사장님께 요청)", makeOrder: "주문 보내기",
     savedEmail: "주문 메일 주소를 저장했습니다", saveFail: "저장하지 못했습니다", badNum: "0 이상의 숫자로 넣어 주세요", badCover: "주 분량은 0~12 사이로 넣어 주세요",
     dlgTitle: (s: string) => `${s} 주문서`, dlgHelp: "추천 주문량이 채워져 있습니다. 필요하면 고치세요. 비우거나 0이면 빠집니다.", note: "메모 (선택)",
     to: "받는 곳", subject: "제목", noTo: "주문 메일 주소 없음 — 메일로는 못 보냅니다. 복사해서 Ordermentum이나 문자로 보내세요.",
@@ -63,10 +62,10 @@ const T = {
     loading: "Loading…", empty: "No items for this store yet.", noneSet: "No weekly usage set yet. Set it under 'Weekly usage' first.",
     countHelp: "Enter what's left, in the invoice unit (cartons, bottles…). Saved straight away.",
     counted: (when: string, who: string | null) => `Counted ${when}${who ? ` by ${who}` : ""}`, notCounted: "Not counted yet",
-    orderHelp: "Suggested = weekly usage × weeks covered − last stock count.", showAll: "Show all items",
+    orderHelp: "Order shows what came last week. Enter stock and it changes to the suggested amount from weekly usage. Blank or 0 = not ordered.", qty: "Order",
     usageHelp: "Weekly usage in the invoice unit. Grey numbers are this store's average weekly purchase over the last year (a guide only).",
     toOrder: (n: number) => `${n} to order`, stock: "Stock", suggest: "Suggested", termWk: "Term / wk", holWk: "Holidays / wk",
-    cover: ["One order covers", "weeks"], orderEmail: "Order email", noEmail: "No order email (ask the owner)", makeOrder: "Create order",
+    cover: ["One order covers", "weeks"], orderEmail: "Order email", noEmail: "No order email (ask the owner)", makeOrder: "Send order",
     savedEmail: "Order email saved", saveFail: "Couldn't save", badNum: "Enter a number of 0 or more", badCover: "Weeks must be between 0 and 12",
     dlgTitle: (s: string) => `Order: ${s}`, dlgHelp: "Suggested quantities are filled in — change them if needed. Blank or 0 is left out.", note: "Note (optional)",
     to: "To", subject: "Subject", noTo: "No order email — can't send by email. Copy it into Ordermentum or a text message.",
@@ -91,7 +90,8 @@ const ago = (iso: string | null, lang: Lang) => {
 };
 
 /** Count stock / order / weekly usage for one store. Used by the owner's page and the staff portal. */
-export function OrderingPanel({ stores, lang, isAdmin }: { stores: Store[]; lang: Lang; isAdmin: boolean }) {
+/** mobile: opens on Order, no Weekly usage tab (set on the desktop screen). */
+export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { stores: Store[]; lang: Lang; isAdmin: boolean; mobile?: boolean }) {
   const t = T[lang];
   const { toast } = useToast();
   const [storeId, setStoreId] = useState("");
@@ -99,13 +99,14 @@ export function OrderingPanel({ stores, lang, isAdmin }: { stores: Store[]; lang
   const key = `/api/ordering/${storeId}`;
   const { data: sheet, isLoading } = useQuery<Sheet>({ queryKey: [key], enabled: !!storeId });
   const perms = sheet?.perms ?? { canOrder: false, canSetUsage: false };
-  const modes: Mode[] = ["count", ...(perms.canOrder ? ["order" as const] : []), ...(perms.canSetUsage ? ["usage" as const] : [])];
-  const [mode, setMode] = useState<Mode>("count");
-  useEffect(() => { if (!modes.includes(mode)) setMode("count"); }, [modes.join(), mode]);
-  const [showAll, setShowAll] = useState(false);
-  const [draft, setDraft] = useState<SupplierBlock | null>(null);
+  const modes: Mode[] = ["count", ...(perms.canOrder ? ["order" as const] : []), ...(perms.canSetUsage && !mobile ? ["usage" as const] : [])];
+  const [mode, setMode] = useState<Mode>("order");
+  useEffect(() => { if (sheet && !modes.includes(mode)) setMode("count"); }, [modes.join(), mode, !!sheet]);
+  const [draft, setDraft] = useState<{ block: SupplierBlock; qty: Record<string, string> } | null>(null);
   const [counts, setCounts] = useState<Record<string, string>>({}); // typed but not yet saved
-  useEffect(() => setCounts({}), [storeId]);
+  const [orderQty, setOrderQty] = useState<Record<string, string>>({}); // order amounts typed by hand
+  const [stockTouched, setStockTouched] = useState<Set<string>>(new Set()); // stock entered on this visit → use the suggestion
+  useEffect(() => { setCounts({}); setOrderQty({}); setStockTouched(new Set()); }, [storeId]);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: [key] });
   const fail = (e: any) => toast({ title: t.saveFail, description: e?.message, variant: "destructive" });
@@ -114,6 +115,7 @@ export function OrderingPanel({ stores, lang, isAdmin }: { stores: Store[]; lang
     if (v != null && !(v >= 0)) { toast({ title: t.badNum, variant: "destructive" }); return; }
     try {
       await apiRequest("PUT", `${key}/stock`, { productId: it.productId, qty: v }); await refresh();
+      setStockTouched(t => new Set(t).add(it.productId));
       setCounts(c => { if (num(c[it.productId] ?? "") !== v) return c; const n = { ...c }; delete n[it.productId]; return n; }); // a newer tap keeps its value
     } catch (e) { fail(e); }
   };
@@ -140,9 +142,19 @@ export function OrderingPanel({ stores, lang, isAdmin }: { stores: Store[]; lang
 
   const holiday = sheet?.season === "HOLIDAY";
   const weeklyOf = (i: Item) => (holiday ? i.holidayWeekly : i.termWeekly);
+  const newestFirst = (a: string | null, b: string | null) => (b ?? "").localeCompare(a ?? "");
+  // most recently bought first, suppliers by their latest purchase
   const blocks = useMemo(() => (sheet?.suppliers ?? [])
-    .map(b => ({ ...b, items: mode === "order" && !showAll ? b.items.filter(i => weeklyOf(i) != null) : b.items }))
-    .filter(b => b.items.length > 0), [sheet, mode, showAll]);
+    .map(b => ({ ...b, items: b.items.slice().sort((x, y) => newestFirst(x.lastDate, y.lastDate)) }))
+    .filter(b => b.items.length > 0)
+    .sort((x, y) => newestFirst(x.items[0].lastDate, y.items[0].lastDate)), [sheet]);
+  // order box: typed by hand > suggestion once stock is entered here > last week's amount
+  const qtyOf = (it: Item, coverWeeks: number) => {
+    if (orderQty[it.productId] !== undefined) return orderQty[it.productId];
+    const q = stockTouched.has(it.productId) ? suggestQty(weeklyOf(it), coverWeeks, it.stock) : null;
+    const v = q ?? it.lastWeekQty;
+    return v ? String(v) : "";
+  };
 
   return (
     <div className="flex flex-col gap-3">
@@ -168,20 +180,19 @@ export function OrderingPanel({ stores, lang, isAdmin }: { stores: Store[]; lang
         </div>
       )}
       <p className="text-xs text-muted-foreground">{mode === "count" ? t.countHelp : mode === "order" ? t.orderHelp : t.usageHelp}</p>
-      {mode === "order" && <label className="flex items-center gap-2 text-sm"><Switch checked={showAll} onCheckedChange={setShowAll} />{t.showAll}</label>}
 
       {isLoading ? <p className="text-sm text-muted-foreground">{t.loading}</p>
-        : blocks.length === 0 ? <p className="text-sm text-muted-foreground">{mode === "order" ? t.noneSet : t.empty}</p>
+        : blocks.length === 0 ? <p className="text-sm text-muted-foreground">{t.empty}</p>
         : blocks.map(b => {
-          const lines = b.items.map(it => ({ it, q: suggestQty(weeklyOf(it), b.coverWeeks, it.stock) }));
+          const lines = b.items.map(it => ({ it, q: qtyOf(it, b.coverWeeks) }));
           return (
             <div key={b.supplierId} className="rounded-md border">
               <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 border-b bg-muted/30">
                 <p className="text-sm font-medium">{b.supplierName}
-                  {mode === "order" && <span className="text-muted-foreground font-normal"> · {t.toOrder(lines.filter(l => (l.q ?? 0) > 0).length)}</span>}
+                  {mode === "order" && <span className="text-muted-foreground font-normal"> · {t.toOrder(lines.filter(l => Number(l.q) > 0).length)}</span>}
                 </p>
                 {mode === "order" && (
-                  <Button size="sm" className="h-8 gap-1.5" onClick={() => setDraft(b)} data-testid={`button-order-${b.supplierId}`}>
+                  <Button size="sm" className="h-8 gap-1.5" onClick={() => setDraft({ block: b, qty: Object.fromEntries(lines.map(l => [l.it.productId, l.q])) })} data-testid={`button-order-${b.supplierId}`}>
                     <Mail className="h-3.5 w-3.5" />{t.makeOrder}
                   </Button>
                 )}
@@ -211,6 +222,19 @@ export function OrderingPanel({ stores, lang, isAdmin }: { stores: Store[]; lang
                         {mode === "count" && ` · ${it.stockAt ? t.counted(ago(it.stockAt, lang), it.stockBy) : t.notCounted}`}
                       </p>
                     </div>
+                    {mode === "order" && (
+                      <div className="flex items-end gap-2 text-right">
+                        <label className="text-[11px] text-muted-foreground">{t.stock}
+                          <Input className="h-10 w-16 text-center text-base" inputMode="decimal" value={counts[it.productId] ?? (it.stock == null ? "" : String(it.stock))}
+                            onChange={e => setCounts(c => ({ ...c, [it.productId]: e.target.value }))}
+                            onBlur={e => { if (counts[it.productId] !== undefined) saveStock(it, num(e.target.value)); }} data-testid={`input-order-stock-${it.productId}`} />
+                        </label>
+                        <label className="text-[11px] font-medium text-foreground">{t.qty}
+                          <Input className="h-10 w-16 text-center text-base font-semibold" inputMode="decimal" value={q}
+                            onChange={e => setOrderQty(o => ({ ...o, [it.productId]: e.target.value }))} data-testid={`input-order-qty-${it.productId}`} />
+                        </label>
+                      </div>
+                    )}
                     {mode === "count" && (
                       <div className="flex items-center gap-1.5">
                         <Button type="button" size="icon" variant="outline" className="h-10 w-10" aria-label="minus"
@@ -220,14 +244,6 @@ export function OrderingPanel({ stores, lang, isAdmin }: { stores: Store[]; lang
                           onBlur={e => { if (counts[it.productId] !== undefined) saveStock(it, num(e.target.value)); }} data-testid={`input-stock-${it.productId}`} />
                         <Button type="button" size="icon" variant="outline" className="h-10 w-10" aria-label="plus"
                           onClick={() => bump(it, 1)}><Plus className="h-4 w-4" /></Button>
-                      </div>
-                    )}
-                    {mode === "order" && (
-                      <div className="flex items-center gap-4 text-right">
-                        <div className="text-[11px] text-muted-foreground">{t.stock}<p className="text-sm text-foreground">{it.stock ?? "—"}</p></div>
-                        <div className="text-[11px] text-muted-foreground w-20">{t.suggest}
-                          <p className={`text-base font-semibold ${q ? "text-foreground" : "text-muted-foreground"}`} data-testid={`text-suggest-${it.productId}`}>{q == null ? "—" : q}</p>
-                        </div>
                       </div>
                     )}
                     {mode === "usage" && (
@@ -245,9 +261,8 @@ export function OrderingPanel({ stores, lang, isAdmin }: { stores: Store[]; lang
 
       {storeId && perms.canOrder && <RecentOrders storeId={storeId} lang={lang} />}
       {draft && sheet && (
-        <OrderDialog storeId={storeId} block={draft} lang={lang}
-          initial={Object.fromEntries(draft.items.map(i => { const q = suggestQty(weeklyOf(i), draft.coverWeeks, i.stock); return [i.productId, q ? String(q) : ""]; }))}
-          onClose={() => setDraft(null)} />
+        <OrderDialog storeId={storeId} block={draft.block} lang={lang} initial={draft.qty}
+          onClose={sent => { setDraft(null); if (sent) setOrderQty(o => { const n = { ...o }; draft.block.items.forEach(i => delete n[i.productId]); return n; }); }} />
       )}
     </div>
   );
@@ -271,7 +286,7 @@ function UsageInput({ label, value, hint, active, onSave, testId }: {
   );
 }
 
-function OrderDialog({ storeId, block, lang, initial, onClose }: { storeId: string; block: SupplierBlock; lang: Lang; initial: Record<string, string>; onClose: () => void }) {
+function OrderDialog({ storeId, block, lang, initial, onClose }: { storeId: string; block: SupplierBlock; lang: Lang; initial: Record<string, string>; onClose: (sent?: boolean) => void }) {
   const t = T[lang];
   const { toast } = useToast();
   const [qty, setQty] = useState(initial);
@@ -286,6 +301,8 @@ function OrderDialog({ storeId, block, lang, initial, onClose }: { storeId: stri
   const count = payload().lines.length;
   const done = () => queryClient.invalidateQueries({ queryKey: [`/api/ordering/${storeId}/orders`] });
 
+  // amounts come from the list, so open on the preview; "Edit" still allows changes and a note
+  useEffect(() => { if (count > 0 && !bad) doPreview(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const doPreview = async () => {
     setBusy(true);
     try { setPreview(await (await apiRequest("POST", `/api/ordering/${storeId}/preview`, payload())).json()); }
@@ -298,7 +315,7 @@ function OrderDialog({ storeId, block, lang, initial, onClose }: { storeId: stri
     try {
       const r = await (await apiRequest("POST", `/api/ordering/${storeId}/send`, payload())).json();
       done();
-      if (r.status === "sent") { toast({ title: t.sent, description: `${block.supplierName} · ${preview.to}` }); onClose(); }
+      if (r.status === "sent") { toast({ title: t.sent, description: `${block.supplierName} · ${preview.to}` }); onClose(true); }
       else toast({ title: t.sendFail, description: r.error, variant: "destructive" });
     } catch (e: any) { toast({ title: t.sendFail, description: e?.message, variant: "destructive" }); }
     finally { setBusy(false); }
@@ -308,7 +325,7 @@ function OrderDialog({ storeId, block, lang, initial, onClose }: { storeId: stri
     try { await navigator.clipboard.writeText(preview.body); } catch { toast({ title: t.copyFail, variant: "destructive" }); return; }
     if (!window.confirm(t.copyAsk)) return;
     setBusy(true);
-    try { await apiRequest("POST", `/api/ordering/${storeId}/record`, payload()); done(); toast({ title: t.recorded }); onClose(); }
+    try { await apiRequest("POST", `/api/ordering/${storeId}/record`, payload()); done(); toast({ title: t.recorded }); onClose(true); }
     catch (e: any) { toast({ title: t.saveFail, description: e?.message, variant: "destructive" }); }
     finally { setBusy(false); }
   };
@@ -348,7 +365,7 @@ function OrderDialog({ storeId, block, lang, initial, onClose }: { storeId: stri
         <DialogFooter className="gap-2">
           {!preview ? (
             <>
-              <Button variant="outline" disabled={busy} onClick={onClose}>{t.cancel}</Button>
+              <Button variant="outline" disabled={busy} onClick={() => onClose()}>{t.cancel}</Button>
               <Button disabled={busy || bad || count === 0} onClick={doPreview} data-testid="button-order-preview">
                 {busy && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />}{t.preview(count)}
               </Button>
