@@ -22,6 +22,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
+import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import {
   CheckCircle2,
@@ -212,11 +213,13 @@ function saveSession(s: Session | null) {
 // A link sent to an employee (e.g. "Copy Portal Link" on the admin Employee
 // Detail page) can carry ?dest=edit-profile so that, whether they're already
 // logged in or have to PIN in first, they land on that screen instead of Home.
-type Dest = { activeTab: Tab; subView: "edit-profile" | null } | null;
+type SubView = "edit-profile" | "poll" | null;
+type Dest = { activeTab: Tab; subView: SubView } | null;
 function readDest(): Dest {
   let raw: string | null = null;
   try { raw = new URLSearchParams(window.location.search).get("dest"); } catch { return null; }
   if (raw === "edit-profile") return { activeTab: "settings", subView: "edit-profile" };
+  if (raw === "poll") return { activeTab: "home", subView: "poll" };
   if (raw === "schedule" || raw === "timesheets" || raw === "order" || raw === "settings") return { activeTab: raw, subView: null };
   return null;
 }
@@ -3803,10 +3806,13 @@ function AppShell({
   onLogout: () => void;
   activeTab: Tab;
   setActiveTab: (t: Tab) => void;
-  subView: "edit-profile" | null;
-  setSubView: (v: "edit-profile" | null) => void;
+  subView: SubView;
+  setSubView: (v: SubView) => void;
   onPinChanged: () => void;
 }) {
+  if (subView === "poll") {
+    return <div className="flex-1 overflow-y-auto"><PollView /></div>;
+  }
   if (subView === "edit-profile") {
     return (
       <div className="flex-1 flex flex-col min-h-0">
@@ -3861,7 +3867,7 @@ export function EmployeePortal() {
   // Captured once on mount so it survives the PIN-login round trip below.
   const [dest] = useState<Dest>(() => readDest());
   const [activeTab, setActiveTab] = useState<Tab>(() => dest?.activeTab ?? "home");
-  const [subView, setSubView] = useState<"edit-profile" | null>(() => dest?.subView ?? null);
+  const [subView, setSubView] = useState<SubView>(() => dest?.subView ?? null);
 
   const handleLogout = () => {
     // Best-effort: invalidate the bearer token server-side, then clear local
@@ -3985,4 +3991,56 @@ function PortalOrdering({ session }: { session: Session }) {
   const mine = ["Sushi", "Sandwich"].map(n => stores.find(s => s.active && s.name === n && ids.has(s.id))).filter((s): s is Store => !!s);
   if (!mine.length) return <p style={{ fontSize: 14, color: "#6a6a6a" }}>You are not assigned to a store yet.</p>;
   return <OrderingPanel stores={mine} lang="en" isAdmin={false} mobile />;
+}
+
+// Staff poll (shared/polls.ts) — reached by the shared link /m/portal?dest=poll
+type PollData = { title: string; question: string; options: { value: string; label: string; names: string[] }[]; voters: number; mine: string[] | null; leaders: string[] };
+function PollView() {
+  const qc = useQueryClient();
+  const { toast } = useToast();
+  const { data, isLoading } = useQuery<PollData>({ queryKey: ["/api/portal/poll"] });
+  const [picked, setPicked] = useState<Set<string> | null>(null);
+  const save = useMutation({
+    mutationFn: (choices: string[]) => apiRequest("PUT", "/api/portal/poll", { choices }),
+    onSuccess: () => { setPicked(null); qc.invalidateQueries({ queryKey: ["/api/portal/poll"] }); toast({ title: "Vote saved" }); },
+    onError: (e: Error) => toast({ title: "Couldn't save your vote", description: e.message, variant: "destructive" }),
+  });
+  if (isLoading || !data) return <p style={{ padding: 24, fontSize: 14, color: "#6a6a6a" }}>Loading…</p>;
+  const sel = picked ?? new Set(data.mine ?? []);
+  const toggle = (v: string) => { const n = new Set(sel); n.has(v) ? n.delete(v) : n.add(v); setPicked(n); };
+  const changed = picked != null;
+  return (
+    <div style={{ padding: "20px 16px 96px", display: "flex", flexDirection: "column", gap: 16 }}>
+      <div>
+        <h2 style={{ fontSize: 22, fontWeight: 700, color: "#222222", margin: 0 }}>{data.title}</h2>
+        <p style={{ fontSize: 14, color: "#6a6a6a", margin: "6px 0 0" }}>{data.question}</p>
+      </div>
+      <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        {data.options.map(o => {
+          const on = sel.has(o.value), top = data.leaders.includes(o.value);
+          return (
+            <button key={o.value} type="button" onClick={() => toggle(o.value)} aria-pressed={on} data-testid={`button-poll-${o.value}`}
+              style={{ display: "flex", alignItems: "center", gap: 12, padding: "14px 16px", borderRadius: 12, textAlign: "left", cursor: "pointer", fontFamily: AL.font,
+                border: on ? "2px solid #222222" : "1px solid #c1c1c1", background: on ? "#f7f7f7" : "#ffffff", touchAction: "manipulation" }}>
+              <span style={{ width: 24, height: 24, borderRadius: 6, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center",
+                background: on ? "#222222" : "#ffffff", border: on ? "none" : "1.5px solid #929292", color: "#ffffff", fontSize: 15, fontWeight: 700 }}>{on ? "✓" : ""}</span>
+              <span style={{ flex: 1, minWidth: 0 }}>
+                <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 16, fontWeight: 600, color: "#222222" }}>
+                  {o.label}
+                  {top && <span style={{ fontSize: 11, fontWeight: 600, color: "#ffffff", background: "#ef4444", borderRadius: 999, padding: "2px 8px" }}>Most popular</span>}
+                </span>
+                <span style={{ display: "block", fontSize: 12, color: "#6a6a6a", marginTop: 2, overflowWrap: "anywhere" }}>
+                  {o.names.length ? `${o.names.length} · ${o.names.join(", ")}` : "No one yet"}
+                </span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      <Button className="h-12 text-base" disabled={save.isPending || (!changed && data.mine != null)} onClick={() => save.mutate(Array.from(sel))} data-testid="button-poll-save">
+        {save.isPending ? "Saving…" : data.mine == null ? (sel.size ? "Submit my vote" : "I can't make any of these") : changed ? "Update my vote" : "Vote saved ✓"}
+      </Button>
+      <p style={{ fontSize: 12, color: "#929292", margin: 0, textAlign: "center" }}>{data.voters} {data.voters === 1 ? "person has" : "people have"} voted. You can change your vote any time.</p>
+    </div>
+  );
 }

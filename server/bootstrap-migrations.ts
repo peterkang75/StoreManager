@@ -323,6 +323,14 @@ const STATEMENTS: string[] = [
   `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS order_password text`,
   `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS place_days int[]`,
   // an item not ordered for a month sits in the lower "inactive" list; "+" brings it up for another month
+  // Staff polls (shared/polls.ts): one row per employee per poll, the options they ticked
+  `CREATE TABLE IF NOT EXISTS poll_votes (
+     poll_id text NOT NULL,
+     employee_id varchar NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+     choices text[] NOT NULL DEFAULT '{}',
+     updated_at timestamptz NOT NULL DEFAULT now(),
+     PRIMARY KEY (poll_id, employee_id)
+   )`,
   `CREATE TABLE IF NOT EXISTS ordering_pins (
      store_id varchar NOT NULL REFERENCES stores(id),
      product_id varchar NOT NULL REFERENCES supplier_products(id) ON DELETE CASCADE,
