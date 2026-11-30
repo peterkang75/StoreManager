@@ -108,13 +108,11 @@ export async function orderingSheet(storeId: string) {
       ORDER BY supplier_id, coalesce(sent_at, created_at) DESC)
     SELECT o.supplier_id, l.product_id, o.day, sum(l.qty) AS qty FROM o JOIN purchase_order_lines l ON l.order_id = o.id
     WHERE l.product_id IS NOT NULL GROUP BY 1, 2, 3`)) as any).rows;
-  // delivery days win, then the set cover, then the usual gap between deliveries
+  // gap between orders: the set value, else the usual gap seen on invoices, else a week;
+  // the order covers the days to the next delivery (when delivery days are set) plus that gap
   const todayDow = new Date(`${sydneyToday()}T00:00:00Z`).getUTCDay();
-  const coverFor = (supplierId: string) => {
-    const d = orderDays.get(supplierId);
-    if (d) return coverDays(todayDow, d) / 7;
-    return cover.get(supplierId) ?? autoCover.get(supplierId) ?? 1;
-  };
+  const gapFor = (supplierId: string) => Math.max(1, Math.round((cover.get(supplierId) ?? autoCover.get(supplierId) ?? 1) * 7));
+  const coverFor = (supplierId: string) => coverDays(todayDow, orderDays.get(supplierId) ?? [], gapFor(supplierId)) / 7;
 
   type Prev = { day: string; qty: Map<string, number> };
   const bySupplier = (rows: any[]) => {
@@ -128,9 +126,9 @@ export async function orderingSheet(storeId: string) {
     return b && (!a || b.day >= a.day) ? b : a;
   };
 
-  const suppliers = new Map<string, { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; prevOrderDate: string | null; items: any[] }>();
+  const suppliers = new Map<string, { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; prevOrderDate: string | null; items: any[] }>();
   for (const r of rows) {
-    const sup = suppliers.get(r.supplier_id) ?? suppliers.set(r.supplier_id, { supplierId: r.supplier_id, supplierName: r.supplier_name, orderEmail: (how.get(r.supplier_id)?.order_method === "email" && how.get(r.supplier_id)?.order_target) || r.order_email || null, coverWeeks: coverFor(r.supplier_id), coverAuto: !orderDays.has(r.supplier_id) && !cover.has(r.supplier_id) && autoCover.has(r.supplier_id),
+    const sup = suppliers.get(r.supplier_id) ?? suppliers.set(r.supplier_id, { supplierId: r.supplier_id, supplierName: r.supplier_name, orderEmail: (how.get(r.supplier_id)?.order_method === "email" && how.get(r.supplier_id)?.order_target) || r.order_email || null, coverWeeks: coverFor(r.supplier_id), gapDays: gapFor(r.supplier_id), coverAuto: !cover.has(r.supplier_id) && autoCover.has(r.supplier_id),
       orderDays: orderDays.get(r.supplier_id) ?? [], placeDays: (how.get(r.supplier_id)?.place_days ?? []).map(Number),
       orderMethod: how.get(r.supplier_id)?.order_method ?? null, orderTarget: how.get(r.supplier_id)?.order_target ?? null, orderLogin: how.get(r.supplier_id)?.order_login ?? null, hasPassword: !!how.get(r.supplier_id)?.has_password,
       prevOrderDate: prevOf(r.supplier_id)?.day ?? null, items: [] }).get(r.supplier_id)!;

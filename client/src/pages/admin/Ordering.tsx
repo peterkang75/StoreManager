@@ -19,7 +19,7 @@ type Item = {
   termWeekly: number | null; holidayWeekly: number | null; hintTerm: number | null; hintHoliday: number | null;
   stock: number | null; stockAt: string | null; stockBy: string | null;
 };
-type SupplierBlock = { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; prevOrderDate: string | null; items: Item[] };
+type SupplierBlock = { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; prevOrderDate: string | null; items: Item[] };
 type Check = "pending" | "match" | "diff" | "no_items" | "unmatched";
 type CheckLine = { name: string; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null };
 type SentOrder = { id: string; supplierName: string; status: "sent" | "failed" | "sending"; channel: "email" | "manual"; toEmail: string | null; error: string | null;
@@ -55,8 +55,8 @@ const T = {
     idleTitle: (n: number) => `한 달 넘게 주문 안 한 물품 · ${n}`, idleHelp: "+를 누르면 한 달 동안 위 목록으로 올라갑니다.", bringUp: "주문 목록으로 올리기",
     settingsHelp: "이 공급처의 주문·배달 요일, 주문 방식, 품목별 주당 사용량을 정합니다.", usageTitle: "주당 사용량", usageHelp: "품목마다 한 주에 쓰는 양을 주문 단위로 넣으세요. 비워 두면 회색 숫자(지난 1년 이 매장 인보이스 평균)를 씁니다. 달라졌을 때만 넣으세요.",
     toOrder: (n: number) => `주문할 품목 ${n}개`, stock: "재고", suggest: "추천 주문", termWk: "학기 주당", holWk: "방학 주당",
-    cover: ["한 번 주문으로", "주 분량"], orderDays: "배달 요일", dows: ["일", "월", "화", "수", "목", "금", "토"], orderDaysHelp: "배달 요일을 고르면, 지금 주문이 다음 배달로 와서 그다음 배달까지 버틸 양을 추천합니다. 안 고르면 '주 분량'(비우면 보통 배달 간격)을 씁니다.", placeDays: "주문 요일", how: "주문 방식", methods: { "": "정하지 않음", sms: "문자", website: "웹사이트", email: "이메일", ordermentum: "Ordermentum" } as Record<string, string>, phone: "전화번호", site: "웹사이트 주소", mail: "메일 주소", login: "아이디", password: "비밀번호", pwSaved: "저장됨 · 바꾸려면 새로 입력", savedHow: "주문 방식을 저장했습니다", orderEmail: "주문 메일", noEmail: "주문 메일 없음 (사장님께 요청)", makeOrder: "주문 보내기",
-    savedEmail: "주문 메일 주소를 저장했습니다", saveFail: "저장하지 못했습니다", badNum: "0 이상의 숫자로 넣어 주세요", badCover: "주 분량은 0~12 사이로 넣어 주세요",
+    cover: ["주문 간격", "일마다"], coverAutoNote: "인보이스로 본 평소 간격", orderDays: "배달 요일", dows: ["일", "월", "화", "수", "목", "금", "토"], orderDaysHelp: "배달이 가능한 요일입니다. 추천 수량은 다음 배달까지 남은 날 + 주문 간격만큼 버틸 양입니다.", placeDays: "주문 요일", how: "주문 방식", methods: { "": "정하지 않음", sms: "문자", website: "웹사이트", email: "이메일", ordermentum: "Ordermentum" } as Record<string, string>, phone: "전화번호", site: "웹사이트 주소", mail: "메일 주소", login: "아이디", password: "비밀번호", pwSaved: "저장됨 · 바꾸려면 새로 입력", savedHow: "주문 방식을 저장했습니다", orderEmail: "주문 메일", noEmail: "주문 메일 없음 (사장님께 요청)", makeOrder: "주문 보내기",
+    savedEmail: "주문 메일 주소를 저장했습니다", saveFail: "저장하지 못했습니다", badNum: "0 이상의 숫자로 넣어 주세요", badCover: "주문 간격은 1~84일로 넣어 주세요",
     dlgTitle: (s: string) => `${s} 주문서`, dlgHelp: "추천 주문량이 채워져 있습니다. 필요하면 고치세요. 비우거나 0이면 빠집니다.", note: "메모 (선택)",
     to: "받는 곳", subject: "제목", noTo: "주문 메일 주소 없음 — 메일로는 못 보냅니다. 복사해서 Ordermentum이나 문자로 보내세요.",
     fromNote: "회사 메일 계정에서 나가고, 공급처 답장도 그 메일함으로 옵니다.", cancel: "취소", preview: (n: number) => `주문서 미리보기 (${n})`,
@@ -83,8 +83,8 @@ const T = {
     idleTitle: (n: number) => `Not ordered in a month · ${n}`, idleHelp: "Tap + to put an item back on the list above for a month.", bringUp: "Put back on the order list",
     settingsHelp: "When this supplier takes orders and delivers, how to order, and each item's weekly usage.", usageTitle: "Weekly usage", usageHelp: "How much of each item the store uses a week, in the order unit. Left blank, the grey number (this store's invoice average, last year) is used — fill in only when it has changed.",
     toOrder: (n: number) => `${n} to order`, stock: "Stock", suggest: "Suggested", termWk: "Term / wk", holWk: "Holidays / wk",
-    cover: ["One order covers", "weeks"], orderDays: "Delivery days", dows: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] /* two letters fit seven buttons on a phone */, orderDaysHelp: "With delivery days set, the suggestion lasts from the next delivery to the one after. Otherwise the weeks below (or the usual delivery gap) are used.", placeDays: "Order days", how: "Order by", methods: { "": "Not set", sms: "Text", website: "Website", email: "Email", ordermentum: "Ordermentum" } as Record<string, string>, phone: "Phone number", site: "Website address", mail: "Email address", login: "Login ID", password: "Password", pwSaved: "Saved · type a new one to change", savedHow: "Order method saved", orderEmail: "Order email", noEmail: "No order email (ask the owner)", makeOrder: "Send order",
-    savedEmail: "Order email saved", saveFail: "Couldn't save", badNum: "Enter a number of 0 or more", badCover: "Weeks must be between 0 and 12",
+    cover: ["Order every", "days"], coverAutoNote: "usual gap from invoices", orderDays: "Delivery days", dows: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] /* two letters fit seven buttons on a phone */, orderDaysHelp: "Days the supplier can deliver. The suggestion lasts the days to the next delivery plus the order gap.", placeDays: "Order days", how: "Order by", methods: { "": "Not set", sms: "Text", website: "Website", email: "Email", ordermentum: "Ordermentum" } as Record<string, string>, phone: "Phone number", site: "Website address", mail: "Email address", login: "Login ID", password: "Password", pwSaved: "Saved · type a new one to change", savedHow: "Order method saved", orderEmail: "Order email", noEmail: "No order email (ask the owner)", makeOrder: "Send order",
+    savedEmail: "Order email saved", saveFail: "Couldn't save", badNum: "Enter a number of 0 or more", badCover: "Order gap must be 1 to 84 days",
     dlgTitle: (s: string) => `Order: ${s}`, dlgHelp: "Suggested quantities are filled in — change them if needed. Blank or 0 is left out.", note: "Note (optional)",
     to: "To", subject: "Subject", noTo: "No order email — can't send by email. Copy it into Ordermentum or a text message.",
     fromNote: "Sent from the company mailbox; supplier replies come back there.", cancel: "Cancel", preview: (n: number) => `Preview order (${n})`,
@@ -149,9 +149,10 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
     if ([term, hol].some(v => v != null && !(v >= 0))) { toast({ title: t.badNum, variant: "destructive" }); return; }
     try { await apiRequest("PUT", `${key}/usage`, { productId: it.productId, termWeekly: term, holidayWeekly: hol }); refresh(); } catch (e) { fail(e); }
   };
-  const saveCover = async (b: SupplierBlock, weeks: number | null) => {
-    if (weeks === b.coverWeeks) return;
-    if (weeks == null || !(weeks > 0 && weeks <= 12)) { toast({ title: t.badCover, variant: "destructive" }); return; }
+  const saveCover = async (b: SupplierBlock, days: number | null) => {
+    if (days === b.gapDays) return;
+    if (days == null || !(days >= 1 && days <= 84)) { toast({ title: t.badCover, variant: "destructive" }); return; }
+    const weeks = days / 7; // stored in weeks
     try { await apiRequest("PUT", `${key}/cover`, { supplierId: b.supplierId, coverWeeks: weeks }); refresh(); } catch (e) { fail(e); }
   };
   const toggleOrderDay = async (b: SupplierBlock, d: number, kind: "delivery" | "order" = "delivery") => {
@@ -283,13 +284,12 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                     {/* phones: label above, seven buttons across the full width */}
                     <span className="max-sm:col-span-2">{t.placeDays}</span><div className="grid grid-cols-7 gap-1 max-sm:col-span-2">{dayButtons(b, "order")}</div>
                     <span className="max-sm:col-span-2" title={t.orderDaysHelp}>{t.orderDays}</span><div className="grid grid-cols-7 gap-1 max-sm:col-span-2">{dayButtons(b, "delivery")}</div>
-                    {b.orderDays.length === 0 && (<>
-                      <span>{t.cover[0]}</span>
-                      <label className="flex items-center gap-1.5">
-                        <Input key={`${b.supplierId}-${b.coverWeeks}`} className="h-8 w-16 text-right" inputMode="decimal" defaultValue={String(b.coverWeeks)}
-                          onBlur={e => saveCover(b, num(e.target.value))} data-testid={`input-cover-${b.supplierId}`} />{t.cover[1]}
-                      </label>
-                    </>)}
+                    <span>{t.cover[0]}</span>
+                    <label className="flex items-center gap-1.5">
+                      <Input key={`${b.supplierId}-${b.gapDays}`} className="h-8 w-16 text-center" inputMode="numeric" defaultValue={String(b.gapDays)}
+                        onBlur={e => saveCover(b, num(e.target.value))} data-testid={`input-cover-${b.supplierId}`} />{t.cover[1]}
+                      {b.coverAuto && <span className="text-[11px] text-muted-foreground">· {t.coverAutoNote}</span>}
+                    </label>
                     <span>{t.how}</span>
                     <Select value={b.orderMethod ?? ""} onValueChange={v => saveHow(b, { method: v || null })}>
                       <SelectTrigger className="h-8 w-full text-xs" aria-label={t.how} data-testid={`select-order-method-${b.supplierId}`}><SelectValue placeholder={t.methods[""]} /></SelectTrigger>

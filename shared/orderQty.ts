@@ -5,12 +5,11 @@ export function suggestQty(weekly: number | null, coverWeeks: number, stock: num
 }
 
 /**
- * Days an order placed today must cover, given the supplier's delivery weekdays (0 = Sun):
- * it arrives with the next delivery and has to last until the one after, while the stock
- * on hand covers until then — so count to the second delivery after today.
+ * Days an order placed today must cover. Delivery days are the days the supplier CAN deliver,
+ * not the days we order: the stock on hand lasts until the next delivery after today, and the
+ * order then has to last until the next order arrives, the usual gap between orders.
  */
-export function coverDays(dow: number, deliveryDays: number[]) {
-  let seen = 0;
-  for (let k = 1; k <= 14; k++) if (deliveryDays.includes((dow + k) % 7) && ++seen === 2) return k;
-  return 7; // no delivery days
+export function coverDays(dow: number, deliveryDays: number[], gapDays = 7) {
+  for (let k = 1; k <= 7; k++) if (deliveryDays.includes((dow + k) % 7)) return k + gapDays;
+  return gapDays; // no delivery days
 }
