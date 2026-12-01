@@ -26,7 +26,8 @@ export function ConvertForm({ stores }: { stores: Store[] }) {
   const amountRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
 
-  const activeStores = stores.filter((s) => s.active);
+  // Money moves still involve stores switched off elsewhere (Meat, HO, Trading…); only the test store is left out.
+  const activeStores = stores.filter((s) => s.name !== "Test Store");
   const hoStore = activeStores.find((s) => s.name.toUpperCase() === "HO");
 
   const handleModeChange = (newMode: Mode) => {

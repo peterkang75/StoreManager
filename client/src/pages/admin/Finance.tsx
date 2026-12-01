@@ -68,7 +68,8 @@ function RemittanceForm({ stores }: { stores: Store[] }) {
   const amountRef = useRef<HTMLInputElement>(null);
   const { toast } = useToast();
 
-  const activeStores = stores.filter((s) => s.active);
+  // Same as Convert: switched-off stores (Meat, Trading…) can still send cash to HO.
+  const activeStores = stores.filter((s) => s.name !== "Test Store");
   const hoStore = stores.find((s) => s.code.toUpperCase() === "HO" || s.name.toUpperCase() === "HO" || s.name.toUpperCase().includes("HEAD OFFICE"));
   const operatingStores = activeStores.filter((s) => s.id !== hoStore?.id);
 
