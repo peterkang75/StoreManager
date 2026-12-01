@@ -101,7 +101,7 @@ export async function listProducts(opts: { supplierId?: string; q?: string; incl
       SELECT pp.*, row_number() OVER (PARTITION BY pp.product_id ORDER BY pp.price_date DESC, pp.created_at DESC) rn
       FROM product_prices pp WHERE pp.unit_price IS NOT NULL)
     SELECT p.id, p.supplier_id, s.name AS supplier_name, p.name, p.nickname, p.brand, p.sku, p.unit, p.kind, p.hidden, p.source,
-           p.group_id, g.name AS group_name, p.pack_qty, p.pack_unit, p.raw_description,
+           p.group_id, g.name AS group_name, p.pack_qty, p.pack_unit, p.raw_description, p.photo_url,
            last.unit_price AS last_price, last.price_date AS last_date, last.unit AS last_unit,
            (SELECT h2.unit_price FROM h h2 WHERE h2.product_id = p.id AND h2.rn > 1 AND abs(h2.unit_price - last.unit_price) > 0.004 ORDER BY h2.rn LIMIT 1) AS prev_price,
            (SELECT count(*)::int FROM product_prices x WHERE x.product_id = p.id) AS buy_count,
@@ -121,7 +121,7 @@ export async function listProducts(opts: { supplierId?: string; q?: string; incl
     const auto = owner ? null : parsePack(r.raw_description ?? r.name, unit);
     const pack = owner ?? auto;
     return {
-      id: r.id, supplierId: r.supplier_id, supplierName: r.supplier_name, name: r.name, nickname: r.nickname, brand: r.brand, sku: r.sku,
+      id: r.id, supplierId: r.supplier_id, supplierName: r.supplier_name, name: r.name, nickname: r.nickname, brand: r.brand, sku: r.sku, photoUrl: r.photo_url as string | null,
       unit, kind: r.kind, hidden: r.hidden, source: r.source, groupId: r.group_id, groupName: r.group_name,
       pack, packAuto: !owner && !!auto,
       lastPrice, lastDate: r.last_date,

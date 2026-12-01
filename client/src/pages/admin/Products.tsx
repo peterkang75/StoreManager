@@ -17,7 +17,7 @@ import { formatPack, type Pack, type PackUnit } from "@shared/packSize";
 import { Checkbox } from "@/components/ui/checkbox";
 
 type ProductRow = {
-  id: string; supplierId: string; supplierName: string; name: string; nickname: string | null; brand: string | null; sku: string | null;
+  id: string; supplierId: string; supplierName: string; name: string; nickname: string | null; photoUrl: string | null; brand: string | null; sku: string | null;
   unit: string | null; kind: "goods" | "fee"; hidden: boolean; source: "invoice" | "manual";
   lastPrice: number | null; lastDate: string | null; prevPrice: number | null; buyCount: number; avgQty: number | null; storeIds: string[];
   groupId: string | null; groupName: string | null; pack: Pack | null; packAuto: boolean; perUnitPrice: number | null;
@@ -132,10 +132,18 @@ export function AdminProducts() {
               ) : products.map(p => (
                 <tr key={p.id} className={`border-t cursor-pointer hover:bg-muted/30 ${p.hidden ? "opacity-50" : ""}`} onClick={() => setOpenId(p.id)} data-testid={`row-product-${p.id}`}>
                   <td className="py-2 px-3">
-                    <div className="font-medium">{p.nickname || p.name}</div>
-                    {p.nickname && <div className="text-xs">{p.name}</div>}
-                    <div className="text-xs text-muted-foreground">
-                      {[p.groupName && `묶음: ${p.groupName}`, p.brand, p.sku && `코드 ${p.sku}`, p.source === "manual" && "직접 등록", p.kind === "fee" && "비용 항목", p.hidden && "숨김"].filter(Boolean).join(" · ")}
+                    <div className="flex items-center gap-3">
+                      {/* photo staff added on the order screen */}
+                      <div className="h-10 w-10 shrink-0 overflow-hidden rounded border bg-muted/40">
+                        {p.photoUrl && <img src={p.photoUrl} alt="" loading="lazy" className="h-full w-full object-cover" />}
+                      </div>
+                      <div>
+                        <div className="font-medium">{p.nickname || p.name}</div>
+                        {p.nickname && <div className="text-xs">{p.name}</div>}
+                        <div className="text-xs text-muted-foreground">
+                          {[p.groupName && `묶음: ${p.groupName}`, p.brand, p.sku && `코드 ${p.sku}`, p.source === "manual" && "직접 등록", p.kind === "fee" && "비용 항목", p.hidden && "숨김"].filter(Boolean).join(" · ")}
+                        </div>
+                      </div>
                     </div>
                   </td>
                   <td className="py-2 px-3">{p.supplierName}</td>
@@ -260,6 +268,9 @@ function ProductDialog({ id, row, onClose }: { id: string; row: ProductRow | nul
     <Dialog open onOpenChange={o => { if (!o && !busy) onClose(); }}>
       <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
         <DialogHeader><DialogTitle>{row?.nickname || row?.name || "상품"} <span className="text-sm font-normal text-muted-foreground">· {row?.supplierName}</span></DialogTitle></DialogHeader>
+        {row?.photoUrl
+          ? <img src={row.photoUrl} alt={row.nickname || row.name} className="max-h-72 w-full rounded-md border object-contain" />
+          : row && <p className="text-xs text-muted-foreground">사진 없음 — 주문 화면에서 물품 왼쪽 카메라 칸을 눌러 올릴 수 있습니다.</p>}
 
         <div className="space-y-1">
           <p className="text-sm font-medium">단가 변화{row?.unit ? ` (${row.unit}당)` : ""}</p>
