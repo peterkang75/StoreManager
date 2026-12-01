@@ -296,7 +296,8 @@ function CashAdjustModal({ stores, open, onOpenChange }: { stores: Store[]; open
   const [referenceNote, setReferenceNote] = useState("");
   const { toast } = useToast();
 
-  const activeStores = stores.filter((s) => s.active);
+  // HO is switched off elsewhere but its cash still needs adjusting.
+  const activeStores = stores.filter((s) => s.active || s.name === "HO");
 
   const mutation = useMutation({
     mutationFn: async () => {
