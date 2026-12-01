@@ -826,3 +826,8 @@ All tables use `varchar` UUID primary keys (`gen_random_uuid()`).
 - [x] 직원 회식 날짜 투표 (2026-12-01, 사장님 요청): 직원 포털 링크 `/m/portal?dest=poll` → PIN 로그인 → 12/6·13·20(일) 중 가능한 날 모두 체크, 언제든 수정. 날짜별 인원·이름, 가장 많은 날 "Most popular". 질문은 `shared/polls.ts` 코드에 정의(새 투표는 코드 수정), 표 `poll_votes`. 시험: `shared/polls.check.ts`.
   - [x] 2026-12-01 추가: 포털 홈 Quick Actions 아래 진한 투표 카드, 마감 12/4(금) 오후 9시(시드니) 안내 + 마감 후 저장 막음(서버), 네팔 음식점 추천 칸(`poll_votes.restaurant`), 결과(날짜별 인원·이름·최다·음식점 추천)는 매니저·사장만 "View results"로 봄(직원은 자기 표만).
   - [ ] (필요하면) 관리자 화면에서 투표 만들기
+
+- [x] Convert·송금 화면에 Meat 복구 (2026-12-01, 사장님 요청): 11/28 밤 Meat·HO·Trading·Holdings·PYC가 '사용 안 함'으로 꺼지면서 Convert/Remittance 목록에서 사라졌음. 다른 화면에선 계속 숨기고, 돈 옮기는 두 화면(`ConvertForm`, `Finance.tsx` RemittanceForm)만 꺼진 가게도 보여줌(Test Store만 제외). 가게 데이터는 그대로.
+  - [x] 2026-12-01 추가: Payroll 가게 버튼에도 HO 복구(꺼져 있어도 HO만 예외로 표시).
+- [x] Payroll 초과/부족 근무 표시 (2026-12-01, 사장님 요청): 직원 목록 시간 옆과 Hours 칸 제목 옆에 로스터 대비 승인 근무 차이(주황 `+2h 30m` / 파랑 `-2h`, 2주 합계, 차이 0이면 숨김). 누르면 Attendance History 상세 창(같은 매장·기간, Revert to Pending 포함, 송금 끝난 직원은 잠김)이 급여 화면 위에 뜸. `Timesheets.tsx`의 상세 창·계산을 그대로 가져다 씀. 로스터 없는 근무는 비교에서 빠짐.
+  - [ ] 휴대폰 폭(390px)에서 Payroll 오른쪽 입력 패널이 옆으로 눌려 잘림(이번 변경 전부터 있던 배치 문제) — 좁은 화면에선 목록 아래로 내려야 함.
