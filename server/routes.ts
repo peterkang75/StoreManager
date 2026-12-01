@@ -3,7 +3,7 @@ import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage, generateSecureToken } from "./storage";
 import { db } from "./db";
-import { CURRENT_POLL, leaders } from "@shared/polls";
+import { CURRENT_POLL, leaders, pollClosed } from "@shared/polls";
 import { sql } from "drizzle-orm";
 import { supplierInvoices } from "@shared/schema";
 import { PAYROLL_CYCLE_ANCHOR, getPayrollCycleStart, getPayrollCycleEnd, shiftDate, getApprovalDeadlineMonday, isCycleApprovalClosed } from "../shared/payrollCycle";
@@ -5777,31 +5777,38 @@ export async function registerRoutes(
 
   // GET /api/portal/today?employeeId=X&date=YYYY-MM-DD
   // Returns all stores' shifts for this employee today (multi-store support)
-  // Staff poll: everyone sees the tally with names (it's for picking a date together)
+  // Staff poll: staff answer and see their own answer; managers and the owner also get the results
   app.get("/api/portal/poll", requirePortalAuth, async (req: Request, res: Response) => {
     try {
-      const me = (req as any).portalUser.id as string;
+      const pu = (req as any).portalUser;
+      const canSeeResults = ["OWNER", "ADMIN", "MANAGER"].includes(pu.role ?? "");
       const rows: any[] = ((await db.execute(sql`
-        SELECT v.employee_id, v.choices, coalesce(nullif(e.nickname, ''), e.first_name) AS name
+        SELECT v.employee_id, v.choices, v.restaurant, coalesce(nullif(e.nickname, ''), e.first_name) AS name
         FROM poll_votes v JOIN employees e ON e.id = v.employee_id
         WHERE v.poll_id = ${CURRENT_POLL.id} ORDER BY v.updated_at`)) as any).rows;
-      const options = CURRENT_POLL.options.map(o => ({ ...o, names: rows.filter(r => (r.choices ?? []).includes(o.value)).map(r => r.name as string) }));
-      res.json({
-        ...CURRENT_POLL, options,
-        voters: rows.length,
-        mine: rows.find(r => r.employee_id === me)?.choices ?? null,
-        leaders: leaders(Object.fromEntries(options.map(o => [o.value, o.names.length]))),
-      });
+      const mine = rows.find(r => r.employee_id === pu.id);
+      let results = null;
+      if (canSeeResults) {
+        const options = CURRENT_POLL.options.map(o => ({ ...o, names: rows.filter(r => (r.choices ?? []).includes(o.value)).map(r => r.name as string) }));
+        results = {
+          voters: rows.length, options,
+          leaders: leaders(Object.fromEntries(options.map(o => [o.value, o.names.length]))),
+          restaurants: rows.filter(r => r.restaurant).map(r => ({ name: r.name as string, restaurant: r.restaurant as string })),
+        };
+      }
+      res.json({ ...CURRENT_POLL, closed: pollClosed(CURRENT_POLL), mine: mine ? { choices: mine.choices ?? [], restaurant: mine.restaurant ?? "" } : null, canSeeResults, results });
     } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
   app.put("/api/portal/poll", requirePortalAuth, async (req: Request, res: Response) => {
+    if (pollClosed(CURRENT_POLL)) return res.status(403).json({ error: `Voting closed on ${CURRENT_POLL.closesLabel}` });
     const valid = new Set(CURRENT_POLL.options.map(o => o.value));
     const choices = req.body?.choices;
     if (!Array.isArray(choices) || choices.some(c => !valid.has(c))) return res.status(400).json({ error: "Pick from the listed dates" });
+    const restaurant = typeof req.body?.restaurant === "string" ? req.body.restaurant.trim().slice(0, 200) || null : null;
     try {
       await db.execute(sql`
-        INSERT INTO poll_votes (poll_id, employee_id, choices) VALUES (${CURRENT_POLL.id}, ${(req as any).portalUser.id}, ${sql`ARRAY[${sql.join(Array.from(new Set(choices as string[])).map(c => sql`${c}`), sql`, `)}]::text[]`})
-        ON CONFLICT (poll_id, employee_id) DO UPDATE SET choices = EXCLUDED.choices, updated_at = now()`);
+        INSERT INTO poll_votes (poll_id, employee_id, choices, restaurant) VALUES (${CURRENT_POLL.id}, ${(req as any).portalUser.id}, ${sql`ARRAY[${sql.join(Array.from(new Set(choices as string[])).map(c => sql`${c}`), sql`, `)}]::text[]`}, ${restaurant})
+        ON CONFLICT (poll_id, employee_id) DO UPDATE SET choices = EXCLUDED.choices, restaurant = EXCLUDED.restaurant, updated_at = now()`);
       res.json({ ok: true });
     } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });

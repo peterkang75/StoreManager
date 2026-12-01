@@ -4,3 +4,7 @@ assert.deepEqual(leaders({ a: 3, b: 5, c: 1 }), ["b"]);
 assert.deepEqual(leaders({ a: 4, b: 4, c: 1 }), ["a", "b"]);
 assert.deepEqual(leaders({ a: 0, b: 0 }), []);
 console.log("polls ok");
+import { CURRENT_POLL, pollClosed } from "./polls";
+assert.equal(pollClosed(CURRENT_POLL, new Date("2026-12-04T20:59:00+11:00")), false);
+assert.equal(pollClosed(CURRENT_POLL, new Date("2026-12-04T21:00:00+11:00")), true);
+console.log("poll deadline ok");

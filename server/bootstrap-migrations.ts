@@ -331,6 +331,7 @@ const STATEMENTS: string[] = [
      updated_at timestamptz NOT NULL DEFAULT now(),
      PRIMARY KEY (poll_id, employee_id)
    )`,
+  `ALTER TABLE poll_votes ADD COLUMN IF NOT EXISTS restaurant text`, // a restaurant they'd recommend
   `CREATE TABLE IF NOT EXISTS ordering_pins (
      store_id varchar NOT NULL REFERENCES stores(id),
      product_id varchar NOT NULL REFERENCES supplier_products(id) ON DELETE CASCADE,

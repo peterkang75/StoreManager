@@ -23,6 +23,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { apiRequest } from "@/lib/queryClient";
+import { CURRENT_POLL, pollClosed } from "@shared/polls";
 import { useToast } from "@/hooks/use-toast";
 import {
   CheckCircle2,
@@ -1805,7 +1806,7 @@ function StorageListView({ storeId, employeeName }: { storeId?: string | null; e
 
 type HomeSubTab = "myDay" | "shopping" | "storage";
 
-function HomeTab({ session, onEditProfile }: { session: Session; onEditProfile: () => void }) {
+function HomeTab({ session, onEditProfile, onOpenPoll }: { session: Session; onEditProfile: () => void; onOpenPoll: () => void }) {
   const today = getTodayStr();
   const [, navigate] = useLocation();
   const [localTimesheets, setLocalTimesheets] = useState<Record<string, TimesheetInfo>>({});
@@ -2112,6 +2113,18 @@ function HomeTab({ session, onEditProfile }: { session: Session; onEditProfile: 
             <ChevronRight style={{ width: 16, height: 16, color: "#aaa", flexShrink: 0 }} />
           </button>
         </div>
+        {/* the open staff poll, dark so it stands out; managers keep it after it closes to see the results */}
+        {(!pollClosed(CURRENT_POLL) || ["OWNER", "ADMIN", "MANAGER"].includes((session.role ?? "").toUpperCase())) && (
+          <button type="button" onClick={onOpenPoll} data-testid="button-open-poll" className="w-full flex items-center gap-4 text-left"
+            style={{ marginTop: 12, padding: "16px 20px", background: "#222222", color: "#ffffff", border: "none", borderRadius: 20, cursor: "pointer", touchAction: "manipulation" }}>
+            <div style={{ width: 40, height: 40, borderRadius: "50%", background: "#ef4444", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontSize: 20 }} aria-hidden>🗳</div>
+            <div className="flex-1 min-w-0">
+              <p style={{ fontWeight: 700, fontSize: 17 }}>{CURRENT_POLL.title}</p>
+              <p style={{ fontSize: 14, color: "#d4d4d4", marginTop: 2 }}>{pollClosed(CURRENT_POLL) ? "Voting closed · see the results" : `Vote for a date · closes ${CURRENT_POLL.closesLabel}`}</p>
+            </div>
+            <ChevronRight style={{ width: 16, height: 16, color: "#ffffff", flexShrink: 0 }} />
+          </button>
+        )}
       </div>
 
       {/* Notices — dismissible per-device via localStorage. Dismissed IDs are
@@ -3827,7 +3840,7 @@ function AppShell({
     <div className="flex-1 flex flex-col min-h-0">
       {/* Scrollable content area — fills available space between header and bottom nav */}
       <div className="flex-1 overflow-y-auto">
-        {activeTab === "home"       && <HomeTab session={session} onEditProfile={() => setSubView("edit-profile")} />}
+        {activeTab === "home"       && <HomeTab session={session} onEditProfile={() => setSubView("edit-profile")} onOpenPoll={() => setSubView("poll")} />}
         {activeTab === "schedule"   && <ScheduleTab session={session} />}
         {activeTab === "timesheets" && <TimesheetsTab session={session} />}
         {/* stock counts for everyone in the store; ordering / weekly usage need the switches on the employee card */}
@@ -3993,54 +4006,94 @@ function PortalOrdering({ session }: { session: Session }) {
   return <OrderingPanel stores={mine} lang="en" isAdmin={false} mobile />;
 }
 
-// Staff poll (shared/polls.ts) — reached by the shared link /m/portal?dest=poll
-type PollData = { title: string; question: string; options: { value: string; label: string; names: string[] }[]; voters: number; mine: string[] | null; leaders: string[] };
+// Staff poll (shared/polls.ts) — the dark card on Home, or the shared link /m/portal?dest=poll
+type PollData = {
+  title: string; question: string; closesLabel: string; closed: boolean; options: { value: string; label: string }[];
+  mine: { choices: string[]; restaurant: string } | null; canSeeResults: boolean;
+  results: { voters: number; options: { value: string; label: string; names: string[] }[]; leaders: string[]; restaurants: { name: string; restaurant: string }[] } | null;
+};
 function PollView() {
   const qc = useQueryClient();
   const { toast } = useToast();
   const { data, isLoading } = useQuery<PollData>({ queryKey: ["/api/portal/poll"] });
   const [picked, setPicked] = useState<Set<string> | null>(null);
+  const [place, setPlace] = useState<string | null>(null);
+  const [showResults, setShowResults] = useState(false);
   const save = useMutation({
-    mutationFn: (choices: string[]) => apiRequest("PUT", "/api/portal/poll", { choices }),
-    onSuccess: () => { setPicked(null); qc.invalidateQueries({ queryKey: ["/api/portal/poll"] }); toast({ title: "Vote saved" }); },
+    mutationFn: (body: { choices: string[]; restaurant: string }) => apiRequest("PUT", "/api/portal/poll", body),
+    onSuccess: () => { setPicked(null); setPlace(null); qc.invalidateQueries({ queryKey: ["/api/portal/poll"] }); toast({ title: "Vote saved" }); },
     onError: (e: Error) => toast({ title: "Couldn't save your vote", description: e.message, variant: "destructive" }),
   });
   if (isLoading || !data) return <p style={{ padding: 24, fontSize: 14, color: "#6a6a6a" }}>Loading…</p>;
-  const sel = picked ?? new Set(data.mine ?? []);
-  const toggle = (v: string) => { const n = new Set(sel); n.has(v) ? n.delete(v) : n.add(v); setPicked(n); };
-  const changed = picked != null;
+  const sel = picked ?? new Set(data.mine?.choices ?? []);
+  const restaurant = place ?? data.mine?.restaurant ?? "";
+  const toggle = (v: string) => { if (data.closed) return; const n = new Set(sel); n.has(v) ? n.delete(v) : n.add(v); setPicked(n); };
+  const changed = picked != null || place != null;
+  const r = data.results;
+  const head = (
+    <div>
+      <h2 style={{ fontSize: 22, fontWeight: 700, color: "#222222", margin: 0 }}>{data.title}</h2>
+      <p style={{ fontSize: 14, fontWeight: 600, color: data.closed ? "#6a6a6a" : "#ef4444", margin: "6px 0 0" }} data-testid="text-poll-deadline">
+        {data.closed ? `Voting closed on ${data.closesLabel}` : `Vote by ${data.closesLabel}`}
+      </p>
+    </div>
+  );
+
+  if (showResults && r) return (
+    <div style={{ padding: "20px 16px 96px", display: "flex", flexDirection: "column", gap: 16 }}>
+      {head}
+      <p style={{ fontSize: 14, color: "#222222", margin: 0 }}>{r.voters} {r.voters === 1 ? "person has" : "people have"} voted.</p>
+      {r.options.map(o => (
+        <div key={o.value} style={{ padding: "14px 16px", borderRadius: 12, border: r.leaders.includes(o.value) ? "2px solid #ef4444" : "1px solid #c1c1c1" }} data-testid={`text-poll-result-${o.value}`}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 16, fontWeight: 600, color: "#222222" }}>
+            {o.label}<span style={{ marginLeft: "auto" }}>{o.names.length}</span>
+            {r.leaders.includes(o.value) && <span style={{ fontSize: 11, fontWeight: 600, color: "#ffffff", background: "#ef4444", borderRadius: 999, padding: "2px 8px" }}>Most votes</span>}
+          </div>
+          <p style={{ fontSize: 12, color: "#6a6a6a", margin: "4px 0 0", overflowWrap: "anywhere" }}>{o.names.join(", ") || "No one"}</p>
+        </div>
+      ))}
+      <div>
+        <h3 style={{ fontSize: 15, fontWeight: 700, color: "#222222", margin: "8px 0 8px" }}>Restaurant ideas</h3>
+        {r.restaurants.length ? r.restaurants.map((x, i) => (
+          <p key={i} style={{ fontSize: 14, color: "#222222", margin: "0 0 6px", overflowWrap: "anywhere" }}><b>{x.restaurant}</b> <span style={{ color: "#6a6a6a" }}>· {x.name}</span></p>
+        )) : <p style={{ fontSize: 14, color: "#6a6a6a", margin: 0 }}>No suggestions yet.</p>}
+      </div>
+      <Button variant="outline" className="h-12 text-base" onClick={() => setShowResults(false)} data-testid="button-poll-back">Back to my vote</Button>
+    </div>
+  );
+
   return (
     <div style={{ padding: "20px 16px 96px", display: "flex", flexDirection: "column", gap: 16 }}>
-      <div>
-        <h2 style={{ fontSize: 22, fontWeight: 700, color: "#222222", margin: 0 }}>{data.title}</h2>
-        <p style={{ fontSize: 14, color: "#6a6a6a", margin: "6px 0 0" }}>{data.question}</p>
-      </div>
+      {head}
+      <p style={{ fontSize: 14, color: "#6a6a6a", margin: 0 }}>{data.question}</p>
       <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
         {data.options.map(o => {
-          const on = sel.has(o.value), top = data.leaders.includes(o.value);
+          const on = sel.has(o.value);
           return (
-            <button key={o.value} type="button" onClick={() => toggle(o.value)} aria-pressed={on} data-testid={`button-poll-${o.value}`}
-              style={{ display: "flex", alignItems: "center", gap: 12, padding: "14px 16px", borderRadius: 12, textAlign: "left", cursor: "pointer", fontFamily: AL.font,
+            <button key={o.value} type="button" onClick={() => toggle(o.value)} aria-pressed={on} disabled={data.closed} data-testid={`button-poll-${o.value}`}
+              style={{ display: "flex", alignItems: "center", gap: 12, padding: "14px 16px", borderRadius: 12, textAlign: "left", cursor: data.closed ? "default" : "pointer", fontFamily: AL.font,
                 border: on ? "2px solid #222222" : "1px solid #c1c1c1", background: on ? "#f7f7f7" : "#ffffff", touchAction: "manipulation" }}>
               <span style={{ width: 24, height: 24, borderRadius: 6, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center",
                 background: on ? "#222222" : "#ffffff", border: on ? "none" : "1.5px solid #929292", color: "#ffffff", fontSize: 15, fontWeight: 700 }}>{on ? "✓" : ""}</span>
-              <span style={{ flex: 1, minWidth: 0 }}>
-                <span style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 16, fontWeight: 600, color: "#222222" }}>
-                  {o.label}
-                  {top && <span style={{ fontSize: 11, fontWeight: 600, color: "#ffffff", background: "#ef4444", borderRadius: 999, padding: "2px 8px" }}>Most popular</span>}
-                </span>
-                <span style={{ display: "block", fontSize: 12, color: "#6a6a6a", marginTop: 2, overflowWrap: "anywhere" }}>
-                  {o.names.length ? `${o.names.length} · ${o.names.join(", ")}` : "No one yet"}
-                </span>
-              </span>
+              <span style={{ fontSize: 16, fontWeight: 600, color: "#222222" }}>{o.label}</span>
             </button>
           );
         })}
       </div>
-      <Button className="h-12 text-base" disabled={save.isPending || (!changed && data.mine != null)} onClick={() => save.mutate(Array.from(sel))} data-testid="button-poll-save">
-        {save.isPending ? "Saving…" : data.mine == null ? (sel.size ? "Submit my vote" : "I can't make any of these") : changed ? "Update my vote" : "Vote saved ✓"}
-      </Button>
-      <p style={{ fontSize: 12, color: "#929292", margin: 0, textAlign: "center" }}>{data.voters} {data.voters === 1 ? "person has" : "people have"} voted. You can change your vote any time.</p>
+      <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 14, fontWeight: 600, color: "#222222" }}>
+        Know a good Nepali restaurant? (optional)
+        <Input id="poll-restaurant" value={restaurant} disabled={data.closed} maxLength={200} placeholder="Name and suburb" className="h-12 text-base font-normal"
+          onChange={e => setPlace(e.target.value)} data-testid="input-poll-restaurant" />
+      </label>
+      {!data.closed && (
+        <Button className="h-12 text-base" disabled={save.isPending || (!changed && data.mine != null)} onClick={() => save.mutate({ choices: Array.from(sel), restaurant })} data-testid="button-poll-save">
+          {save.isPending ? "Saving…" : data.mine == null ? (sel.size ? "Submit my vote" : "I can't make any of these") : changed ? "Update my vote" : "Vote saved ✓"}
+        </Button>
+      )}
+      {!data.closed && <p style={{ fontSize: 12, color: "#929292", margin: 0, textAlign: "center" }}>You can change your vote until {data.closesLabel}.</p>}
+      {data.canSeeResults && (
+        <Button variant="outline" className="h-12 text-base" onClick={() => setShowResults(true)} data-testid="button-poll-results">View results{r ? ` (${r.voters} voted)` : ""}</Button>
+      )}
     </div>
   );
 }
