@@ -43,6 +43,8 @@ import { ConvertForm } from "@/components/ConvertForm";
 import type { Store, Employee, Payroll } from "@shared/schema";
 import { storeColorFor } from "@shared/storeColors";
 import { Calculator } from "lucide-react";
+import type { EnrichedTimesheet } from "@/components/attendance/attendanceModel";
+import { DiffCell, HistoryModal, groupByEmployee } from "@/pages/admin/Timesheets";
 
 const CASH_DENOMINATIONS = [100, 50, 20, 10, 5] as const;
 
@@ -243,15 +245,7 @@ function isFirstWeekPayPeriod(periodEnd: string): boolean {
   return false;
 }
 
-interface ApprovedShift {
-  id: string;
-  employeeId: string;
-  storeId: string;
-  date: string;
-  actualStartTime: string;
-  actualEndTime: string;
-  status: string;
-}
+type ApprovedShift = EnrichedTimesheet;
 
 function roundTo5(v: number): number {
   return Math.round(v / 5) * 5;
@@ -595,6 +589,38 @@ export function AdminPayrolls() {
     }
     return map;
   }, [approvedShifts, selectedStoreId, periodStart, periodEnd]);
+
+  // Worked vs rostered, per employee, same numbers as the Attendance History modal.
+  const attendanceGroups = useMemo(() => {
+    const rows = approvedShifts.filter((ts) =>
+      ts.status === "APPROVED" &&
+      ts.storeId === selectedStoreId &&
+      ts.date >= periodStart &&
+      ts.date <= periodEnd
+    );
+    return new Map(groupByEmployee(rows).map((g) => [g.employeeId, g]));
+  }, [approvedShifts, selectedStoreId, periodStart, periodEnd]);
+  const [historyEmployeeId, setHistoryEmployeeId] = useState<string | null>(null);
+  const historyGroup = historyEmployeeId ? attendanceGroups.get(historyEmployeeId) : undefined;
+
+  const renderOvertime = (employeeId: string) => {
+    const g = attendanceGroups.get(employeeId);
+    if (!g || g.diffMinutes === 0) return null;
+    return (
+      <button
+        type="button"
+        className="hover:underline"
+        title="Attendance history"
+        onClick={(e) => {
+          e.stopPropagation();
+          setHistoryEmployeeId(employeeId);
+        }}
+        data-testid={`button-overtime-${employeeId}`}
+      >
+        <DiffCell diffMinutes={g.diffMinutes} />
+      </button>
+    );
+  };
 
   // Total approved hours across ALL stores for each employee (used for intercompany ratio)
   const totalAllStoreHoursMap = useMemo(() => {
@@ -1588,6 +1614,7 @@ export function AdminPayrolls() {
                                     </span>
                                   ) : hasData ? (
                                     <>
+                                      {renderOvertime(row.employeeId)}
                                       <span className="text-xs text-muted-foreground tabular-nums">
                                         {row.hours}h
                                       </span>
@@ -1774,7 +1801,10 @@ export function AdminPayrolls() {
                                 </p>
                                 <div className="grid grid-cols-3 gap-3">
                                   <div className="space-y-1">
-                                    <Label className="text-xs">Hours</Label>
+                                    <div className="flex items-center gap-2">
+                                      <Label className="text-xs">Hours</Label>
+                                      {renderOvertime(selectedRow.employeeId)}
+                                    </div>
                                     <Input
                                       type="number"
                                       step="0.5"
@@ -2633,6 +2663,20 @@ export function AdminPayrolls() {
           </div>
         </DialogContent>
       </Dialog>
+
+      {historyGroup && (
+        <HistoryModal
+          group={historyGroup}
+          cycleStart={periodStart}
+          cycleEnd={periodEnd}
+          isPaid={
+            !!currentData?.find((d) => d.employee.id === historyGroup.employeeId)
+              ?.payroll?.isBankTransferDone
+          }
+          onClose={() => setHistoryEmployeeId(null)}
+          onReverted={() => setHistoryEmployeeId(null)}
+        />
+      )}
     </AdminLayout>
   );
 }

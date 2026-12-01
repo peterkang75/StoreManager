@@ -42,7 +42,7 @@ import { AttendanceTimelineView } from "@/components/attendance/AttendanceTimeli
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
-interface EmployeeGroup {
+export interface EmployeeGroup {
   employeeId: string;
   employeeName: string;
   employeeNickname: string | null;
@@ -65,7 +65,7 @@ import { STORE_COLORS, storeColorFor as storeColor } from "@shared/storeColors";
 
 // ── Group by employee ──────────────────────────────────────────────────────────
 
-function groupByEmployee(timesheets: EnrichedTimesheet[]): EmployeeGroup[] {
+export function groupByEmployee(timesheets: EnrichedTimesheet[]): EmployeeGroup[] {
   const map = new Map<string, EmployeeGroup>();
   timesheets.forEach(ts => {
     if (!map.has(ts.employeeId)) {
@@ -98,7 +98,7 @@ function groupByEmployee(timesheets: EnrichedTimesheet[]): EmployeeGroup[] {
 
 // ── Diff Cell ─────────────────────────────────────────────────────────────────
 
-function DiffCell({ diffMinutes }: { diffMinutes: number }) {
+export function DiffCell({ diffMinutes }: { diffMinutes: number }) {
   if (diffMinutes === 0) return <span className="text-muted-foreground text-sm">—</span>;
   const isOver = diffMinutes > 0;
   const color = isOver ? "text-orange-600 dark:text-orange-400" : "text-blue-600 dark:text-blue-400";
@@ -178,7 +178,7 @@ function CycleNavigator({
 
 // ── History Modal ─────────────────────────────────────────────────────────────
 
-function HistoryModal({
+export function HistoryModal({
   group,
   cycleStart,
   cycleEnd,
