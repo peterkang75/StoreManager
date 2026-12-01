@@ -266,7 +266,7 @@ function ProductDialog({ id, row, onClose }: { id: string; row: ProductRow | nul
 
   return (
     <Dialog open onOpenChange={o => { if (!o && !busy) onClose(); }}>
-      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-3xl max-h-[90vh] grid-cols-1 overflow-y-auto">
         <DialogHeader><DialogTitle>{row?.nickname || row?.name || "상품"} <span className="text-sm font-normal text-muted-foreground">· {row?.supplierName}</span></DialogTitle></DialogHeader>
         {row?.photoUrl
           ? <img src={row.photoUrl} alt={row.nickname || row.name} className="max-h-72 w-full rounded-md border object-contain" />
@@ -326,7 +326,7 @@ function ProductDialog({ id, row, onClose }: { id: string; row: ProductRow | nul
           </div>
         </div>
 
-        <div className="rounded-md border">
+        <div className="rounded-md border overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-muted/40 text-xs text-muted-foreground">
               <tr className="text-left"><th className="py-1.5 px-3">날짜</th><th className="py-1.5 px-3 text-right">단가</th><th className="py-1.5 px-3 text-right">수량</th><th className="py-1.5 px-3">매장</th><th className="py-1.5 px-3">출처</th></tr>
