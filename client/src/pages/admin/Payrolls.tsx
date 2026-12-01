@@ -418,7 +418,8 @@ export function AdminPayrolls() {
   const storeOrder = ["sushi", "sandwich", "ho"];
   const activeInternalStores = (stores || [])
     .filter(
-      (s) => s.active && !s.isExternal && s.name.toLowerCase() !== "trading",
+      // HO is switched off elsewhere but still runs payroll.
+      (s) => (s.active || s.name.toLowerCase() === "ho") && !s.isExternal && s.name.toLowerCase() !== "trading",
     )
     .sort((a, b) => {
       const ai = storeOrder.indexOf(a.name.toLowerCase());
