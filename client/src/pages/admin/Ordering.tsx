@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AdminLayout } from "@/components/layouts/AdminLayout";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Calculator, Loader2, Minus, Plus, Send } from "lucide-react";
+import { Calculator, Camera, Loader2, Minus, Plus, Send } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -15,7 +15,7 @@ import { formatPack, type Pack } from "@shared/packSize";
 import { suggestQty } from "@shared/orderQty";
 
 type Item = {
-  productId: string; price: number | null; prevQty: number | null; name: string; officialName: string | null; unit: string | null; groupName: string | null; lastDate: string | null; lastOrdered: string | null; pinnedOn: string | null; pack: Pack | null;
+  productId: string; photoUrl: string | null; price: number | null; prevQty: number | null; name: string; officialName: string | null; unit: string | null; groupName: string | null; lastDate: string | null; lastOrdered: string | null; pinnedOn: string | null; pack: Pack | null;
   termWeekly: number | null; holidayWeekly: number | null; hintTerm: number | null; hintHoliday: number | null;
   stock: number | null; stockAt: string | null; stockBy: string | null;
 };
@@ -49,7 +49,7 @@ const T = {
     counted: (when: string, who: string | null) => `${when}${who ? ` · ${who}` : ""} 셈`, notCounted: "아직 안 셈",
     orderHelp: "주문 칸엔 바로 전 주문 수량이 들어 있습니다. 추천을 눌러 재고를 넣으면 추천 수량이 들어갑니다. 가격은 최근 인보이스 기준입니다. 비우거나 0이면 주문하지 않습니다.",
     suggestBtn: "추천", askStock: (u: string) => `지금 재고가 몇 ${u} 있나요?`, askUse: (w: number, u: string, d: number) => `한 주에 약 ${w} ${u} 씁니다. 이번 주문은 ${d}일을 버텨야 합니다.`,
-    askResult: (n: number, u: string) => `추천 주문: ${n} ${u}`, noUsage: "아직 사용량 숫자가 없습니다. 주문 수량을 직접 넣어 주세요.", useIt: (n: number) => `${n} 넣기`, saveStockOnly: "재고만 저장",
+    askResult: (n: number, u: string) => `추천 주문: ${n} ${u}`, noUsage: "아직 사용량 숫자가 없습니다. 주문 수량을 직접 넣어 주세요.", useIt: (n: number) => `${n} 넣기`, saveStockOnly: "재고만 저장", addPhoto: "사진 올리기", replacePhoto: "사진 바꾸기", photoSaved: "사진을 올렸습니다", close: "닫기",
     estTotal: "예상 합계", noPrice: (n: number) => `가격 없는 품목 ${n}개`, qty: "주문",
     pickSupplier: "주문할 공급처를 고르세요.", backToSuppliers: "← 공급처 목록", lastOrder: (d: string) => `지난 주문 ${d}`, noOrderYet: "주문 기록 없음",
     idleTitle: (n: number) => `한 달 넘게 주문 안 한 물품 · ${n}`, idleHelp: "+를 누르면 한 달 동안 위 목록으로 올라갑니다.", bringUp: "주문 목록으로 올리기",
@@ -77,7 +77,7 @@ const T = {
     counted: (when: string, who: string | null) => `Counted ${when}${who ? ` by ${who}` : ""}`, notCounted: "Not counted yet",
     orderHelp: "Order shows the previous order. Tap Suggest, enter the stock, and it fills in a suggested amount. Prices are from the latest invoice. Blank or 0 = not ordered.",
     suggestBtn: "Suggest", askStock: (u: string) => `How many ${u} are in stock now?`, askUse: (w: number, u: string, d: number) => `Uses about ${w} ${u} a week. This order should last ${d} days.`,
-    askResult: (n: number, u: string) => `Suggested order: ${n} ${u}`, noUsage: "No usage figure yet — enter the order yourself.", useIt: (n: number) => `Use ${n}`, saveStockOnly: "Save stock",
+    askResult: (n: number, u: string) => `Suggested order: ${n} ${u}`, noUsage: "No usage figure yet — enter the order yourself.", useIt: (n: number) => `Use ${n}`, saveStockOnly: "Save stock", addPhoto: "Add photo", replacePhoto: "Replace photo", photoSaved: "Photo saved", close: "Close",
     estTotal: "Estimated total", noPrice: (n: number) => `${n} without a price`, qty: "Order",
     pickSupplier: "Pick a supplier to order from.", backToSuppliers: "← Suppliers", lastOrder: (d: string) => `Last order ${d}`, noOrderYet: "No orders yet",
     idleTitle: (n: number) => `Not ordered in a month · ${n}`, idleHelp: "Tap + to put an item back on the list above for a month.", bringUp: "Put back on the order list",
@@ -121,6 +121,10 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
   const [mode, setMode] = useState<Mode>("order");
   const [draft, setDraft] = useState<{ block: SupplierBlock; qty: Record<string, string> } | null>(null);
   const [ask, setAsk] = useState<{ it: Item; b: SupplierBlock; stock: string } | null>(null); // Suggest: asks the stock, fills the order box
+  const [viewPhoto, setViewPhoto] = useState<Item | null>(null);
+  const [uploading, setUploading] = useState<string | null>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
+  const photoFor = useRef<Item | null>(null);
   const [counts, setCounts] = useState<Record<string, string>>({}); // typed but not yet saved
   const [orderQty, setOrderQty] = useState<Record<string, string>>({}); // order amounts typed by hand
   const [stockTouched, setStockTouched] = useState<Set<string>>(new Set()); // stock entered on this visit → use the suggestion
@@ -198,6 +202,20 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
     return (!!it.lastOrdered && !!latest && it.lastOrdered >= shiftDay(latest, -30))
       || (!!it.pinnedOn && !!sheet && it.pinnedOn >= shiftDay(sheet.today, -30))
       || orderQty[it.productId] !== undefined;
+  };
+  // tap the photo box: no photo → camera/album; photo → big view with Replace
+  const pickPhoto = (it: Item) => { photoFor.current = it; photoInput.current?.click(); };
+  const uploadPhoto = async (file: File) => {
+    const it = photoFor.current; if (!it) return;
+    setUploading(it.productId);
+    try {
+      const fd = new FormData();
+      fd.append("productId", it.productId);
+      fd.append("file", await shrinkPhoto(file), "photo.jpg");
+      const r = await fetch(`${key}/photo`, { method: "POST", body: fd, credentials: "include" });
+      if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? r.statusText);
+      setViewPhoto(null); refresh(); toast({ title: t.photoSaved });
+    } catch (e) { fail(e); } finally { setUploading(null); }
   };
   const pin = async (it: Item) => { try { await apiRequest("PUT", `${key}/pin`, { productId: it.productId }); refresh(); } catch (e) { fail(e); } };
   const fmtDay = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString(lang === "ko" ? "ko-KR" : "en-AU", { day: "numeric", month: "short" });
@@ -322,6 +340,12 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
               <div className="divide-y">
                 {lines.map(({ it, q }) => (
                   <div key={it.productId} className={`flex items-center gap-x-3 gap-y-1.5 px-3 py-2 text-sm ${mode === "usage" ? "flex-wrap" : ""}`}>
+                    <button type="button" className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-muted/40 text-muted-foreground"
+                      aria-label={it.photoUrl ? it.name : `${t.addPhoto} ${it.name}`}
+                      onClick={() => it.photoUrl ? setViewPhoto(it) : pickPhoto(it)} data-testid={`button-photo-${it.productId}`}>
+                      {uploading === it.productId ? <Loader2 className="h-4 w-4 animate-spin" />
+                        : it.photoUrl ? <img src={it.photoUrl} alt="" loading="lazy" className="h-full w-full object-cover" /> : <Camera className="h-4 w-4" />}
+                    </button>
                     <div className={`min-w-0 flex-1 ${mode === "usage" ? "basis-48" : ""}`}>
                       <p className="leading-snug">{it.name}</p>
                       {it.officialName && <p className="text-[11px] leading-snug text-muted-foreground">{it.officialName}</p>}
@@ -399,6 +423,22 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
         })}
 
       {storeId && perms.canOrder && <RecentOrders storeId={storeId} lang={lang} />}
+      <input ref={photoInput} type="file" accept="image/*" className="hidden" data-testid="input-photo-file"
+        onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; if (f) uploadPhoto(f); }} />
+      {viewPhoto && (
+        <Dialog open onOpenChange={o => { if (!o) setViewPhoto(null); }}>
+          <DialogContent className="max-w-md">
+            <DialogHeader><DialogTitle>{viewPhoto.name}</DialogTitle></DialogHeader>
+            <img src={viewPhoto.photoUrl ?? ""} alt={viewPhoto.name} className="max-h-[60vh] w-full rounded-md object-contain" />
+            <DialogFooter className="gap-2">
+              <Button variant="outline" onClick={() => setViewPhoto(null)}>{t.close}</Button>
+              <Button onClick={() => pickPhoto(viewPhoto)} disabled={uploading != null} data-testid="button-photo-replace">
+                {uploading ? <Loader2 className="mr-1 h-4 w-4 animate-spin" /> : <Camera className="mr-1 h-4 w-4" />}{t.replacePhoto}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
       {ask && (() => {
         const u = unitLabel(ask.it.unit, ask.it.officialName ?? ask.it.name);
         const weekly = weeklyOf(ask.it);
@@ -634,4 +674,19 @@ function OrderCheckDetail({ storeId, order: o, lang }: { storeId: string; order:
       )}
     </div>
   );
+}
+
+/** Phone photos are 3-5 MB: shrink to 1200 px JPEG before upload. */
+async function shrinkPhoto(file: File): Promise<Blob> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    await new Promise((ok, bad) => { img.onload = ok; img.onerror = bad; img.src = url; });
+    const k = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+    return await new Promise<Blob>((ok, bad) => c.toBlob(b => (b ? ok(b) : bad(new Error("Could not read photo"))), "image/jpeg", 0.82));
+  } catch { return file; } // shortcut: odd formats (HEIC on old browsers) upload as-is; server rejects non-JPEG/PNG/WebP
+  finally { URL.revokeObjectURL(url); }
 }

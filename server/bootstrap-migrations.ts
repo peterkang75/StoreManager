@@ -291,6 +291,8 @@ const STATEMENTS: string[] = [
   `ALTER TABLE supplier_products ADD COLUMN IF NOT EXISTS pack_qty real`,
   `ALTER TABLE supplier_products ADD COLUMN IF NOT EXISTS pack_unit text`,
   `ALTER TABLE supplier_products ADD COLUMN IF NOT EXISTS nickname text`,
+  // product photo any staff can add from the order screen; old files stay in uploads/
+  `ALTER TABLE supplier_products ADD COLUMN IF NOT EXISTS photo_url text`,
   // suggested-group words the owner dismissed ("WHITE", "PAPER")
   `CREATE TABLE IF NOT EXISTS hidden_group_suggestions (
      word text PRIMARY KEY,

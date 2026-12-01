@@ -22,7 +22,7 @@ export async function orderingSheet(storeId: string) {
 
   // goods this store has bought, plus any it has usage set for
   const rows: any[] = ((await db.execute(sql`
-    SELECT p.id, p.supplier_id, s.name AS supplier_name, s.order_email, p.name, p.nickname, p.unit, p.raw_description, p.pack_qty, p.pack_unit,
+    SELECT p.id, p.supplier_id, s.name AS supplier_name, s.order_email, p.name, p.nickname, p.unit, p.raw_description, p.pack_qty, p.pack_unit, p.photo_url,
            g.name AS group_name, u.term_weekly, u.holiday_weekly,
            st.qty AS stock_qty, st.counted_at::text AS stock_at, coalesce(nullif(ce.nickname, ''), ce.first_name) AS stock_by,
            (SELECT max(x.price_date)::text FROM product_prices x WHERE x.product_id = p.id AND x.store_id = ${storeId}) AS last_date,
@@ -135,7 +135,7 @@ export async function orderingSheet(storeId: string) {
     const unit = r.last_unit ?? r.unit;
     const h = hint(r.id);
     sup.items.push({
-      productId: r.id, price: r.last_price == null ? null : Number(r.last_price), lastOrdered: r.last_ordered, pinnedOn: r.pinned_on, prevQty: prevOf(r.supplier_id)?.qty.get(r.id) ?? null, name: r.nickname || r.name, officialName: r.nickname ? r.name : null, unit, groupName: r.group_name, lastDate: r.last_date,
+      productId: r.id, photoUrl: r.photo_url, price: r.last_price == null ? null : Number(r.last_price), lastOrdered: r.last_ordered, pinnedOn: r.pinned_on, prevQty: prevOf(r.supplier_id)?.qty.get(r.id) ?? null, name: r.nickname || r.name, officialName: r.nickname ? r.name : null, unit, groupName: r.group_name, lastDate: r.last_date,
       pack: r.pack_qty > 0 && r.pack_unit ? { qty: Number(r.pack_qty), unit: r.pack_unit } : parsePack(r.raw_description ?? r.name, unit),
       termWeekly: r.term_weekly == null ? null : Number(r.term_weekly),
       holidayWeekly: r.holiday_weekly == null ? null : Number(r.holiday_weekly),
@@ -144,6 +144,11 @@ export async function orderingSheet(storeId: string) {
     });
   }
   return { season, weekStart: thisWeek, today: sydneyToday(), suppliers: Array.from(suppliers.values()) };
+}
+
+export async function setPhoto(productId: string, url: string) {
+  const r: any = await db.execute(sql`UPDATE supplier_products SET photo_url = ${url} WHERE id = ${productId} RETURNING id`);
+  return (r.rows ?? r).length > 0;
 }
 
 /** "+" on an inactive item: back in the order list for another month. */
