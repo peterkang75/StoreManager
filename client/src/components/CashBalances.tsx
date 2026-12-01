@@ -14,7 +14,8 @@ export function CashBalances({ stores, draftByStore }: CashBalancesProps) {
     queryKey: ["/api/finance/balances"],
   });
 
-  const internalStores = stores.filter((s) => s.active && !s.isExternal);
+  // HO is switched off elsewhere but still holds cash, so its card stays.
+  const internalStores = stores.filter((s) => (s.active || s.name === "HO") && !s.isExternal);
 
   const balances = balanceDisplayOrder
     .map((name) => {
