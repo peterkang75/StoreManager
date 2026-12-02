@@ -1,5 +1,7 @@
-// Crew order robot. Uses the Mac's own Google Chrome with a separate profile (~/.crew-robot/chrome-profile),
-// so the supplier logins live only in that browser. It fills the cart and stops — people press the order button.
+// Crew order robot. Its own Chrome profile (~/.crew-robot/chrome-profile), separate from the owner's Chrome and Aside;
+// no window, opened only while a job runs and closed after (no memory used in between). Only supplier sites may load.
+// It makes the supplier cart equal the order; it presses the supplier's order button only when the owner turned
+// auto-order on for that supplier in Crew and the script has a place() step.
 //   node run.mjs login                  open the supplier sites to log in once
 //   node run.mjs                        work loop: ask Crew for queued website orders every 30 s
 //   node run.mjs try <site> CODE=QTY..  fill a cart without Crew (test)
@@ -10,6 +12,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { SITES } from "./sites/index.mjs";
+import { syncCart } from "./sites/common.mjs";
+import { compareCart } from "./sites/check.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const out = path.join(here, "out");
@@ -22,25 +26,43 @@ const CREW = process.env.CREW_URL ?? "https://storemanager-production-103d.up.ra
 const TOKEN = process.env.ORDER_ROBOT_TOKEN ?? "";
 const log = (...a) => console.log(new Date().toLocaleTimeString("en-AU"), ...a);
 
-async function browser() {
-  return chromium.launchPersistentContext(path.join(os.homedir(), ".crew-robot", "chrome-profile"), {
-    channel: "chrome", headless: false, viewport: { width: 1280, height: 900 },
+const ALLOWED = Object.values(SITES).flatMap(s => s.hosts);
+const allowed = url => { try { const h = new URL(url).hostname.replace(/^www\./, ""); return ALLOWED.some(a => h === a || h.endsWith(`.${a}`)); } catch { return false; } };
+
+async function browser({ show = process.env.ROBOT_SHOW === "1", guard = true } = {}) {
+  const ctx = await chromium.launchPersistentContext(path.join(os.homedir(), ".crew-robot", "chrome-profile"), {
+    channel: "chrome", headless: !show, viewport: { width: 1280, height: 900 },
   });
+  ctx.setDefaultTimeout(45_000); // generous: the Mac may be busy with other work
+  // pages may only go to supplier sites (images/scripts from elsewhere still load)
+  if (guard) await ctx.route("**/*", route => {
+    const r = route.request();
+    return r.isNavigationRequest() && r.frame() === r.frame().page().mainFrame() && !allowed(r.url()) ? route.abort("blockedbyclient") : route.continue();
+  });
+  return ctx;
 }
 
-/** Fill the cart for one job; always returns { ok, message, screenshot? } and never throws. */
-async function runJob(ctx, job) {
+/** One job: log in if needed, make the cart equal the order, check it, maybe place it. Never throws. */
+async function runJob(ctx, job, getLogin) {
   const site = SITES[job.site];
-  if (!site) return { ok: false, message: `No robot script for ${job.site}` };
+  if (!site) return { ok: false, final: true, message: `No robot script for ${job.site}` };
   const page = await ctx.newPage();
+  const snap = async () => { try { const b = await page.screenshot({ fullPage: true }); fs.writeFileSync(path.join(out, `${job.site}-${Date.now()}.png`), b); return b.toString("base64"); } catch { return undefined; } };
   try {
-    const r = await site.fill(page, job, log);
-    const shot = (await page.screenshot({ fullPage: true })).toString("base64");
-    fs.writeFileSync(path.join(out, `${job.site}-${Date.now()}.png`), Buffer.from(shot, "base64"));
-    return { ...r, screenshot: shot };
+    await site.ensureLogin(page, getLogin);
+    const unavailable = await syncCart(site, page, job, log);
+    const gone = new Set(unavailable.map(l => l.code.toUpperCase()));
+    const problems = compareCart(job.lines.filter(l => !gone.has(l.code.toUpperCase())), await site.readCart(page));
+    if (problems.length) return { ok: false, message: `Cart does not match the order: ${problems.join("; ")}`, screenshot: await snap() };
+    if (job.note && site.setNote) await site.setNote(page, job.note);
+    const soldOut = unavailable.length ? `Out of stock, not in the cart: ${unavailable.map(l => `${l.name} (${l.code})`).join(", ")}` : null;
+    if (job.autoPlace && site.place && !unavailable.length) {
+      const ref = await site.place(page, job);
+      return { ok: true, placed: true, message: ref ? `Supplier order ${ref}` : null, screenshot: await snap() };
+    }
+    return { ok: true, message: soldOut, screenshot: await snap() };
   } catch (e) {
-    let shot; try { shot = (await page.screenshot({ fullPage: true })).toString("base64"); } catch {}
-    return { ok: false, message: `Robot stopped: ${String(e?.message ?? e).split("\n")[0].slice(0, 300)}`, screenshot: shot };
+    return { ok: false, final: !!e?.final, message: String(e?.message ?? e).split("\n")[0].slice(0, 300), screenshot: await snap() };
   } finally { await page.close().catch(() => {}); }
 }
 
@@ -52,12 +74,12 @@ async function crew(pathname, body) {
 
 const [cmd, ...args] = process.argv.slice(2);
 if (cmd === "login") {
-  const ctx = await browser();
+  const ctx = await browser({ show: true });
   for (const s of Object.values(SITES)) await (await ctx.newPage()).goto(s.home);
   log("Log in on each tab, then close the browser window.");
   await new Promise(r => ctx.on("close", r));
 } else if (cmd === "look") {
-  const ctx = await browser(); const page = await ctx.newPage();
+  const ctx = await browser({ show: process.env.ROBOT_SHOW === "1" }); const page = await ctx.newPage();
   await page.goto(args[0], { waitUntil: "networkidle" }).catch(() => {});
   const name = path.join(out, `look-${Date.now()}`);
   fs.writeFileSync(`${name}.html`, await page.content());
@@ -67,20 +89,21 @@ if (cmd === "login") {
   const [site, ...pairs] = args;
   const lines = pairs.map(p => { const [code, qty] = p.split("="); return { code, qty: Number(qty), name: code, unit: null }; });
   const ctx = await browser();
-  const r = await runJob(ctx, { id: "try", site, url: null, note: null, lines });
+  const r = await runJob(ctx, { id: "try", site, url: null, note: null, autoPlace: false, lines }, async () => null);
   log(r.ok ? "IN CART" : "FAILED", r.message ?? ""); await ctx.close();
 } else {
   if (TOKEN.length < 32) { console.error("Set ORDER_ROBOT_TOKEN in robot/.env"); process.exit(1); }
-  const ctx = await browser();
   log("Order robot running —", CREW);
   for (;;) {
     try {
       const { job } = await crew("/api/robot/next", { info: `${os.hostname()} pid ${process.pid}` });
       if (job) {
-        log("job", job.id, job.site, `${job.lines.length} lines`);
-        const r = await runJob(ctx, job);
-        await crew(`/api/robot/orders/${job.id}/result`, { ok: r.ok, message: r.message ?? null, screenshot: r.screenshot ?? null });
-        log(r.ok ? "in cart" : "failed", r.message ?? "");
+        log("job", job.id, job.site, `try ${job.attempt}`, `${job.lines.length} lines`);
+        const ctx = await browser(); // only while working
+        let r;
+        try { r = await runJob(ctx, job, () => crew(`/api/robot/orders/${job.id}/login`).catch(() => null)); } finally { await ctx.close().catch(() => {}); }
+        const back = await crew(`/api/robot/orders/${job.id}/result`, { ok: r.ok, placed: !!r.placed, final: !!r.final, message: r.message ?? null, screenshot: r.screenshot ?? null });
+        log("→", back.status, r.message ?? "");
         continue;
       }
     } catch (e) { log("Crew unreachable:", String(e?.message ?? e).slice(0, 200)); }

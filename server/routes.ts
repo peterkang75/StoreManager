@@ -22,7 +22,7 @@ import { startAutoPaySweep } from "./autoPay";
 import { syncProducts, startProductSync, listProducts, productHistory, createManualProduct, addManualPrice, updateProduct, listGroups, createGroup, renameGroup, deleteGroup, suggestGroups, hiddenSuggestions, setSuggestionHidden } from "./productStore";
 import { fetchLinkedPdfs, backfillLinkedPdfs } from "./linkedPdf";
 import { gmailConfigured, gmailAuthUrl, gmailCallback, gmailDisconnect, gmailStatus, pollGmail, startGmailPoll, backfillGmail, claimMessageId } from "./gmailInbox";
-import { orderingSheet, orderingPerms, pinItem, setPhoto, queueRobotOrder, claimRobotJob, robotResult, markRobotPlaced, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
+import { orderingSheet, orderingPerms, pinItem, setPhoto, queueRobotOrder, claimRobotJob, robotResult, robotLogin, resolveRobotOrder, setAutoPlace, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
 import { sendPlainEmail } from "./mailer";
 import {
   insertStoreSchema,
@@ -4646,11 +4646,21 @@ export async function registerRoutes(
     try { res.json(await queueRobotOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null)); }
     catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });
-  app.put("/api/ordering/:storeId/orders/:orderId/placed", async (req: Request, res: Response) => {
+  // a person closes a robot order: placed on the site / back to the robot / cancel (reason required)
+  app.put("/api/ordering/:storeId/orders/:orderId/resolve", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
-    try { (await markRobotPlaced(req.params.storeId, req.params.orderId)) ? res.json({ ok: true }) : res.status(409).json({ error: "This order is not waiting in the cart" }); }
+    const action = req.body?.action, reason = typeof req.body?.reason === "string" ? req.body.reason.trim().slice(0, 300) : "";
+    if (!["placed", "retry", "cancel"].includes(action) || (action === "cancel" && !reason)) return res.status(400).json({ error: "action placed|retry|cancel (cancel needs a reason)" });
+    try { (await resolveRobotOrder(req.params.storeId, req.params.orderId, action, reason || null)) ? res.json({ ok: true }) : res.status(409).json({ error: "This order can't be changed now" }); }
     catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
+  app.put("/api/ordering/:storeId/auto-place", async (req: Request, res: Response) => {
+    if (req.user?.role !== "ADMIN") return res.status(403).json({ error: "FORBIDDEN_ADMIN_ONLY" });
+    if (typeof req.body?.supplierId !== "string" || typeof req.body?.on !== "boolean") return res.status(400).json({ error: "supplierId and on are required" });
+    try { await setAutoPlace(req.params.storeId, req.body.supplierId, req.body.on); res.json({ ok: true }); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
+  });
+  // robot orders a person must act on: email whoever sent it + the owner, again every 30 min until closed
+  setInterval(() => { alertRobotOrders(sendPlainEmail, process.env.APP_URL || "https://storemanager-production-103d.up.railway.app").catch(e => console.error("robot alerts failed", e)); }, 5 * 60_000).unref();
   // the robot itself (no login: ORDER_ROBOT_TOKEN in the Authorization header)
   const robotOk = (req: Request) => {
     const want = process.env.ORDER_ROBOT_TOKEN ?? "", got = (req.headers.authorization ?? "").replace(/^Bearer /, "");
@@ -4659,6 +4669,11 @@ export async function registerRoutes(
   app.post("/api/robot/next", async (req: Request, res: Response) => {
     if (!robotOk(req)) return res.status(401).json({ error: "Bad robot token" });
     try { res.json({ job: await claimRobotJob(typeof req.body?.info === "string" ? req.body.info.slice(0, 200) : null) }); }
+    catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
+  });
+  app.post("/api/robot/orders/:id/login", async (req: Request, res: Response) => {
+    if (!robotOk(req)) return res.status(401).json({ error: "Bad robot token" });
+    try { const l = await robotLogin(req.params.id); l ? res.json(l) : res.status(404).json({ error: "No saved login for this order" }); }
     catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
   app.post("/api/robot/orders/:id/result", async (req: Request, res: Response) => {
@@ -4671,7 +4686,8 @@ export async function registerRoutes(
         await fs.promises.writeFile(path.join(uploadDir, name), Buffer.from(b.screenshot, "base64"));
         shot = `/uploads/${name}`;
       }
-      (await robotResult(req.params.id, b.ok === true, typeof b.message === "string" ? b.message : null, shot)) ? res.json({ ok: true }) : res.status(409).json({ error: "Not a running robot job" });
+      const status = await robotResult(req.params.id, { ok: b.ok === true, placed: b.placed === true, final: b.final === true, message: typeof b.message === "string" ? b.message : null, shot });
+      status ? res.json({ status }) : res.status(409).json({ error: "Not a running robot job" });
     } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
   app.get("/api/ordering/:storeId/orders/:orderId/candidates", async (req: Request, res: Response) => {
