@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { db } from "./db";
 import { parsePack, type Pack, type PackUnit } from "@shared/packSize";
+import { INCLUSIVE_FAMILIES } from "./lineItemParser";
 
 // Product catalogue (stage A). invoice_line_items → one card per supplier product
 // (supplier_products) and one price-history row per line (product_prices).
@@ -17,18 +18,32 @@ export function productKey(sku: string | null | undefined, description: string):
 }
 
 /**
+ * Every price is shown incl. GST. Ex-GST lines get their own GST added (unit price scaled
+ * by the same ratio); a line whose GST could not be read keeps the printed ex-GST figure
+ * and says so in the note.
+ */
+export function incGst(l: { unit_price: number | null; line_total: number; gst_amount: number | null }, inclusive: boolean) {
+  const lt = Number(l.line_total), up = l.unit_price == null ? null : Number(l.unit_price);
+  if (inclusive) return { unitPrice: up, lineTotal: lt, note: null };
+  if (l.gst_amount == null) return { unitPrice: up, lineTotal: lt, note: "GST 미확인 — GST 제외 금액" };
+  const gst = Number(l.gst_amount);
+  const ratio = lt ? (lt + gst) / lt : 1;
+  return { unitPrice: up == null ? null : Math.round(up * ratio * 10000) / 10000, lineTotal: Math.round((lt + gst) * 100) / 100, note: null };
+}
+
+/**
  * Invoices whose line items are newer than their history rows (or have none yet).
  * apply=false only counts. Returns what would be / was created.
  */
 export async function syncProducts(apply: boolean) {
   const pending = ((await db.execute(sql`
-    SELECT i.id, i.supplier_id, s.name AS supplier, i.invoice_date, i.store_id
+    SELECT i.id, i.supplier_id, s.name AS supplier, i.invoice_date, i.store_id, r.family
     FROM supplier_invoices i
     JOIN suppliers s ON s.id = i.supplier_id
     JOIN invoice_line_item_runs r ON r.invoice_id = i.id AND r.status = 'OK'
     WHERE i.status <> 'DELETED'
       AND NOT EXISTS (SELECT 1 FROM product_prices pp WHERE pp.invoice_id = i.id AND pp.source = 'invoice' AND pp.created_at >= r.created_at)
-    ORDER BY i.invoice_date`)) as any).rows as Array<{ id: string; supplier_id: string; supplier: string; invoice_date: string; store_id: string | null }>;
+    ORDER BY i.invoice_date`)) as any).rows as Array<{ id: string; supplier_id: string; supplier: string; invoice_date: string; store_id: string | null; family: string | null }>;
 
   const existing = new Set(((await db.execute(sql`SELECT supplier_id || '|' || product_key AS k FROM supplier_products`)) as any).rows.map((r: any) => r.k));
   const newKeys = new Set<string>();
@@ -37,7 +52,7 @@ export async function syncProducts(apply: boolean) {
 
   for (const inv of pending) {
     const lines = ((await db.execute(sql`
-      SELECT description, sku, qty, unit, unit_price, line_total FROM invoice_line_items WHERE invoice_id = ${inv.id}`)) as any).rows as any[];
+      SELECT description, sku, qty, unit, unit_price, line_total, gst_amount FROM invoice_line_items WHERE invoice_id = ${inv.id}`)) as any).rows as any[];
     const b = (bySupplier[inv.supplier] ??= { invoices: 0, prices: 0, newProducts: 0 });
     b.invoices++;
     for (const l of lines) {
@@ -50,6 +65,7 @@ export async function syncProducts(apply: boolean) {
     await db.transaction(async (tx) => {
       await tx.execute(sql`DELETE FROM product_prices WHERE invoice_id = ${inv.id} AND source = 'invoice'`);
       for (const l of lines) {
+        const price = incGst(l, INCLUSIVE_FAMILIES.includes(inv.family ?? ""));
         const key = productKey(l.sku, l.description);
         const kind = FEE_RE.test(l.description) ? "fee" : "goods";
         // newest invoice wins for description/unit, unless the owner renamed the card
@@ -63,8 +79,8 @@ export async function syncProducts(apply: boolean) {
             updated_at = now()
           RETURNING id`)) as any).rows;
         await tx.execute(sql`
-          INSERT INTO product_prices (product_id, price_date, unit_price, qty, unit, line_total, invoice_id, store_id, source)
-          VALUES (${p.id}, ${inv.invoice_date}, ${l.unit_price}, ${l.qty}, ${l.unit}, ${l.line_total}, ${inv.id}, ${inv.store_id}, 'invoice')`);
+          INSERT INTO product_prices (product_id, price_date, unit_price, qty, unit, line_total, invoice_id, store_id, source, note)
+          VALUES (${p.id}, ${inv.invoice_date}, ${price.unitPrice}, ${l.qty}, ${l.unit}, ${price.lineTotal}, ${inv.id}, ${inv.store_id}, 'invoice', ${price.note})`);
       }
     });
   }
@@ -103,7 +119,7 @@ export async function listProducts(opts: { supplierId?: string; q?: string; incl
     SELECT p.id, p.supplier_id, s.name AS supplier_name, p.name, p.nickname, p.brand, p.sku, p.unit, p.kind, p.hidden, p.source,
            p.group_id, g.name AS group_name, p.pack_qty, p.pack_unit, p.raw_description, p.photo_url,
            p.staff_unit, p.staff_per, p.order_unit, p.weighed, p.unit_kg,
-           last.unit_price AS last_price, last.price_date AS last_date, last.unit AS last_unit,
+           last.unit_price AS last_price, last.note AS last_note, last.source AS last_source, last.price_date AS last_date, last.unit AS last_unit,
            (SELECT h2.unit_price FROM h h2 WHERE h2.product_id = p.id AND h2.rn > 1 AND abs(h2.unit_price - last.unit_price) > 0.004 ORDER BY h2.rn LIMIT 1) AS prev_price,
            (SELECT count(*)::int FROM product_prices x WHERE x.product_id = p.id) AS buy_count,
            (SELECT coalesce(array_agg(DISTINCT x.store_id), '{}') FROM product_prices x WHERE x.product_id = p.id AND x.store_id IS NOT NULL) AS store_ids,
@@ -126,7 +142,7 @@ export async function listProducts(opts: { supplierId?: string; q?: string; incl
       conv: { staffUnit: r.staff_unit, staffPer: r.staff_per == null ? null : Number(r.staff_per), orderUnit: r.order_unit, weighed: !!r.weighed, unitKg: r.unit_kg == null ? null : Number(r.unit_kg) },
       unit, kind: r.kind, hidden: r.hidden, source: r.source, groupId: r.group_id, groupName: r.group_name,
       pack, packAuto: !owner && !!auto,
-      lastPrice, lastDate: r.last_date,
+      lastPrice, lastNote: r.last_source === "manual" ? null : r.last_note, lastDate: r.last_date,
       prevPrice: r.prev_price == null ? null : Number(r.prev_price),
       perUnitPrice: lastPrice != null && pack ? Math.round((lastPrice / pack.qty) * 10000) / 10000 : null,
       buyCount: r.buy_count, storeIds: (r.store_ids ?? []) as string[], avgQty: r.avg_qty == null ? null : Number(r.avg_qty),

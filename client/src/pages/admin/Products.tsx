@@ -20,7 +20,7 @@ type ProductRow = {
   id: string; supplierId: string; supplierName: string; name: string; nickname: string | null; photoUrl: string | null;
   conv: { staffUnit: string | null; staffPer: number | null; orderUnit: string | null; weighed: boolean; unitKg: number | null }; brand: string | null; sku: string | null;
   unit: string | null; kind: "goods" | "fee"; hidden: boolean; source: "invoice" | "manual";
-  lastPrice: number | null; lastDate: string | null; prevPrice: number | null; buyCount: number; avgQty: number | null; storeIds: string[];
+  lastPrice: number | null; lastNote: string | null; lastDate: string | null; prevPrice: number | null; buyCount: number; avgQty: number | null; storeIds: string[];
   groupId: string | null; groupName: string | null; pack: Pack | null; packAuto: boolean; perUnitPrice: number | null;
 };
 type Group = { id: string; name: string; items: ProductRow[] };
@@ -121,7 +121,7 @@ export function AdminProducts() {
               <tr className="text-left">
                 <th className="py-2 px-3">상품</th><th className="py-2 px-3">공급처</th><th className="py-2 px-3">단위</th>
                 <th className="py-2 px-3">포장</th>
-                <th className="py-2 px-3 text-right">최근 단가</th><th className="py-2 px-3 text-right">단위당</th><th className="py-2 px-3">이전 대비</th>
+                <th className="py-2 px-3 text-right">최근 단가 <span className="font-normal">(GST 포함)</span></th><th className="py-2 px-3 text-right">단위당</th><th className="py-2 px-3">이전 대비</th>
                 <th className="py-2 px-3">최근 구매</th><th className="py-2 px-3 text-right">구매 횟수</th>
               </tr>
             </thead>
@@ -150,7 +150,7 @@ export function AdminProducts() {
                   <td className="py-2 px-3">{p.supplierName}</td>
                   <td className="py-2 px-3">{p.unit ?? "—"}</td>
                   <td className="py-2 px-3 whitespace-nowrap">{formatPack(p.pack)}{p.packAuto && <span className="ml-1 text-[10px] text-muted-foreground" title="상품명에서 자동으로 읽은 값입니다. 틀리면 상품 창에서 고치세요.">자동</span>}</td>
-                  <td className="py-2 px-3 text-right font-mono">{aud(p.lastPrice)}</td>
+                  <td className="py-2 px-3 text-right font-mono">{aud(p.lastPrice)}{p.lastNote && <span className="ml-1 text-amber-600" title={p.lastNote}>*</span>}</td>
                   <td className="py-2 px-3 text-right font-mono whitespace-nowrap">{perUnit(p)}</td>
                   <td className="py-2 px-3 text-xs"><Change last={p.lastPrice} prev={p.prevPrice} /></td>
                   <td className="py-2 px-3 whitespace-nowrap">{day(p.lastDate)}</td>
@@ -350,7 +350,7 @@ function ProductDialog({ id, row, onClose }: { id: string; row: ProductRow | nul
         <div className="rounded-md border overflow-x-auto">
           <table className="w-full text-sm">
             <thead className="bg-muted/40 text-xs text-muted-foreground">
-              <tr className="text-left"><th className="py-1.5 px-3">날짜</th><th className="py-1.5 px-3 text-right">단가</th><th className="py-1.5 px-3 text-right">수량</th><th className="py-1.5 px-3">매장</th><th className="py-1.5 px-3">출처</th></tr>
+              <tr className="text-left"><th className="py-1.5 px-3">날짜</th><th className="py-1.5 px-3 text-right">단가 <span className="font-normal">(GST 포함)</span></th><th className="py-1.5 px-3 text-right">수량</th><th className="py-1.5 px-3">매장</th><th className="py-1.5 px-3">출처</th></tr>
             </thead>
             <tbody>
               {[...history].reverse().map(h => (
@@ -359,7 +359,7 @@ function ProductDialog({ id, row, onClose }: { id: string; row: ProductRow | nul
                   <td className="py-1.5 px-3 text-right font-mono">{aud(h.unitPrice)}</td>
                   <td className="py-1.5 px-3 text-right">{h.qty ?? "—"} {h.unit ?? ""}</td>
                   <td className="py-1.5 px-3">{h.store ?? "—"}</td>
-                  <td className="py-1.5 px-3 text-xs text-muted-foreground">{h.source === "manual" ? `직접 입력${h.note ? ` · ${h.note}` : ""}` : `인보이스 ${h.invoiceNumber ?? ""}`}</td>
+                  <td className="py-1.5 px-3 text-xs text-muted-foreground">{h.source === "manual" ? `직접 입력${h.note ? ` · ${h.note}` : ""}` : `인보이스 ${h.invoiceNumber ?? ""}${h.note ? ` · ${h.note}` : ""}`}</td>
                 </tr>
               ))}
             </tbody>
@@ -367,7 +367,7 @@ function ProductDialog({ id, row, onClose }: { id: string; row: ProductRow | nul
         </div>
 
         <div className="flex flex-wrap items-end gap-2">
-          <div><Label>단가 직접 기록</Label><Input className="w-28" inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} placeholder="예: 12.50" /></div>
+          <div><Label>단가 직접 기록 (GST 포함)</Label><Input className="w-28" inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} placeholder="예: 12.50" /></div>
           <div><Label>날짜</Label><Input type="date" value={date} onChange={e => setDate(e.target.value)} /></div>
           <div className="flex-1 min-w-[160px]"><Label>메모</Label><Input value={note} onChange={e => setNote(e.target.value)} placeholder="예: 전화 견적" /></div>
           <Button variant="outline" disabled={busy} onClick={addPrice}>기록 추가</Button>
@@ -416,7 +416,7 @@ function AddProductDialog({ suppliers, onClose }: { suppliers: Supplier[]; onClo
             <div><Label>단위</Label><Input value={unit} onChange={e => setUnit(e.target.value)} placeholder="예: EA, CTN" /></div>
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <div><Label>단가 (선택)</Label><Input inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} /></div>
+            <div><Label>단가 (GST 포함, 선택)</Label><Input inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} /></div>
             <div><Label>날짜</Label><Input type="date" value={date} onChange={e => setDate(e.target.value)} /></div>
           </div>
         </div>
@@ -517,7 +517,7 @@ function GroupsView({ storeId, onOpen }: { storeId?: string; onOpen: (id: string
               {units.size > 1 && <p className="px-3 pt-2 text-xs text-amber-700 dark:text-amber-300">단위가 섞여 있습니다(kg·L·개). 같은 단위끼리만 비교하세요 — 상품 창에서 포장 크기를 맞추면 됩니다.</p>}
               <table className="w-full text-sm">
                 <thead className="text-xs text-muted-foreground">
-                  <tr className="text-left"><th className="py-1.5 px-3">상품</th><th className="py-1.5 px-3">공급처</th><th className="py-1.5 px-3">포장</th><th className="py-1.5 px-3 text-right">최근 단가</th><th className="py-1.5 px-3 text-right">단위당</th><th className="py-1.5 px-3">최근 구매</th></tr>
+                  <tr className="text-left"><th className="py-1.5 px-3">상품</th><th className="py-1.5 px-3">공급처</th><th className="py-1.5 px-3">포장</th><th className="py-1.5 px-3 text-right">최근 단가 <span className="font-normal">(GST 포함)</span></th><th className="py-1.5 px-3 text-right">단위당</th><th className="py-1.5 px-3">최근 구매</th></tr>
                 </thead>
                 <tbody>
                   {g.items.map(i => (

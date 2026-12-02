@@ -7,7 +7,9 @@ import { pdfToRawText, parseInvoiceLines, type ParsedLine } from "./lineItemPars
 import { detectSupplierByAbn } from "./statementParser";
 
 // Bump when rules change so earlier NO_RULE / failed invoices are looked at again.
-export const PARSER_VERSION = 11; // 11: Yangzi (MYOB); 10: Primeline (Cn Paultry) two layouts; 9: Maru $0 note lines; 8: Pomona; 7: Escalate on poppler 22 (one cell per line); 6: NO_RULE keeps the table text; 2: Campos header on poppler 22.12, failure detail; 3: Campos rows wrapped over lines; 4: Foodlink; 5: Escalate
+export const PARSER_VERSION = 12; // 12: GST per line (prices shown incl. GST) — every invoice re-read once; 11: Yangzi (MYOB); 10: Primeline (Cn Paultry) two layouts; 9: Maru $0 note lines; 8: Pomona; 7: Escalate on poppler 22 (one cell per line); 6: NO_RULE keeps the table text; 2: Campos header on poppler 22.12, failure detail; 3: Campos rows wrapped over lines; 4: Foodlink; 5: Escalate
+
+const GST_VERSION = 12; // OK runs older than this have no per-line GST
 
 export type RunStatus = "OK" | "NO_RULE" | "UNPARSED" | "ITEMS_MISMATCH" | "LEDGER_MISMATCH" | "ABN_OTHER_SUPPLIER" | "ABN_MISSING" | "NO_TEXT";
 export interface RunOutcome { invoiceId: string; supplierName: string; status: RunStatus; family: string | null; lines: number; amount: number }
@@ -41,7 +43,13 @@ export async function extractLineItems(
     if (Math.abs(p.result.docTotal - inv.amount) > 0.05) { status = "LEDGER_MISMATCH"; detail = `printed=${p.result.docTotal} ledger=${inv.amount}`; }
     else if (abnSupplier && abnSupplier.id !== inv.supplierId) { status = "ABN_OTHER_SUPPLIER"; detail = `printed ABN is ${abnSupplier.name}`; }
     else if (!abnSupplier && supplier?.abn) status = "ABN_MISSING";
-    else { status = "OK"; lines = p.result.lines; }
+    else {
+      status = "OK"; lines = p.result.lines;
+      // GST read off the lines can never exceed what the invoice adds on top of them (GST + freight)
+      const gap = p.result.docTotal - lines.reduce((a, l) => a + l.lineTotal, 0);
+      const gst = lines.reduce((a, l) => a + (l.gstAmount ?? 0), 0);
+      if (!p.result.inclusive && gst > gap + 0.05) { lines.forEach(l => { l.gstAmount = null; }); detail = `gst ${gst.toFixed(2)} > gap ${gap.toFixed(2)}`; }
+    }
   }
 
   if (apply) {
@@ -50,7 +58,7 @@ export async function extractLineItems(
         await tx.delete(invoiceLineItems).where(eq(invoiceLineItems.invoiceId, inv.id));
         await tx.insert(invoiceLineItems).values(lines.map(l => ({
           invoiceId: inv.id, description: l.description, sku: l.sku, qty: l.qty, unit: l.unit,
-          unitPrice: l.unitPrice, lineTotal: l.lineTotal, gstAmount: l.gstAmount,
+          unitPrice: l.unitPrice, lineTotal: l.lineTotal, gstAmount: l.gstAmount ?? null,
         })));
       }
       const row = { pdfMd5, status, family, lineCount: lines.length, parserVersion: PARSER_VERSION, detail, createdAt: new Date() };
@@ -75,7 +83,8 @@ export async function sweepLineItems(apply: boolean) {
       AND md5(i.raw_extracted_data->>'pdfBase64') NOT IN (SELECT md5(pdf_base64) FROM supplier_statements WHERE parse_status <> 'GOVERNMENT')
       AND (r.invoice_id IS NULL
            OR r.pdf_md5 <> md5(i.raw_extracted_data->>'pdfBase64')
-           OR (r.status <> 'OK' AND r.parser_version < ${PARSER_VERSION}))`);
+           OR (r.status <> 'OK' AND r.parser_version < ${PARSER_VERSION})
+           OR r.parser_version < ${GST_VERSION}))`);
   const suppliers = await storage.getSuppliers();
   const bySupplier: Record<string, { invoices: number; ok: number; lines: number; failed: Record<string, number> }> = {};
   const byStatus: Record<string, number> = {};

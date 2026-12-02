@@ -27,13 +27,14 @@ export interface ParsedLine {
   unit: string | null;
   unitPrice: number | null;
   lineTotal: number;
-  gstAmount: number | null;
+  gstAmount?: number | null; // GST charged on top of lineTotal; null = unknown (or, when inclusive, already in lineTotal)
 }
 export interface ParsedInvoice {
   family: string;
   lines: ParsedLine[];
   itemsTotal: number;  // printed figure the lines must add up to
   docTotal: number;    // printed invoice total (incl. GST) — compared to the ledger by the caller
+  inclusive: boolean;  // line amounts already include GST
 }
 
 const M = String.raw`-?[\d,]+\.\d{2}`;
@@ -54,6 +55,8 @@ interface Family {
   skip?: RegExp;           // lines that are never part of an item (barcodes, category headings)
   rowStart?: RegExp;       // a line that begins an item: drop whatever was buffered before it
   unit?: string;           // the unit when the layout prints none (Primeline sells by weight)
+  inclusive?: boolean;     // line amounts already include GST (no conversion)
+  gstTotal?: (t: string) => number | null; // printed GST total, for layouts with no per-line GST mark
 }
 
 // Foodlink prints its three totals as bare figures after their labels:
@@ -87,7 +90,7 @@ const FAMILIES: Family[] = [
     header: /^ITEM QTY PRICE SUBTOTAL$/m,
     end: /^ITEM TOTAL\b/,
     rowEnd: new RegExp(String.raw`\$${M}\s+\$${M}$`),
-    row: new RegExp(String.raw`^\*?\s*(?<desc>.+?)\s+(?<qty>-?[\d.]+)\s+\$(?<unitPrice>${M})\s+\$(?<lineTotal>${M})$`),
+    row: new RegExp(String.raw`^(?<mark>\*)?\s*(?<desc>.+?)\s+(?<qty>-?[\d.]+)\s+\$(?<unitPrice>${M})\s+\$(?<lineTotal>${M})$`),
     itemsTotal: t => grab(t, /^Subtotal \$([\d,]+\.\d{2})$/m),
     docTotal: t => grab(t, /^Total \$([\d,]+\.\d{2})$/m),
   },
@@ -100,6 +103,7 @@ const FAMILIES: Family[] = [
     // Green Star prints prices ex GST and a GST line only when some is charged
     itemsTotal: t => { const tot = grab(t, /Invoice Total \$([\d,]+\.\d{2})/); const gst = grab(t, /^GST\s+\$?([\d,]+\.\d{2})$/m) ?? 0; return tot == null ? null : +(tot - gst).toFixed(2); },
     docTotal: t => grab(t, /Invoice Total \$([\d,]+\.\d{2})/),
+    gstTotal: t => grab(t, /^GST\s+\$?([\d,]+\.\d{2})$/m) ?? 0,
   },
   {
     // Xero: Pearl, Maru, KTC, NumberKeepers
@@ -156,7 +160,7 @@ const FAMILIES: Family[] = [
     skip: /^(?:No\. Description\b.*|Country of|Origin|Qty\.? UOM Weight|Unit Price|Price Excl\.|GST|Disc % GST|Total Amount|Amount|Excl\. GST|Property of these goods.*|Any claims must.*|Payment Details.*|no\.|MSC Certification.*|Due Date|Terms .*|\d{2}\/\d{2}\/\d{4}(?: Continued \.\.\.)?|Phone No\.|Page \d+ of \d+|\(02\) .*|Kingsgrove, \d+|3 The Crescent.*|Foodlink Australia Pty Ltd|Tax Invoice .*|Website|E-Mail|www\..*|orders@.*|\d{11}|Australia|ABN|KOGARAH NSW \d+|K2, KOGARAH.*|PETER KANG|EATEM PTY LTD|EATEM SANDWICHES KOGARAH|TO: .*|Date: .*|Contact:.*|Your Ref:.*|Sales:.*|Int\. Info:.*)$/,
     rowStart: /^\d{6}\s/,
     rowEnd: new RegExp(String.raw`(?:^|\s)-?[\d.]+\s+(?:[A-Z]+(?:-\d+)?\s+)?(?:[\d.]+\s+)?${M}\s+(?:[\d.]+\s+)?(?:GST\s+)?${M}$`),
-    row: new RegExp(String.raw`^(?:(?<sku>\d{6})\s+)?(?<desc>.+?)\s+(?:[A-Z]{2}\s+)?(?<qty>-?[\d.]+)\s+(?:(?<unit>[A-Z]+(?:-\d+)?)\s+)?(?:[\d.]+\s+)?(?<unitPrice>${M})\s+(?:[\d.]+\s+)?(?:GST\s+)?(?<lineTotal>${M})$`),
+    row: new RegExp(String.raw`^(?:(?<sku>\d{6})\s+)?(?<desc>.+?)\s+(?:[A-Z]{2}\s+)?(?<qty>-?[\d.]+)\s+(?:(?<unit>[A-Z]+(?:-\d+)?)\s+)?(?:[\d.]+\s+)?(?<unitPrice>${M})\s+(?:[\d.]+\s+)?(?<mark>GST\s+)?(?<lineTotal>${M})$`),
     itemsTotal: t => foodlinkTotals(t)?.[0] ?? null,
     docTotal: t => foodlinkTotals(t)?.[1] ?? null,
   },
@@ -186,6 +190,7 @@ const FAMILIES: Family[] = [
     row: new RegExp(String.raw`^(?<sku>[A-Z0-9][A-Z0-9%-]*),\s*(?<desc>.+?)\s+(?<qty>-?[\d.]+)\s+(?<unitPrice>${M})\s+(?:[\d.]+\s+)?(?<lineTotal>${M})$`),
     itemsTotal: t => grab(t, /^Subtotal\([^)]*\)\s+([\d,]+\.\d{2})$/m),
     docTotal: t => grab(t, /^Invoice Total AUD\s+([\d,]+\.\d{2})$/m),
+    gstTotal: t => grab(t, /^Total GST 10%\s+([\d,]+\.\d{2})$/m) ?? 0,
   },
   // Primeline Butchery (filed as Cn Paultry): meat by weight, no unit printed. Two layouts —
   // Xero's short one ("Eatem BF 3.44 10.70 36.81", then "View online") and a TCPDF one with $ and GST.
@@ -196,6 +201,7 @@ const FAMILIES: Family[] = [
     rowEnd: new RegExp(String.raw`\s[\d.]+\s+${M}\s+${M}$`),
     row: new RegExp(String.raw`^(?<desc>.+?)\s+(?<qty>-?[\d.]+)\s+(?<unitPrice>${M})\s+(?<lineTotal>${M})$`),
     unit: "KG",
+    inclusive: true,
     itemsTotal: t => grab(t, new RegExp(String.raw`^Subtotal\s+(${M})$`, "m")),
     docTotal: t => grab(t, new RegExp(String.raw`^Total\s+(${M})$`, "m")),
   },
@@ -207,6 +213,7 @@ const FAMILIES: Family[] = [
     row: new RegExp(String.raw`^(?<desc>.+?)\s+(?<qty>-?[\d.]+)\s+\$(?<unitPrice>${M})\s+\$(?<gst>${M})\s+\$(?<lineTotal>${M})$`),
     gstPerLine: true,
     unit: "KG",
+    inclusive: true,
     itemsTotal: t => grab(t, /^Subtotal:\s*\$([\d,]+\.\d{2})$/m),
     docTotal: t => grab(t, /^Total:\s*\$([\d,]+\.\d{2})$/m),
   },
@@ -229,10 +236,45 @@ const FAMILIES: Family[] = [
     rowStart: /^-?[\d.]+\s+\d{6}\s/, // drops comment notes and the repeated page-2 header
     rowEnd: new RegExp(String.raw`\$${M}\s+(?:GST|FRE)$`),
     row: new RegExp(String.raw`^(?<qty>-?[\d.]+)\s+(?<sku>\d{6})\s+(?<desc>.+?)\s+\$(?<unitPrice>[\d,]+\.\d+)\s+(?:(?<unit>[A-Z]{1,4})\s+)?\$(?<lineTotal>${M})\s+(?:GST|FRE)$`), // price can print as $16.898333
+    inclusive: true,
     itemsTotal: yangziTotal,
     docTotal: yangziTotal,
   },
 ];
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+// GST on top of one ex-GST line: a printed amount, a rate/tax code ("10%", "GST on Income", "GST Free"),
+// or a mark (Bakery "*", Foodlink "GST"). undefined = the layout prints nothing per line.
+function lineGst(fam: Family, g: Record<string, string | undefined>, lineTotal: number): number | null | undefined {
+  if (fam.gstPerLine) return num(g.gst);
+  if (g.gst !== undefined) {
+    const rate = g.gst.match(/(\d+(?:\.\d+)?)%/);
+    return r2(lineTotal * (rate ? Number(rate[1]) / 100 : /^GST on/i.test(g.gst) ? 0.1 : 0));
+  }
+  if ("mark" in g) return g.mark ? r2(lineTotal * 0.1) : 0;
+  return undefined;
+}
+
+// No per-line mark (Pomona, Green Star): the lines whose 10% adds up to the printed GST total,
+// only when exactly one such set exists; otherwise every line stays unknown (null).
+export function assignGstBySubset(lines: ParsedLine[], gstTotal: number | null): void {
+  if (lines.some(l => l.gstAmount !== undefined)) return;
+  const set = (on: (i: number) => boolean) => lines.forEach((l, i) => { l.gstAmount = on(i) ? r2(l.lineTotal * 0.1) : 0; });
+  if (gstTotal === 0) return set(() => false);
+  const target = gstTotal == null ? NaN : cents(gstTotal);
+  const n = lines.length;
+  let found = -1, count = 0;
+  if (n <= 16 && Number.isFinite(target)) for (let m = 1; m < 1 << n && count < 2; m++) {
+    let sum = 0;
+    for (let i = 0; i < n; i++) if (m & (1 << i)) sum += lines[i].lineTotal;
+    if (cents(sum * 0.1) === target) { found = m; count++; }
+  }
+  if (count === 1) set(i => !!(found & (1 << i)));
+  else lines.forEach(l => { l.gstAmount = null; });
+}
+
+export const INCLUSIVE_FAMILIES = FAMILIES.filter(f => f.inclusive).map(f => f.name);
 
 export type ParseFailure = "no_rule" | "no_lines" | "unparsed_row" | "no_totals" | "items_mismatch";
 
@@ -273,7 +315,7 @@ export function parseInvoiceLines(text: string): { ok: true; result: ParsedInvoi
     if (!sku && code) { sku = code[1]; desc = desc.slice(code[0].length); }
     lines.push({
       description: desc, sku, qty: num(g.qty), unit: g.unit ?? fam.unit ?? null, unitPrice: num(g.unitPrice),
-      lineTotal: num(g.lineTotal)!, gstAmount: fam.gstPerLine ? num(g.gst) : null,
+      lineTotal: num(g.lineTotal)!, gstAmount: fam.inclusive ? null : lineGst(fam, g, num(g.lineTotal)!),
     });
   }
   if (lines.length === 0) return { ok: false, reason: "no_lines", family: fam.name, detail: all.slice(start + 1, start + 13).join(" | ").slice(0, 600) };
@@ -282,5 +324,7 @@ export function parseInvoiceLines(text: string): { ok: true; result: ParsedInvoi
   if (itemsTotal == null || docTotal == null) return { ok: false, reason: "no_totals", family: fam.name, detail: `items=${itemsTotal} doc=${docTotal}` };
   const sum = lines.reduce((a, l) => a + cents(l.lineTotal), 0);
   if (sum !== cents(itemsTotal)) return { ok: false, reason: "items_mismatch", family: fam.name, detail: `lines=${lines.length} sum=${(sum / 100).toFixed(2)} printed=${itemsTotal}` };
-  return { ok: true, result: { family: fam.name, lines, itemsTotal, docTotal } };
+  if (!fam.inclusive && fam.gstTotal) assignGstBySubset(lines, fam.gstTotal(text));
+  for (const l of lines) l.gstAmount ??= null;
+  return { ok: true, result: { family: fam.name, lines, itemsTotal, docTotal, inclusive: !!fam.inclusive } };
 }
