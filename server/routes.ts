@@ -22,7 +22,7 @@ import { startAutoPaySweep } from "./autoPay";
 import { syncProducts, startProductSync, listProducts, productHistory, createManualProduct, addManualPrice, updateProduct, listGroups, createGroup, renameGroup, deleteGroup, suggestGroups, hiddenSuggestions, setSuggestionHidden } from "./productStore";
 import { fetchLinkedPdfs, backfillLinkedPdfs } from "./linkedPdf";
 import { gmailConfigured, gmailAuthUrl, gmailCallback, gmailDisconnect, gmailStatus, pollGmail, startGmailPoll, backfillGmail, claimMessageId } from "./gmailInbox";
-import { orderingSheet, orderingPerms, pinItem, setPhoto, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
+import { orderingSheet, orderingPerms, pinItem, setPhoto, queueRobotOrder, claimRobotJob, robotResult, markRobotPlaced, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
 import { sendPlainEmail } from "./mailer";
 import {
   insertStoreSchema,
@@ -60,6 +60,7 @@ function clampGstRate(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value)));
 }
 import multer from "multer";
+import crypto from "crypto";
 import path from "path";
 import fs from "fs";
 import bcrypt from "bcryptjs";
@@ -4637,6 +4638,41 @@ export async function registerRoutes(
     const input = orderInput(req.body); if (!input) return res.status(400).json({ error: "supplierId and lines [{productId, qty ≥ 0}] are required" });
     try { res.json(await sendOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, null)); }
     catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
+  });
+  // website orders: staff queue it, the Mac order robot fills the supplier's cart, staff place it after checking
+  app.post("/api/ordering/:storeId/robot", async (req: Request, res: Response) => {
+    const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
+    const input = orderInput(req.body); if (!input) return res.status(400).json({ error: "supplierId and lines [{productId, qty ≥ 0}] are required" });
+    try { res.json(await queueRobotOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null)); }
+    catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
+  });
+  app.put("/api/ordering/:storeId/orders/:orderId/placed", async (req: Request, res: Response) => {
+    const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
+    try { (await markRobotPlaced(req.params.storeId, req.params.orderId)) ? res.json({ ok: true }) : res.status(409).json({ error: "This order is not waiting in the cart" }); }
+    catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
+  });
+  // the robot itself (no login: ORDER_ROBOT_TOKEN in the Authorization header)
+  const robotOk = (req: Request) => {
+    const want = process.env.ORDER_ROBOT_TOKEN ?? "", got = (req.headers.authorization ?? "").replace(/^Bearer /, "");
+    return want.length >= 32 && got.length === want.length && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want));
+  };
+  app.post("/api/robot/next", async (req: Request, res: Response) => {
+    if (!robotOk(req)) return res.status(401).json({ error: "Bad robot token" });
+    try { res.json({ job: await claimRobotJob(typeof req.body?.info === "string" ? req.body.info.slice(0, 200) : null) }); }
+    catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
+  });
+  app.post("/api/robot/orders/:id/result", async (req: Request, res: Response) => {
+    if (!robotOk(req)) return res.status(401).json({ error: "Bad robot token" });
+    const b = req.body ?? {};
+    let shot: string | null = null;
+    try {
+      if (typeof b.screenshot === "string" && b.screenshot.length < 8_000_000) {
+        const name = `${Date.now()}-${Math.round(Math.random() * 1e9)}-robot-cart.png`;
+        await fs.promises.writeFile(path.join(uploadDir, name), Buffer.from(b.screenshot, "base64"));
+        shot = `/uploads/${name}`;
+      }
+      (await robotResult(req.params.id, b.ok === true, typeof b.message === "string" ? b.message : null, shot)) ? res.json({ ok: true }) : res.status(409).json({ error: "Not a running robot job" });
+    } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
   app.get("/api/ordering/:storeId/orders/:orderId/candidates", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });

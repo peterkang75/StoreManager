@@ -5,6 +5,7 @@ import { classifyWeekSeason, type Season } from "@shared/rosterCaps";
 import { parsePack } from "@shared/packSize";
 import { coverDays } from "@shared/orderQty";
 import { seal } from "./gmailInbox";
+import { robotSite } from "@shared/orderRobot";
 
 // Ordering stage C-1/2: per store, how much of each product is used a week in
 // school term and in holidays (in the product's invoice unit: boxes, bottles…),
@@ -126,11 +127,12 @@ export async function orderingSheet(storeId: string) {
     return b && (!a || b.day >= a.day) ? b : a;
   };
 
-  const suppliers = new Map<string, { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; prevOrderDate: string | null; items: any[] }>();
+  const suppliers = new Map<string, { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; robot: boolean; prevOrderDate: string | null; items: any[] }>();
   for (const r of rows) {
     const sup = suppliers.get(r.supplier_id) ?? suppliers.set(r.supplier_id, { supplierId: r.supplier_id, supplierName: r.supplier_name, orderEmail: (how.get(r.supplier_id)?.order_method === "email" && how.get(r.supplier_id)?.order_target) || r.order_email || null, coverWeeks: coverFor(r.supplier_id), gapDays: gapFor(r.supplier_id), coverAuto: !cover.has(r.supplier_id) && autoCover.has(r.supplier_id),
       orderDays: orderDays.get(r.supplier_id) ?? [], placeDays: (how.get(r.supplier_id)?.place_days ?? []).map(Number),
       orderMethod: how.get(r.supplier_id)?.order_method ?? null, orderTarget: how.get(r.supplier_id)?.order_target ?? null, orderLogin: how.get(r.supplier_id)?.order_login ?? null, hasPassword: !!how.get(r.supplier_id)?.has_password,
+      robot: how.get(r.supplier_id)?.order_method === "website" && !!robotSite(how.get(r.supplier_id)?.order_target),
       prevOrderDate: prevOf(r.supplier_id)?.day ?? null, items: [] }).get(r.supplier_id)!;
     const unit = r.last_unit ?? r.unit;
     const h = hint(r.id);
@@ -143,7 +145,8 @@ export async function orderingSheet(storeId: string) {
       stock: r.stock_qty == null ? null : Number(r.stock_qty), stockAt: r.stock_at, stockBy: r.stock_by,
     });
   }
-  return { season, weekStart: thisWeek, today: sydneyToday(), suppliers: Array.from(suppliers.values()) };
+  const [hb] = ((await db.execute(sql`SELECT seen_at FROM order_robot_heartbeat WHERE id = 'mac'`)) as any).rows;
+  return { season, weekStart: thisWeek, today: sydneyToday(), suppliers: Array.from(suppliers.values()), robotSeenAt: hb?.seen_at ?? null };
 }
 
 export async function setPhoto(productId: string, url: string) {
@@ -258,13 +261,7 @@ export async function sendOrder(storeId: string, supplierId: string, lines: Orde
   send: ((m: { to: string; subject: string; text: string }) => Promise<void>) | null) {
   const mail = await buildOrderEmail(storeId, supplierId, lines, note, senderId);
   if (send && (!mail.to || !validEmail(mail.to))) throw new Error("This supplier has no order email yet");
-  const [o] = ((await db.execute(sql`
-    INSERT INTO purchase_orders (store_id, supplier_id, status, channel, to_email, subject, body, note, sent_by, sent_at)
-    VALUES (${storeId}, ${supplierId}, ${send ? "sending" : "sent"}, ${send ? "email" : "manual"}, ${send ? mail.to : null}, ${mail.subject}, ${mail.body}, ${note?.trim() || null}, ${senderId}, ${send ? null : sql`now()`})
-    RETURNING id`)) as any).rows;
-  for (const i of mail.items) await db.execute(sql`
-    INSERT INTO purchase_order_lines (order_id, product_id, name, sku, unit, qty, stock)
-    VALUES (${o.id}, ${i.productId}, ${i.name}, ${i.sku}, ${i.unit}, ${i.qty}, ${i.stock})`);
+  const o = await saveOrder(storeId, supplierId, mail, note, senderId, send ? "sending" : "sent", send ? "email" : "manual", null);
   if (!send) return { id: o.id as string, status: "sent" as const };
   try {
     await send({ to: mail.to!, subject: mail.subject, text: mail.body });
@@ -274,6 +271,65 @@ export async function sendOrder(storeId: string, supplierId: string, lines: Orde
     await db.execute(sql`UPDATE purchase_orders SET status = 'failed', error = ${String(e?.message ?? e).slice(0, 500)} WHERE id = ${o.id}`);
     return { id: o.id as string, status: "failed" as const, error: String(e?.message ?? e) };
   }
+}
+
+async function saveOrder(storeId: string, supplierId: string, mail: Awaited<ReturnType<typeof buildOrderEmail>>, note: string | null, senderId: string | null,
+  status: string, channel: string, site: string | null) {
+  const [o] = ((await db.execute(sql`
+    INSERT INTO purchase_orders (store_id, supplier_id, status, channel, to_email, subject, body, note, sent_by, sent_at, robot_site)
+    VALUES (${storeId}, ${supplierId}, ${status}, ${channel}, ${channel === "email" ? mail.to : null}, ${mail.subject}, ${mail.body}, ${note?.trim() || null}, ${senderId}, ${status === "sent" ? sql`now()` : null}, ${site})
+    RETURNING id`)) as any).rows;
+  for (const i of mail.items) await db.execute(sql`
+    INSERT INTO purchase_order_lines (order_id, product_id, name, sku, unit, qty, stock)
+    VALUES (${o.id}, ${i.productId}, ${i.name}, ${i.sku}, ${i.unit}, ${i.qty}, ${i.stock})`);
+  return o as { id: string };
+}
+
+// ── Website orders: the Mac order robot fills the supplier's cart ─────────
+
+const ROBOT_STALE_MIN = 20; // a job "working" longer than this is given up (never re-run: it may be half in the cart)
+
+/** Staff hand a website order to the robot. Every line needs the supplier's code, so it never guesses by name. */
+export async function queueRobotOrder(storeId: string, supplierId: string, lines: OrderLineInput[], note: string | null, senderId: string | null) {
+  const [how] = ((await db.execute(sql`SELECT order_method, order_target FROM ordering_supplier_settings WHERE store_id = ${storeId} AND supplier_id = ${supplierId}`)) as any).rows;
+  const site = how?.order_method === "website" ? robotSite(how.order_target) : null;
+  if (!site) throw new Error("The order robot can't order from this supplier's website yet");
+  const mail = await buildOrderEmail(storeId, supplierId, lines, note, senderId);
+  const noCode = mail.items.filter(i => !i.sku?.trim());
+  if (noCode.length) throw new Error(`No supplier code for: ${noCode.map(i => i.name).join(", ")}`);
+  const o = await saveOrder(storeId, supplierId, mail, note, senderId, "queued", "robot", site);
+  return { id: o.id, status: "queued" as const };
+}
+
+/** The robot asks for work: oldest queued job, or nothing. Also its "still alive" signal. */
+export async function claimRobotJob(info: string | null) {
+  await db.execute(sql`INSERT INTO order_robot_heartbeat (id, seen_at, info) VALUES ('mac', now(), ${info}) ON CONFLICT (id) DO UPDATE SET seen_at = now(), info = ${info}`);
+  await db.execute(sql`UPDATE purchase_orders SET status = 'failed', error = 'The order robot did not finish — check the supplier cart, then order by hand'
+    WHERE channel = 'robot' AND status = 'working' AND robot_claimed_at < now() - make_interval(mins => ${ROBOT_STALE_MIN})`);
+  const [o] = ((await db.execute(sql`
+    UPDATE purchase_orders SET status = 'working', robot_claimed_at = now()
+    WHERE id = (SELECT id FROM purchase_orders WHERE channel = 'robot' AND status = 'queued' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+    RETURNING id, store_id, supplier_id, robot_site, note`)) as any).rows;
+  if (!o) return null;
+  const [how] = ((await db.execute(sql`SELECT order_target FROM ordering_supplier_settings WHERE store_id = ${o.store_id} AND supplier_id = ${o.supplier_id}`)) as any).rows;
+  const lines = ((await db.execute(sql`SELECT sku, name, unit, qty FROM purchase_order_lines WHERE order_id = ${o.id} ORDER BY name`)) as any).rows
+    .map((l: any) => ({ code: String(l.sku).trim(), name: l.name, unit: l.unit, qty: Number(l.qty) }));
+  return { id: o.id as string, site: o.robot_site as string, url: (how?.order_target as string | null) ?? null, note: (o.note as string | null) ?? null, lines };
+}
+
+/** The robot reports back: in the cart (with a screenshot) or failed (with why). */
+export async function robotResult(id: string, ok: boolean, message: string | null, shot: string | null) {
+  const r: any = await db.execute(sql`
+    UPDATE purchase_orders SET status = ${ok ? "in_cart" : "failed"}, error = ${ok ? null : (message ?? "Failed").slice(0, 500)}, robot_shot = coalesce(${shot}, robot_shot)
+    WHERE id = ${id} AND channel = 'robot' AND status = 'working' RETURNING id`);
+  return (r.rows ?? r).length > 0;
+}
+
+/** Staff pressed the supplier's own order button after checking the cart: now it is a sent order (matched to invoices). */
+export async function markRobotPlaced(storeId: string, id: string) {
+  const r: any = await db.execute(sql`
+    UPDATE purchase_orders SET status = 'sent', sent_at = now() WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status = 'in_cart' RETURNING id`);
+  return (r.rows ?? r).length > 0;
 }
 
 // ── C-4: order vs invoice ──────────────────────────────────────────────────
@@ -342,7 +398,7 @@ async function compareOrder(o: any, withPrices: boolean) {
 export async function recentOrders(storeId: string, withPrices = false, limit = 20) {
   await autoMatch(storeId);
   const orders: any[] = ((await db.execute(sql`
-    SELECT o.id, o.supplier_id, s.name AS supplier_name, o.status, o.channel, o.to_email, o.subject, o.error, o.sent_at, o.created_at,
+    SELECT o.id, o.supplier_id, s.name AS supplier_name, o.status, o.channel, o.to_email, o.subject, o.error, o.sent_at, o.created_at, o.robot_shot, o.note,
            o.invoice_id, o.match_mode, i.invoice_number, i.invoice_date, i.amount AS invoice_amount,
            coalesce(nullif(e.nickname, ''), e.first_name) AS sent_by_name
     FROM purchase_orders o JOIN suppliers s ON s.id = o.supplier_id LEFT JOIN employees e ON e.id = o.sent_by
@@ -350,9 +406,9 @@ export async function recentOrders(storeId: string, withPrices = false, limit = 
     WHERE o.store_id = ${storeId} ORDER BY o.created_at DESC LIMIT ${limit}`)) as any).rows;
   const out = [];
   for (const o of orders) {
-    const c = o.status === "sent" ? await compareOrder(o, withPrices) : { check: "pending" as OrderCheck, lines: [] };
+    const c = o.status === "sent" || o.channel === "robot" ? await compareOrder(o, withPrices && o.status === "sent") : { check: "pending" as OrderCheck, lines: [] };
     out.push({ id: o.id, supplierId: o.supplier_id, supplierName: o.supplier_name, status: o.status, channel: o.channel, toEmail: o.to_email,
-      subject: o.subject, error: o.error, sentAt: o.sent_at, createdAt: o.created_at, sentByName: o.sent_by_name,
+      subject: o.subject, error: o.error, robotShot: o.robot_shot, note: o.note, sentAt: o.sent_at, createdAt: o.created_at, sentByName: o.sent_by_name,
       invoice: o.invoice_id ? { id: o.invoice_id, number: o.invoice_number, date: o.invoice_date, ...(withPrices ? { amount: Number(o.invoice_amount) } : {}), mode: o.match_mode } : null,
       check: c.check, lines: c.lines });
   }

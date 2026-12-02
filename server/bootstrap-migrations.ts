@@ -397,6 +397,11 @@ const STATEMENTS: string[] = [
   // C-4: the invoice each order was paired with (auto, or set by hand)
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS invoice_id varchar REFERENCES supplier_invoices(id) ON DELETE SET NULL`,
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS match_mode text`,
+  // website orders the Mac order robot puts in the supplier's cart (status queued → working → in_cart | failed → sent)
+  `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS robot_site text`,
+  `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS robot_claimed_at timestamp`,
+  `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS robot_shot text`,
+  `CREATE TABLE IF NOT EXISTS order_robot_heartbeat (id text PRIMARY KEY, seen_at timestamptz NOT NULL DEFAULT now(), info text)`,
   // managers place the orders: give the new screen a row in the Access Control matrix
   `INSERT INTO admin_permissions (role, route, label, allowed) VALUES
      ('ADMIN', '/admin/ordering', 'Ordering', true),

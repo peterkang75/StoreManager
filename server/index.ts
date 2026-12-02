@@ -488,6 +488,8 @@ function isAuthBypassedApi(p: string): boolean {
   // Token-gated public endpoints (token in URL/body)
   if (p.startsWith("/api/onboarding/")) return true;
   if (p === "/api/direct-register") return true;
+  // The Mac order robot — its own secret token, checked in the handlers
+  if (p.startsWith("/api/robot/")) return true;
   return false;
 }
 

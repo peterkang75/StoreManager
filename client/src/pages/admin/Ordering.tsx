@@ -19,13 +19,13 @@ type Item = {
   termWeekly: number | null; holidayWeekly: number | null; hintTerm: number | null; hintHoliday: number | null;
   stock: number | null; stockAt: string | null; stockBy: string | null;
 };
-type SupplierBlock = { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; prevOrderDate: string | null; items: Item[] };
+type SupplierBlock = { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; robot: boolean; prevOrderDate: string | null; items: Item[] };
 type Check = "pending" | "match" | "diff" | "no_items" | "unmatched";
 type CheckLine = { name: string; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null };
-type SentOrder = { id: string; supplierName: string; status: "sent" | "failed" | "sending"; channel: "email" | "manual"; toEmail: string | null; error: string | null;
+type SentOrder = { id: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "in_cart"; channel: "email" | "manual" | "robot"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null;
   sentAt: string | null; createdAt: string; sentByName: string | null; check: Check; lines: CheckLine[];
   invoice: { id: string; number: string; date: string; amount?: number; mode: "auto" | "manual" } | null };
-type Sheet = { season: "TERM" | "HOLIDAY"; weekStart: string; today: string; suppliers: SupplierBlock[]; perms: { canOrder: boolean; canSetUsage: boolean } };
+type Sheet = { season: "TERM" | "HOLIDAY"; weekStart: string; today: string; suppliers: SupplierBlock[]; robotSeenAt: string | null; perms: { canOrder: boolean; canSetUsage: boolean } };
 type Mode = "order" | "usage"; // inside one supplier: the order list (stock only without order permission), or its settings
 type Lang = "ko" | "en";
 
@@ -63,7 +63,10 @@ const T = {
     back: "고치기", copy: "복사해서 직접 보내기", send: "메일 보내기", sent: "주문 메일을 보냈습니다", sendFail: "메일을 보내지 못했습니다 — 주문은 기록해 두었습니다",
     copyAsk: "복사했습니다. Ordermentum이나 문자로 이 주문을 넣으시나요?\n'확인'을 누르면 보낸 주문으로 기록해서 나중에 인보이스와 맞춰 봅니다.",
     recorded: "주문을 기록했습니다", copyFail: "복사하지 못했습니다", buildFail: "주문서를 만들지 못했습니다",
-    recent: "최근 보낸 주문", st: { email: "메일 보냄", manual: "직접 보냄", failed: "보내기 실패", sending: "보내는 중" },
+    recent: "최근 보낸 주문", st: { email: "메일 보냄", manual: "직접 보냄", robot: "주문 완료", failed: "보내기 실패", sending: "보내는 중", queued: "로봇 대기 중", working: "로봇이 담는 중", in_cart: "장바구니에 담김 — 확인 필요" },
+    robotBtn: "로봇이 장바구니에 담기", robotQueued: "로봇에게 맡겼습니다. 몇 분 안에 장바구니에 담깁니다.", robotOff: "주문 로봇이 꺼져 있는 것 같습니다 — 맡겨 두면 켜질 때 담습니다. 급하면 직접 주문하세요.",
+    robotHelp: "로봇은 공급처 장바구니까지만 담습니다. 담긴 뒤 사이트에서 장바구니를 확인하고 주문 버튼을 누른 다음, 여기서 '주문 완료'를 눌러 주세요.",
+    cartShot: "로봇이 찍은 장바구니 화면", placed: "사이트에서 주문 완료했어요", placedOk: "주문 완료로 기록했습니다", noteLbl: "메모",
     chk: { pending: "⏳ 인보이스 대기", match: "✅ 일치", diff: "⚠️ 차이 있음", no_items: "❔ 품목 정보 없음", unmatched: "인보이스 없음" } as Record<Check, string>,
     fl: { missing: "안 옴", short: "덜 옴", more: "더 옴", extra: "주문 안 함", price_up: "가격 오름" } as Record<string, string>,
     cols: ["품목", "주문", "받음", "단가", "이전 단가"], invoiceLbl: "인보이스", changeInv: "다른 인보이스로", noInv: "이 주문은 인보이스 없음", autoLbl: "자동", manualLbl: "직접 지정",
@@ -91,7 +94,10 @@ const T = {
     back: "Edit", copy: "Copy & send myself", send: "Send email", sent: "Order emailed", sendFail: "Email failed — the order is kept",
     copyAsk: "Copied. Are you placing this order in Ordermentum or by text?\nOK records it as sent so it can be checked against the invoice.",
     recorded: "Order recorded", copyFail: "Couldn't copy", buildFail: "Couldn't build the order",
-    recent: "Recent orders", st: { email: "Emailed", manual: "Sent manually", failed: "Failed", sending: "Sending" },
+    recent: "Recent orders", st: { email: "Emailed", manual: "Sent manually", robot: "Ordered", failed: "Failed", sending: "Sending", queued: "Waiting for robot", working: "Robot adding", in_cart: "In cart — check it" },
+    robotBtn: "Robot: add to cart", robotQueued: "Handed to the robot. It will be in the cart in a few minutes.", robotOff: "The order robot seems to be off — it will add it when it is back. If urgent, order by hand.",
+    robotHelp: "The robot only fills the supplier's cart. Once it is in, check the cart on the site, press their order button, then tap 'Ordered on site' here.",
+    cartShot: "Cart screenshot from the robot", placed: "Ordered on site", placedOk: "Marked as ordered", noteLbl: "Note",
     chk: { pending: "⏳ Waiting for invoice", match: "✅ Matches", diff: "⚠️ Differences", no_items: "❔ No item details", unmatched: "No invoice" } as Record<Check, string>,
     fl: { missing: "not delivered", short: "short", more: "extra qty", extra: "not ordered", price_up: "price up" } as Record<string, string>,
     cols: ["Item", "Ordered", "Received", "Price", "Before"], invoiceLbl: "Invoice", changeInv: "Use another invoice", noInv: "No invoice for this order", autoLbl: "auto", manualLbl: "set by hand",
@@ -467,7 +473,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
         );
       })()}
       {draft && sheet && (
-        <OrderDialog storeId={storeId} block={draft.block} lang={lang} initial={draft.qty}
+        <OrderDialog storeId={storeId} block={draft.block} lang={lang} initial={draft.qty} robotOnline={!!sheet.robotSeenAt && Date.now() - Date.parse(sheet.robotSeenAt) < 5 * 60_000}
           onClose={sent => { setDraft(null); if (sent) setOrderQty(o => { const n = { ...o }; draft.block.items.forEach(i => delete n[i.productId]); return n; }); }} />
       )}
     </div>
@@ -493,7 +499,7 @@ function UsageInput({ label, value, hint, active, onSave, testId }: {
   );
 }
 
-function OrderDialog({ storeId, block, lang, initial, onClose }: { storeId: string; block: SupplierBlock; lang: Lang; initial: Record<string, string>; onClose: (sent?: boolean) => void }) {
+function OrderDialog({ storeId, block, lang, initial, robotOnline, onClose }: { storeId: string; block: SupplierBlock; lang: Lang; initial: Record<string, string>; robotOnline: boolean; onClose: (sent?: boolean) => void }) {
   const t = T[lang];
   const { toast } = useToast();
   const [qty, setQty] = useState(initial);
@@ -525,6 +531,12 @@ function OrderDialog({ storeId, block, lang, initial, onClose }: { storeId: stri
       if (r.status === "sent") { toast({ title: t.sent, description: `${block.supplierName} · ${preview.to}` }); onClose(true); }
       else toast({ title: t.sendFail, description: r.error, variant: "destructive" });
     } catch (e: any) { toast({ title: t.sendFail, description: e?.message, variant: "destructive" }); }
+    finally { setBusy(false); }
+  };
+  const doRobot = async () => {
+    setBusy(true);
+    try { await apiRequest("POST", `/api/ordering/${storeId}/robot`, payload()); done(); toast({ title: t.robotQueued }); onClose(true); }
+    catch (e: any) { toast({ title: t.saveFail, description: e?.message, variant: "destructive" }); }
     finally { setBusy(false); }
   };
   const copy = async () => {
@@ -563,10 +575,16 @@ function OrderDialog({ storeId, block, lang, initial, onClose }: { storeId: stri
           </div>
         ) : (
           <div className="space-y-2 text-sm">
-            <p><span className="text-muted-foreground">{t.to}:</span> {preview.to ?? <span className="text-destructive">{t.noTo}</span>}</p>
+            {!block.robot && <p><span className="text-muted-foreground">{t.to}:</span> {preview.to ?? <span className="text-destructive">{t.noTo}</span>}</p>}
             <p><span className="text-muted-foreground">{t.subject}:</span> {preview.subject}</p>
             <pre className="whitespace-pre-wrap rounded-md border bg-muted/30 p-3 text-xs font-sans">{preview.body}</pre>
-            <p className="text-[11px] text-muted-foreground">{t.fromNote}</p>
+            {!block.robot && <p className="text-[11px] text-muted-foreground">{t.fromNote}</p>}
+            <div>
+              <p className="text-xs mb-1">{t.note}</p>
+              <Textarea rows={2} value={note} onChange={e => setNote(e.target.value)} onBlur={() => { if (preview) doPreview(); }} placeholder="e.g. Please deliver before 10am Friday" data-testid="input-order-note" />
+            </div>
+            {block.robot && <p className="text-[11px] text-muted-foreground">{t.robotHelp}</p>}
+            {block.robot && !robotOnline && <p className="text-[11px] text-amber-700 dark:text-amber-300">{t.robotOff}</p>}
           </div>
         )}
         <DialogFooter className="gap-2">
@@ -581,9 +599,15 @@ function OrderDialog({ storeId, block, lang, initial, onClose }: { storeId: stri
             <>
               <Button variant="outline" disabled={busy} onClick={() => setPreview(null)}>{t.back}</Button>
               <Button variant="outline" disabled={busy} onClick={copy} data-testid="button-order-copy">{t.copy}</Button>
-              <Button disabled={busy || !preview.to} onClick={doSend} data-testid="button-order-send">
-                {busy && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />}{t.send}
-              </Button>
+              {block.robot ? (
+                <Button disabled={busy} onClick={doRobot} data-testid="button-order-robot">
+                  {busy && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />}{t.robotBtn}
+                </Button>
+              ) : (
+                <Button disabled={busy || !preview.to} onClick={doSend} data-testid="button-order-send">
+                  {busy && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />}{t.send}
+                </Button>
+              )}
             </>
           )}
         </DialogFooter>
@@ -594,7 +618,8 @@ function OrderDialog({ storeId, block, lang, initial, onClose }: { storeId: stri
 
 function RecentOrders({ storeId, lang }: { storeId: string; lang: Lang }) {
   const t = T[lang];
-  const { data: orders = [] } = useQuery<SentOrder[]>({ queryKey: [`/api/ordering/${storeId}/orders`] });
+  const { data: orders = [] } = useQuery<SentOrder[]>({ queryKey: [`/api/ordering/${storeId}/orders`],
+    refetchInterval: q => (q.state.data?.some(o => o.status === "queued" || o.status === "working") ? 15_000 : false) }); // follow the robot
   const [open, setOpen] = useState<string | null>(null);
   if (!orders.length) return null;
   const when = (d: string | null) => (d ? new Date(d).toLocaleString(lang === "ko" ? "ko-KR" : "en-AU", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—");
@@ -613,7 +638,7 @@ function RecentOrders({ storeId, lang }: { storeId: string; lang: Lang }) {
             <button type="button" className="w-full text-left px-3 py-2 hover:bg-muted/30" onClick={() => setOpen(open === o.id ? null : o.id)} data-testid={`order-row-${o.id}`}>
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">{o.supplierName}</span>
-                <span className={`rounded px-1.5 text-[11px] ${o.status === "sent" ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-200" : "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200"}`}>
+                <span className={`rounded px-1.5 text-[11px] ${o.status === "sent" ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-200" : o.status === "failed" ? "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200" : "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100"}`}>
                   {o.status === "sent" ? t.st[o.channel] : t.st[o.status]}
                 </span>
                 {o.status === "sent" && <span className={`rounded px-1.5 text-[11px] ${tone[o.check]}`}>{t.chk[o.check]}</span>}
@@ -635,13 +660,22 @@ function OrderCheckDetail({ storeId, order: o, lang }: { storeId: string; order:
   const { toast } = useToast();
   const showPrices = o.lines.some(l => l.price !== undefined);
   const { data: cands = [] } = useQuery<Array<{ id: string; number: string; date: string; takenBy: string | null }>>({ queryKey: [`/api/ordering/${storeId}/orders/${o.id}/candidates`], enabled: o.status === "sent" });
+  const placed = async () => {
+    try { await apiRequest("PUT", `/api/ordering/${storeId}/orders/${o.id}/placed`); queryClient.invalidateQueries({ queryKey: [`/api/ordering/${storeId}/orders`] }); toast({ title: t.placedOk }); }
+    catch (e: any) { toast({ title: t.saveFail, description: e?.message, variant: "destructive" }); }
+  };
   const pick = async (v: string) => {
     try { await apiRequest("PUT", `/api/ordering/${storeId}/orders/${o.id}/invoice`, { invoiceId: v === "none" ? null : v }); queryClient.invalidateQueries({ queryKey: [`/api/ordering/${storeId}/orders`] }); }
     catch (e: any) { toast({ title: t.saveFail, description: e?.message, variant: "destructive" }); }
   };
   return (
     <div className="px-3 pb-3 space-y-2">
-      {o.check === "pending" && <p className="text-xs text-muted-foreground">{t.pendingHelp}</p>}
+      {o.note && <p className="text-xs"><span className="text-muted-foreground">{t.noteLbl}:</span> {o.note}</p>}
+      {o.robotShot && <a href={o.robotShot} target="_blank" rel="noreferrer" className="text-xs underline">{t.cartShot}</a>}
+      {o.status === "in_cart" && (
+        <Button size="sm" onClick={placed} data-testid={`button-order-placed-${o.id}`}>{t.placed}</Button>
+      )}
+      {o.status === "sent" && o.check === "pending" && <p className="text-xs text-muted-foreground">{t.pendingHelp}</p>}
       {o.check === "no_items" && <p className="text-xs text-muted-foreground">{t.noItemsHelp}</p>}
       <div className="overflow-x-auto">
         <table className="w-full text-xs">

@@ -1,0 +1,8 @@
+{
+  "name": "crew-order-robot",
+  "private": true,
+  "type": "module",
+  "description": "Runs on the Mac: takes website orders queued in Crew and fills the supplier's cart (never places the order).",
+  "scripts": { "start": "node run.mjs", "login": "node run.mjs login" },
+  "dependencies": { "playwright-core": "1.48.2" }
+}
