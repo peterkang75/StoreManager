@@ -53,6 +53,14 @@ async function runJob(ctx, job, getLogin) {
   const snap = async () => { try { const b = await page.screenshot({ fullPage: true }); fs.writeFileSync(path.join(out, `${job.site}-${Date.now()}.png`), b); return b.toString("base64"); } catch { return undefined; } };
   try {
     await site.ensureLogin(page, getLogin);
+    if (job.kind === "clear") { // the order was cancelled in Crew: take its items back out of the cart, then check
+      const mine = new Set(job.lines.map(l => l.code.toUpperCase()));
+      const there = (await site.readCart(page)).filter(c => mine.has(c.code.toUpperCase())).map(c => c.code);
+      if (there.length) { log("remove", there.join(" ")); await site.removeItems(page, there); }
+      const left = (await site.readCart(page)).filter(c => mine.has(c.code.toUpperCase()));
+      return left.length ? { ok: false, message: `Still in the cart: ${left.map(c => c.code).join(", ")}`, screenshot: await snap() }
+        : { ok: true, message: null, screenshot: await snap() };
+    }
     const unavailable = await syncCart(site, page, job, log);
     const gone = new Set(unavailable.map(l => l.code.toUpperCase()));
     const problems = compareCart(job.lines.filter(l => !gone.has(l.code.toUpperCase())), await site.readCart(page));
@@ -161,7 +169,7 @@ if (cmd === "login") {
       await site.ensureLogin(page, () => crew("/api/robot/setup-login", { site: name }));
       const before = await site.readCart(page);
       log(name, "cart before:", JSON.stringify(before));
-      if (before.some(c => c.code === TEST[name])) await site.removeItem(page, TEST[name]);
+      if (before.some(c => c.code === TEST[name])) await site.removeItems(page, [TEST[name]]);
       const after = await site.readCart(page);
       log(name, "cart after:", JSON.stringify(after), after.some(c => c.code === TEST[name]) ? "✗ test item still there" : "✓ test item gone");
       await page.screenshot({ path: path.join(out, `untrial-${name}.png`), fullPage: true }).catch(() => {});

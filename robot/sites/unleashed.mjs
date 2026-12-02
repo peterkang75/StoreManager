@@ -40,15 +40,16 @@ export default {
     }
     return out;
   },
-  async removeItem(page, code) {
-    await go(page, this.cartUrl);
-    const row = page.locator("unl-shopping-cart-row").filter({ has: page.locator(`.cart-cell-header[title="${code}"]`) });
-    // the bin icon ignores the robot's click; "Clear Cart" works — used only when this item is all that is in the cart
-    if ((await page.locator("unl-shopping-cart-row").count()) !== 1 || (await row.count()) !== 1)
-      throw new Error(`Escalate: won't clear — the cart holds more than ${code}`);
+  // the bin icon ignores the robot's click; "Clear Cart" works — used only when everything in the cart is ours to remove
+  async removeItems(page, codes) {
+    const mine = new Set(codes.map(c => c.toUpperCase()));
+    const cart = await this.readCart(page);
+    if (!cart.length) return;
+    const other = cart.filter(c => !mine.has(c.code.toUpperCase()));
+    if (other.length) throw Object.assign(new Error(`Escalate: other items are in the cart too (${other.map(c => c.code).join(", ")}) — remove ${codes.join(", ")} by hand`), { final: true });
     await page.locator("button", { hasText: /^\s*Clear Cart\s*$/ }).click();
     await page.waitForTimeout(1500);
-    await dbg(page, `unleashed-remove-${code}`);
+    await dbg(page, "unleashed-clear");
     await confirmBox(page);
   },
 };

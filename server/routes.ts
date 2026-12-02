@@ -4659,7 +4659,7 @@ export async function registerRoutes(
   app.put("/api/ordering/:storeId/orders/:orderId/resolve", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
     const action = req.body?.action, reason = typeof req.body?.reason === "string" ? req.body.reason.trim().slice(0, 300) : "";
-    if (!["placed", "retry", "cancel"].includes(action) || (action === "cancel" && !reason)) return res.status(400).json({ error: "action placed|retry|cancel (cancel needs a reason)" });
+    if (!["placed", "retry", "cancel", "cleared"].includes(action) || (action === "cancel" && !reason)) return res.status(400).json({ error: "action placed|retry|cancel|cleared (cancel needs a reason)" });
     try { (await resolveRobotOrder(req.params.storeId, req.params.orderId, action, reason || null)) ? res.json({ ok: true }) : res.status(409).json({ error: "This order can't be changed now" }); }
     catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });

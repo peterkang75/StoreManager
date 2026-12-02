@@ -28,6 +28,7 @@ export default {
     }
     return out;
   },
+  async removeItems(page, codes) { for (const c of codes) await this.removeItem(page, c); },
   async removeItem(page, code) {
     await go(page, this.cartUrl);
     const row = page.locator("table.cart tbody tr.item").filter({ has: page.locator(".code .value", { hasText: code }) });

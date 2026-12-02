@@ -22,7 +22,7 @@ type Item = {
 type SupplierBlock = { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; robot: boolean; robotTest: boolean; autoPlace: boolean; prevOrderDate: string | null; items: Item[] };
 type Check = "pending" | "match" | "diff" | "no_items" | "unmatched";
 type CheckLine = { name: string; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null };
-type SentOrder = { id: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "in_cart" | "cancelled"; channel: "email" | "manual" | "robot"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null;
+type SentOrder = { id: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null;
   sentAt: string | null; createdAt: string; sentByName: string | null; check: Check; lines: CheckLine[];
   invoice: { id: string; number: string; date: string; amount?: number; mode: "auto" | "manual" } | null };
 type Sheet = { season: "TERM" | "HOLIDAY"; weekStart: string; today: string; suppliers: SupplierBlock[]; robotSeenAt: string | null; perms: { canOrder: boolean; canSetUsage: boolean } };
@@ -73,7 +73,8 @@ const T = {
     back: "고치기", copy: "복사해서 직접 보내기", send: "메일 보내기", sent: "주문 메일을 보냈습니다", sendFail: "메일을 보내지 못했습니다 — 주문은 기록해 두었습니다",
     copyAsk: "복사했습니다. Ordermentum이나 문자로 이 주문을 넣으시나요?\n'확인'을 누르면 보낸 주문으로 기록해서 나중에 인보이스와 맞춰 봅니다.",
     recorded: "주문을 기록했습니다", copyFail: "복사하지 못했습니다", buildFail: "주문서를 만들지 못했습니다",
-    recent: "최근 보낸 주문", st: { email: "메일 보냄", manual: "직접 보냄", robot: "주문 완료", failed: "보내기 실패", sending: "보내는 중", queued: "로봇 대기 중", working: "로봇이 담는 중", in_cart: "장바구니에 담김 — 주문 버튼 필요", cancelled: "취소됨" },
+    recent: "최근 보낸 주문", st: { email: "메일 보냄", manual: "직접 보냄", robot: "주문 완료", failed: "보내기 실패", sending: "보내는 중", queued: "로봇 대기 중", working: "로봇이 담는 중", in_cart: "장바구니에 담김 — 주문 버튼 필요", cancelled: "취소됨", cancelling: "취소 — 로봇이 장바구니 비우는 중", clearing: "취소 — 로봇이 장바구니 비우는 중", cancel_failed: "취소했지만 장바구니에 남음 — 직접 빼 주세요" },
+    cleared: "장바구니 직접 비웠어요",
     robotBtn: "로봇이 장바구니에 담기", robotQueued: "로봇에게 맡겼습니다. 몇 분 안에 장바구니에 담깁니다.", robotOff: "주문 로봇이 꺼져 있는 것 같습니다 — 맡겨 두면 켜질 때 담습니다. 급하면 직접 주문하세요.",
     robotHelp: "로봇은 공급처 장바구니까지만 담습니다. 담긴 뒤 사이트에서 장바구니를 확인하고 주문 버튼을 누른 다음, 여기서 '주문 완료'를 눌러 주세요.",
     cartShot: "로봇이 찍은 장바구니 화면", placed: "사이트에서 주문 완료했어요", placedOk: "주문 완료로 기록했습니다", noteLbl: "메모",
@@ -106,7 +107,8 @@ const T = {
     back: "Edit", copy: "Copy & send myself", send: "Send email", sent: "Order emailed", sendFail: "Email failed — the order is kept",
     copyAsk: "Copied. Are you placing this order in Ordermentum or by text?\nOK records it as sent so it can be checked against the invoice.",
     recorded: "Order recorded", copyFail: "Couldn't copy", buildFail: "Couldn't build the order",
-    recent: "Recent orders", st: { email: "Emailed", manual: "Sent manually", robot: "Ordered", failed: "Failed", sending: "Sending", queued: "Waiting for robot", working: "Robot adding", in_cart: "In cart — press order", cancelled: "Cancelled" },
+    recent: "Recent orders", st: { email: "Emailed", manual: "Sent manually", robot: "Ordered", failed: "Failed", sending: "Sending", queued: "Waiting for robot", working: "Robot adding", in_cart: "In cart — press order", cancelled: "Cancelled", cancelling: "Cancelled — robot emptying the cart", clearing: "Cancelled — robot emptying the cart", cancel_failed: "Cancelled, still in the cart — remove it by hand" },
+    cleared: "Cart emptied",
     robotBtn: "Robot: add to cart", robotQueued: "Handed to the robot. It will be in the cart in a few minutes.", robotOff: "The order robot seems to be off — it will add it when it is back. If urgent, order by hand.",
     robotHelp: "The robot only fills the supplier's cart. Once it is in, check the cart on the site, press their order button, then tap 'Ordered on site' here.",
     cartShot: "Cart screenshot from the robot", placed: "Ordered on site", placedOk: "Marked as ordered", noteLbl: "Note",
@@ -643,7 +645,7 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, onClose }: { 
 function RecentOrders({ storeId, lang }: { storeId: string; lang: Lang }) {
   const t = T[lang];
   const { data: orders = [] } = useQuery<SentOrder[]>({ queryKey: [`/api/ordering/${storeId}/orders`],
-    refetchInterval: q => (q.state.data?.some(o => o.status === "queued" || o.status === "working") ? 15_000 : false) }); // follow the robot
+    refetchInterval: q => (q.state.data?.some(o => ["queued", "working", "cancelling", "clearing"].includes(o.status)) ? 15_000 : false) }); // follow the robot
   const [open, setOpen] = useState<string | null>(null);
   if (!orders.length) return null;
   const when = (d: string | null) => (d ? new Date(d).toLocaleString(lang === "ko" ? "ko-KR" : "en-AU", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—");
@@ -693,7 +695,7 @@ function OrderCheckDetail({ storeId, order: o, lang }: { storeId: string; order:
     <div className="px-3 pb-3 space-y-2">
       {o.note && <p className="text-xs"><span className="text-muted-foreground">{t.noteLbl}:</span> {o.note}</p>}
       {o.robotShot && <a href={o.robotShot} target="_blank" rel="noreferrer" className="text-xs underline">{t.cartShot}</a>}
-      {(o.status === "in_cart" || o.status === "failed") && <ResolveButtons storeId={storeId} order={o} lang={lang} />}
+      {(o.status === "in_cart" || o.status === "failed" || o.status === "cancel_failed") && <ResolveButtons storeId={storeId} order={o} lang={lang} />}
       {o.status === "sent" && o.check === "pending" && <p className="text-xs text-muted-foreground">{t.pendingHelp}</p>}
       {o.check === "no_items" && <p className="text-xs text-muted-foreground">{t.noItemsHelp}</p>}
       <div className="overflow-x-auto">
@@ -729,7 +731,7 @@ function OrderCheckDetail({ storeId, order: o, lang }: { storeId: string; order:
   );
 }
 
-async function resolveOrder(storeId: string, id: string, action: "placed" | "retry" | "cancel", t: (typeof T)[Lang], toast: ReturnType<typeof useToast>["toast"]) {
+async function resolveOrder(storeId: string, id: string, action: "placed" | "retry" | "cancel" | "cleared", t: (typeof T)[Lang], toast: ReturnType<typeof useToast>["toast"]) {
   let reason: string | null = null;
   if (action === "cancel") { reason = window.prompt(t.cancelAsk)?.trim() || null; if (!reason) return; }
   try { await apiRequest("PUT", `/api/ordering/${storeId}/orders/${id}/resolve`, { action, reason }); queryClient.invalidateQueries({ queryKey: [`/api/ordering/${storeId}/orders`] }); if (action === "placed") toast({ title: t.placedOk }); }
@@ -738,6 +740,9 @@ async function resolveOrder(storeId: string, id: string, action: "placed" | "ret
 
 function ResolveButtons({ storeId, order: o, lang }: { storeId: string; order: SentOrder; lang: Lang }) {
   const t = T[lang]; const { toast } = useToast();
+  if (o.status === "cancel_failed") return (
+    <Button size="sm" onClick={() => resolveOrder(storeId, o.id, "cleared", t, toast)} data-testid={`button-order-cleared-${o.id}`}>{t.cleared}</Button>
+  );
   return (
     <div className="flex flex-wrap gap-2">
       <Button size="sm" onClick={() => resolveOrder(storeId, o.id, "placed", t, toast)} data-testid={`button-order-placed-${o.id}`}>{t.placed}</Button>
@@ -752,7 +757,7 @@ function NeedsAction({ storeId, lang, robotSeenAt }: { storeId: string; lang: La
   const t = T[lang];
   const { data: orders = [] } = useQuery<SentOrder[]>({ queryKey: [`/api/ordering/${storeId}/orders`] });
   const down = !robotSeenAt || Date.now() - Date.parse(robotSeenAt) > 10 * 60_000;
-  const open = orders.filter(o => o.channel === "robot" && (o.status === "failed" || o.status === "in_cart" || (down && (o.status === "queued" || o.status === "working"))));
+  const open = orders.filter(o => o.channel === "robot" && (["failed", "in_cart", "cancel_failed"].includes(o.status) || (down && ["queued", "working", "cancelling", "clearing"].includes(o.status))));
   if (!open.length) return null;
   return (
     <div className="rounded-md border-2 border-red-500 bg-red-50 p-3 space-y-3 dark:bg-red-950/30" data-testid="banner-needs-action">
@@ -763,11 +768,13 @@ function NeedsAction({ storeId, lang, robotSeenAt }: { storeId: string; lang: La
       {open.map(o => (
         <div key={o.id} className="rounded border bg-background p-2 space-y-1.5 text-sm">
           <p className="font-medium">{o.supplierName} <span className="text-xs font-normal">· {t.st[o.status as keyof typeof t.st]}</span></p>
-          {(o.status === "queued" || o.status === "working") ? <p className="text-xs text-destructive">{t.robotDown}</p> : o.error && <p className="text-xs text-destructive">{o.error}</p>}
+          {["queued", "working", "cancelling", "clearing"].includes(o.status) ? <p className="text-xs text-destructive">{t.robotDown}</p>
+            : o.status === "cancel_failed" ? <p className="text-xs text-destructive">{o.robotNote ?? ""}</p>
+            : o.error && <p className="text-xs text-destructive">{o.error}</p>}
           <ul className="text-xs text-muted-foreground">{o.lines.map((l, i) => <li key={i}>{l.ordered} × {l.name}</li>)}</ul>
           {o.note && <p className="text-xs"><span className="text-muted-foreground">{t.noteLbl}:</span> {o.note}</p>}
           {o.robotShot && <a href={o.robotShot} target="_blank" rel="noreferrer" className="block text-xs underline">{t.cartShot}</a>}
-          <ResolveButtons storeId={storeId} order={o} lang={lang} />
+          {!["cancelling", "clearing"].includes(o.status) && <ResolveButtons storeId={storeId} order={o} lang={lang} />}
         </div>
       ))}
     </div>

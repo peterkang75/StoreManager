@@ -410,6 +410,8 @@ const STATEMENTS: string[] = [
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS attempts int NOT NULL DEFAULT 0`,
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS next_try_at timestamp`,
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS last_alert_at timestamp`,
+  // why the robot could not take a cancelled order back out of the cart (error keeps the cancel reason)
+  `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS robot_note text`,
   // owner switch per supplier: the robot also presses the supplier's order button (off until the script has proved itself)
   `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS robot_auto_place boolean NOT NULL DEFAULT false`,
   `CREATE TABLE IF NOT EXISTS order_robot_heartbeat (id text PRIMARY KEY, seen_at timestamptz NOT NULL DEFAULT now(), info text)`,

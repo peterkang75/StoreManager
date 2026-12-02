@@ -35,6 +35,7 @@ export default {
     }
     return out;
   },
+  async removeItems(page, codes) { for (const c of codes) await this.removeItem(page, c); },
   async removeItem(page, code) {
     await go(page, this.cartUrl);
     await closePopups(page);
