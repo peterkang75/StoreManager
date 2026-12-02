@@ -22,7 +22,7 @@ import { startAutoPaySweep } from "./autoPay";
 import { syncProducts, startProductSync, listProducts, productHistory, createManualProduct, addManualPrice, updateProduct, listGroups, createGroup, renameGroup, deleteGroup, suggestGroups, hiddenSuggestions, setSuggestionHidden } from "./productStore";
 import { fetchLinkedPdfs, backfillLinkedPdfs } from "./linkedPdf";
 import { gmailConfigured, gmailAuthUrl, gmailCallback, gmailDisconnect, gmailStatus, pollGmail, startGmailPoll, backfillGmail, claimMessageId } from "./gmailInbox";
-import { orderingSheet, orderingPerms, pinItem, setPhoto, queueRobotOrder, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, setAutoPlace, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
+import { orderingSheet, orderingPerms, pinItem, setPhoto, queueRobotOrder, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, setAutoPlace, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
 import { sendPlainEmail } from "./mailer";
 import {
   insertStoreSchema,
@@ -4668,8 +4668,8 @@ export async function registerRoutes(
     if (typeof req.body?.supplierId !== "string" || typeof req.body?.on !== "boolean") return res.status(400).json({ error: "supplierId and on are required" });
     try { await setAutoPlace(req.params.storeId, req.body.supplierId, req.body.on); res.json({ ok: true }); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
-  // robot orders a person must act on: email whoever sent it + the owner, again every 30 min until closed
-  setInterval(() => { alertRobotOrders(sendPlainEmail, process.env.APP_URL || "https://storemanager-production-103d.up.railway.app").catch(e => console.error("robot alerts failed", e)); }, 5 * 60_000).unref();
+  // robot orders a person must act on: the red band in Crew. Email alerts are off (the owner can't see mail quickly);
+  // shortcut: alertRobotOrders() is kept to send by SMS once SMS is set up — call it from a timer again then.
   // the robot itself (no login: ORDER_ROBOT_TOKEN in the Authorization header)
   const robotOk = (req: Request) => {
     const want = process.env.ORDER_ROBOT_TOKEN ?? "", got = (req.headers.authorization ?? "").replace(/^Bearer /, "");
