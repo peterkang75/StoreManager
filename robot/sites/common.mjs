@@ -2,9 +2,12 @@
 
 /** goto that tolerates the site redirecting on its own (e.g. Pearl sends you on to its pantry page). */
 export async function go(page, url) {
-  try { await page.goto(url, { waitUntil: "load" }); }
+  let res = null;
+  try { res = await page.goto(url, { waitUntil: "load" }); }
   catch (e) { if (!/interrupted by another navigation/i.test(String(e?.message))) throw e; await page.waitForLoadState("load").catch(() => {}); }
   await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
+  // a refusal page (403 etc.) is never "logged in"
+  if (res && res.status() >= 400) throw new Error(`The supplier site answered ${res.status()} for ${new URL(url).pathname}`);
 }
 
 const passwordShown = page => page.locator('input[type="password"]').first().isVisible().catch(() => false);
