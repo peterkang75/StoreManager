@@ -22,7 +22,7 @@ import { startAutoPaySweep } from "./autoPay";
 import { syncProducts, startProductSync, listProducts, productHistory, createManualProduct, addManualPrice, updateProduct, listGroups, createGroup, renameGroup, deleteGroup, suggestGroups, hiddenSuggestions, setSuggestionHidden } from "./productStore";
 import { fetchLinkedPdfs, backfillLinkedPdfs } from "./linkedPdf";
 import { gmailConfigured, gmailAuthUrl, gmailCallback, gmailDisconnect, gmailStatus, pollGmail, startGmailPoll, backfillGmail, claimMessageId } from "./gmailInbox";
-import { orderingSheet, orderingPerms, pinItem, setPhoto, queueRobotOrder, claimRobotJob, robotResult, robotLogin, resolveRobotOrder, setAutoPlace, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
+import { orderingSheet, orderingPerms, pinItem, setPhoto, queueRobotOrder, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, setAutoPlace, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
 import { sendPlainEmail } from "./mailer";
 import {
   insertStoreSchema,
@@ -4674,6 +4674,13 @@ export async function registerRoutes(
   app.post("/api/robot/orders/:id/login", async (req: Request, res: Response) => {
     if (!robotOk(req)) return res.status(401).json({ error: "Bad robot token" });
     try { const l = await robotLogin(req.params.id); l ? res.json(l) : res.status(404).json({ error: "No saved login for this order" }); }
+    catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
+  });
+  // first sign-in of the robot browser: only while ROBOT_SETUP_UNTIL (a time the owner sets) has not passed
+  app.post("/api/robot/setup-login", async (req: Request, res: Response) => {
+    if (!robotOk(req)) return res.status(401).json({ error: "Bad robot token" });
+    if (!(Date.parse(process.env.ROBOT_SETUP_UNTIL ?? "") > Date.now())) return res.status(403).json({ error: "Robot setup window is closed" });
+    try { const l = await robotSetupLogin(String(req.body?.site ?? "")); l ? res.json(l) : res.status(404).json({ error: "No saved login for this site" }); }
     catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
   app.post("/api/robot/orders/:id/result", async (req: Request, res: Response) => {

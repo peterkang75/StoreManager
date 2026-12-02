@@ -14,6 +14,16 @@ export async function loginForm(page, getLogin) {
     throw Object.assign(new Error("Login was refused — check the login saved in Crew"), { final: true });
 }
 
+/** Go to the site; log in with the saved login if it is not logged in; confirm it worked. */
+export async function ensureLogin(site, page, getLogin) {
+  await page.goto(site.home, { waitUntil: "load" });
+  if (await site.loggedIn(page)) return;
+  await page.goto(site.loginUrl, { waitUntil: "load" });
+  if (await page.locator('input[type="password"]').first().isVisible().catch(() => false)) await loginForm(page, getLogin);
+  await page.goto(site.home, { waitUntil: "load" });
+  if (!(await site.loggedIn(page))) throw Object.assign(new Error("Could not log in — check the login saved in Crew"), { final: true });
+}
+
 /** Make the cart equal the order: only adds what is missing, so running it again never doubles anything. */
 export async function syncCart(site, page, job, log) {
   const want = new Map(job.lines.map(l => [l.code.toUpperCase(), l]));

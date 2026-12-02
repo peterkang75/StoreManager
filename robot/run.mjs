@@ -2,7 +2,8 @@
 // no window, opened only while a job runs and closed after (no memory used in between). Only supplier sites may load.
 // It makes the supplier cart equal the order; it presses the supplier's order button only when the owner turned
 // auto-order on for that supplier in Crew and the script has a place() step.
-//   node run.mjs login                  open the supplier sites to log in once
+//   node run.mjs signin                 log in to every supplier site with the logins saved in Crew
+//   node run.mjs login                  open the supplier sites in a window to log in by hand
 //   node run.mjs                        work loop: ask Crew for queued website orders every 30 s
 //   node run.mjs try <site> CODE=QTY..  fill a cart without Crew (test)
 //   node run.mjs look <url>             save that page's HTML + screenshot to out/ (to write scripts)
@@ -75,9 +76,19 @@ async function crew(pathname, body) {
 const [cmd, ...args] = process.argv.slice(2);
 if (cmd === "login") {
   const ctx = await browser({ show: true });
-  for (const s of Object.values(SITES)) await (await ctx.newPage()).goto(s.home);
+  for (const s of Object.values(SITES)) await (await ctx.newPage()).goto(s.loginUrl);
   log("Log in on each tab, then close the browser window.");
   await new Promise(r => ctx.on("close", r));
+} else if (cmd === "signin") {
+  // first sign-in with the logins saved in Crew (owner opens a short setup window in Crew first)
+  const ctx = await browser();
+  for (const [name, site] of Object.entries(SITES)) {
+    const page = await ctx.newPage();
+    try { await site.ensureLogin(page, () => crew("/api/robot/setup-login", { site: name })); log(name, "logged in ✓"); }
+    catch (e) { log(name, "NOT logged in:", String(e?.message ?? e).split("\n")[0]); }
+    await page.close();
+  }
+  await ctx.close();
 } else if (cmd === "look") {
   const ctx = await browser({ show: process.env.ROBOT_SHOW === "1" }); const page = await ctx.newPage();
   await page.goto(args[0], { waitUntil: "networkidle" }).catch(() => {});

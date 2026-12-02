@@ -5,7 +5,7 @@ import { classifyWeekSeason, type Season } from "@shared/rosterCaps";
 import { parsePack } from "@shared/packSize";
 import { coverDays } from "@shared/orderQty";
 import { seal, unseal } from "./gmailInbox";
-import { robotSite } from "@shared/orderRobot";
+import { robotSite, robotSiteOf } from "@shared/orderRobot";
 
 // Ordering stage C-1/2: per store, how much of each product is used a week in
 // school term and in holidays (in the product's invoice unit: boxes, bottles…),
@@ -359,6 +359,14 @@ export async function resolveRobotOrder(storeId: string, id: string, action: "pl
     : action === "retry" ? sql`UPDATE purchase_orders SET status = 'queued', attempts = 0, next_try_at = now(), error = NULL, last_alert_at = NULL WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status IN ('failed', 'in_cart') RETURNING id`
     : sql`UPDATE purchase_orders SET status = 'cancelled', error = ${reason} WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status IN ('in_cart', 'failed', 'queued') RETURNING id`);
   return (r.rows ?? r).length > 0;
+}
+
+/** One-time setup: the saved login for a robot site (the route only allows it inside the owner's short setup window). */
+export async function robotSetupLogin(site: string) {
+  const rows: any[] = ((await db.execute(sql`SELECT order_target, order_login, order_password FROM ordering_supplier_settings
+    WHERE order_method = 'website' AND order_login IS NOT NULL AND order_password IS NOT NULL`)) as any).rows;
+  const r = rows.find(x => robotSiteOf(x.order_target) === site);
+  return r ? { login: r.order_login as string, password: unseal(r.order_password) } : null;
 }
 
 export async function setAutoPlace(storeId: string, supplierId: string, on: boolean) {
