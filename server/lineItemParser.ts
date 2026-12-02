@@ -67,6 +67,11 @@ function foodlinkTotals(t: string): [number, number] | null {
 }
 
 // Campos (Sage) prints its totals as bare figures above their labels.
+// Yangzi's tax summary: "FRE 0% $0.00 $472.95" / "GST 10% $29.73 $297.32" → total = amounts + GST
+function yangziTotal(t: string): number | null {
+  const r = Array.from(t.matchAll(/^(?:FRE|GST) \d+%\s+\$([\d,]+\.\d{2})\s+\$([\d,]+\.\d{2})\f?$/gm)); // last page ends with a form feed
+  return r.length ? +r.reduce((a, m) => a + num(m[1])! + num(m[2])!, 0).toFixed(2) : null;
+}
 function camposTotals(t: string): [number, number] | null {
   const ls = t.split("\n").map(l => l.trim());
   const at = ls.findIndex(l => l.startsWith("Total Ex GST"));
@@ -214,6 +219,18 @@ const FAMILIES: Family[] = [
     gstPerLine: true,
     itemsTotal: t => grab(t, /Total Ex\s+([\d,]+\.\d{2})/),
     docTotal: t => grab(t, /^Total\s+([\d,]+\.\d{2})$/m),
+  },
+  {
+    // Yangzi River (MYOB): no header row; "qty code name $price [UOM] $amount GST|FRE", amounts incl. GST.
+    // Kept last: "Comment:" is generic, so it only applies when no other layout matched.
+    name: "yangzi-myob",
+    header: /^Comment:$/m,
+    end: /^(?:FRE|GST) \d+%/,
+    rowStart: /^-?[\d.]+\s+\d{6}\s/, // drops comment notes and the repeated page-2 header
+    rowEnd: new RegExp(String.raw`\$${M}\s+(?:GST|FRE)$`),
+    row: new RegExp(String.raw`^(?<qty>-?[\d.]+)\s+(?<sku>\d{6})\s+(?<desc>.+?)\s+\$(?<unitPrice>[\d,]+\.\d+)\s+(?:(?<unit>[A-Z]{1,4})\s+)?\$(?<lineTotal>${M})\s+(?:GST|FRE)$`), // price can print as $16.898333
+    itemsTotal: yangziTotal,
+    docTotal: yangziTotal,
   },
 ];
 
