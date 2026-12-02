@@ -5,6 +5,7 @@
 //   node run.mjs signin                 log in to every supplier site with the logins saved in Crew
 //   node run.mjs login                  open the supplier sites in a window to log in by hand
 //   node run.mjs                        work loop: ask Crew for queued website orders every 30 s
+//   node run.mjs trial [site] / untrial [site]   put / take one test item (one site, or all three)
 //   node run.mjs try <site> CODE=QTY..  fill a cart without Crew (test)
 //   node run.mjs look <url>             save that page's HTML + screenshot to out/ (to write scripts)
 import { chromium } from "playwright-core";
@@ -151,8 +152,10 @@ if (cmd === "login") {
   // owner runs this after a trial: read each cart, remove only the trial item, read it again (honest result)
   const TEST = { nippon: "AB70013", unleashed: "PT-BND20", pearl: "FWASCUTTX1" };
   process.env.ROBOT_DEBUG = "1";
+  const only = args[0]; // e.g. "node run.mjs untrial nippon" touches only that site
   const ctx = await browser();
   for (const [name, site] of Object.entries(SITES)) {
+    if (only && only !== name) continue;
     const page = await ctx.newPage();
     try {
       await site.ensureLogin(page, () => crew("/api/robot/setup-login", { site: name }));
