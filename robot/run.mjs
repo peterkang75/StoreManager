@@ -90,13 +90,72 @@ if (cmd === "login") {
     await page.close();
   }
   await ctx.close();
+} else if (cmd === "inspect") {
+  // owner runs this: log in with the saved logins, then save the pages the scripts are written from (no cart changes)
+  const PAGES = {
+    nippon: [["cart", "https://www.nipponfoodsupplies.com.au/cart"], ["paste", "https://www.nipponfoodsupplies.com.au/cart/upload-order-csv"],
+             ["quick", "https://www.nipponfoodsupplies.com.au/quickorder"], ["search", "https://www.nipponfoodsupplies.com.au/", { field: 'input[name="keywords"]', text: "AB70013" }]],
+    unleashed: [["search", "https://ehs.store.unleashedsoftware.com/products;page=1;productFilter=PT-BND20"], ["cart", "https://ehs.store.unleashedsoftware.com/shoppingcart"]],
+    pearl: [["pantry", "https://orders.pearlseafoods.au/Main/DefaultPantry"], ["cart", "https://orders.pearlseafoods.au/Main/Cart"],
+            ["search", "https://orders.pearlseafoods.au/Main/DefaultPantry", { field: 'input[type="search"], input[placeholder*="Search" i], input[name*="search" i]', text: "FWASCUTTX1" }]],
+  };
+  const ctx = await browser();
+  for (const [name, site] of Object.entries(SITES)) {
+    const page = await ctx.newPage();
+    try {
+      await site.ensureLogin(page, () => crew("/api/robot/setup-login", { site: name }));
+      for (const [label, url, search] of PAGES[name] ?? []) {
+        await page.goto(url, { waitUntil: "load" }).catch(() => {});
+        await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
+        if (search) {
+          const f = page.locator(search.field).first();
+          if (!(await f.isVisible().catch(() => false))) await page.locator('a[href*="search" i], button[aria-label*="search" i], .search-toggle, [class*="search-icon" i]').first().click().catch(() => {});
+          await f.fill(search.text).catch(e => log(name, label, "no search box:", String(e?.message).split("\n")[0]));
+          await f.press("Enter").catch(() => {});
+          await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {}); await page.waitForTimeout(2000);
+        }
+        const file = path.join(out, `inspect-${name}-${label}`);
+        fs.writeFileSync(`${file}.html`, await page.content());
+        await page.screenshot({ path: `${file}.png`, fullPage: true }).catch(() => {});
+        log(name, label, "saved ←", page.url());
+      }
+    } catch (e) { log(name, "failed:", String(e?.message ?? e).split("\n")[0]); }
+    await page.close();
+  }
+  await ctx.close();
+} else if (cmd === "trial") {
+  // owner runs this: put ONE test item in each cart, save the cart page. Never presses an order button.
+  const TEST = { nippon: { code: "AB70013", qty: 1 }, unleashed: { code: "PT-BND20", qty: 1 }, pearl: { code: "FWASCUTTX1", qty: 1 } };
+  const only = args[0];
+  const ctx = await browser();
+  for (const [name, site] of Object.entries(SITES)) {
+    if (only && only !== name) continue;
+    const page = await ctx.newPage();
+    try {
+      await site.ensureLogin(page, () => crew("/api/robot/setup-login", { site: name }));
+      const l = { ...TEST[name], name: TEST[name].code };
+      if (site.addItems) await site.addItems(page, [l]); else await site.addItem(page, l);
+      await page.goto(site.cartUrl, { waitUntil: "load" }); await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {}); await page.waitForTimeout(2000);
+      const file = path.join(out, `trial-${name}-cart`);
+      fs.writeFileSync(`${file}.html`, await page.content());
+      await page.screenshot({ path: `${file}.png`, fullPage: true }).catch(() => {});
+      log(name, `added ${l.code} ×1, cart saved`);
+    } catch (e) { log(name, "failed:", String(e?.message ?? e).split("\n")[0]); await page.screenshot({ path: path.join(out, `trial-${name}-error.png`), fullPage: true }).catch(() => {}); }
+    await page.close();
+  }
+  await ctx.close();
 } else if (cmd === "look") {
+  // read-only: save each page's HTML + screenshot (one browser for all the addresses given)
   const ctx = await browser(); const page = await ctx.newPage();
-  await page.goto(args[0], { waitUntil: "networkidle" }).catch(() => {});
-  const name = path.join(out, `look-${Date.now()}`);
-  fs.writeFileSync(`${name}.html`, await page.content());
-  await page.screenshot({ path: `${name}.png`, fullPage: true });
-  log("saved", name); await ctx.close();
+  for (const url of args) {
+    await page.goto(url, { waitUntil: "load" }).catch(e => log("goto:", String(e?.message).split("\n")[0]));
+    await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
+    const name = path.join(out, `look-${new URL(url).hostname.split(".")[0]}-${Date.now()}`);
+    fs.writeFileSync(`${name}.html`, await page.content());
+    await page.screenshot({ path: `${name}.png`, fullPage: true }).catch(() => {});
+    log("saved", name, "←", page.url());
+  }
+  await ctx.close();
 } else if (cmd === "try") {
   const [site, ...pairs] = args;
   const lines = pairs.map(p => { const [code, qty] = p.split("="); return { code, qty: Number(qty), name: code, unit: null }; });

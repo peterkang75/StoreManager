@@ -51,13 +51,13 @@ export async function syncCart(site, page, job, log) {
   const have = new Map(before.map(c => [c.code.toUpperCase(), Number(c.qty)]));
   const over = job.lines.filter(l => (have.get(l.code.toUpperCase()) ?? 0) > l.qty);
   if (over.length) throw Object.assign(new Error(`The cart has more than ordered: ${over.map(l => l.code).join(", ")}`), { final: true });
+  const todo = job.lines.map(l => ({ ...l, qty: l.qty - (have.get(l.code.toUpperCase()) ?? 0) })).filter(l => l.qty > 0);
   const unavailable = [];
-  for (const l of job.lines) {
-    const short = l.qty - (have.get(l.code.toUpperCase()) ?? 0);
-    if (short <= 0) continue;
-    log("add", l.code, short);
-    const r = await site.addItem(page, { ...l, qty: short });
-    if (r?.unavailable) unavailable.push(l);
+  if (site.addItems) { // one shot for every missing line (Nippon's paste box)
+    if (todo.length) { log("add", todo.map(l => `${l.code}×${l.qty}`).join(" ")); unavailable.push(...((await site.addItems(page, todo)).unavailable ?? [])); }
+  } else for (const l of todo) {
+    log("add", l.code, l.qty);
+    if ((await site.addItem(page, l))?.unavailable) unavailable.push(job.lines.find(x => x.code === l.code));
   }
   return unavailable;
 }
