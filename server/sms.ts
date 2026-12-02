@@ -31,14 +31,17 @@ export function auMobile(raw: string | null | undefined): string | null {
 export const normalizeAuPhone = (raw: string | null | undefined) => { const m = auMobile(raw); return m ? `+${m}` : null; };
 
 export const smsConfigured = () => !!KEY();
+// a plain client name; some gateways turn away requests with no browser-like identity
+const HEADERS = { "User-Agent": "Crew/1.0 (+storemanager)", Accept: "application/json" };
 
 /** Is the key accepted? (no text is sent) */
 export async function checkSmsKey(): Promise<{ ok: boolean; detail: string }> {
   if (!KEY()) return { ok: false, detail: "GUNI_API_KEY is not set" };
   try {
-    const r = await fetch(`${API}/user/token/verify`, { headers: { Authorization: `Bearer ${KEY()}` }, signal: AbortSignal.timeout(10_000) });
-    const j: any = await r.json().catch(() => ({}));
-    return { ok: r.ok && j?.success !== false, detail: `${r.status} ${j?.message ?? ""} · key ${keyShape()}`.replace(/\s+·/, " ·").trim() };
+    const r = await fetch(`${API}/user/token/verify`, { headers: { Authorization: `Bearer ${KEY()}`, ...HEADERS }, signal: AbortSignal.timeout(10_000) });
+    const text = await r.text();
+    let j: any = {}; try { j = JSON.parse(text); } catch {}
+    return { ok: r.ok && j?.success !== false, detail: r.ok ? `${r.status}` : `${r.status} · answered by ${r.headers.get("server") ?? "?"}${r.headers.get("cf-ray") ? " (Cloudflare)" : ""} · "${text.replace(/\s+/g, " ").slice(0, 120)}" · key ${keyShape()}` };
   } catch (e: any) { return { ok: false, detail: e?.message ?? String(e) } }
 }
 
@@ -58,16 +61,17 @@ export async function sendSms(to: string, body: string, kind = "other", ref: str
   if (Number(c?.n) >= DAILY_CAP) { await log("failed", "daily cap", null); return { ok: false, error: `Daily SMS limit (${DAILY_CAP}) reached — protects the shared Guni credit` }; }
   try {
     const r = await fetch(`${API}/gateway`, {
-      method: "POST", headers: { Authorization: `Bearer ${KEY()}`, "Content-Type": "application/json" },
+      method: "POST", headers: { Authorization: `Bearer ${KEY()}`, "Content-Type": "application/json", ...HEADERS },
       body: JSON.stringify({ sender: CREW_SMS_NUMBER, message: body, contacts: [phone] }), signal: AbortSignal.timeout(15_000),
     });
-    const j: any = await r.json().catch(() => ({}));
+    const text = await r.text();
+    let j: any = {}; try { j = JSON.parse(text); } catch {}
     if (r.ok && j?.status === true) {
       const id = j?.data?.queueResponse?.[0]?.MessageId ?? null;
       await log("sent", null, id);
       return { ok: true, id: id ?? undefined };
     }
-    const err = `Guni ${r.status}: ${j?.message ?? JSON.stringify(j).slice(0, 200)}`;
+    const err = `Guni ${r.status} (${r.headers.get("server") ?? "?"}): ${j?.message ?? text.replace(/\s+/g, " ").slice(0, 200)}`;
     await log("failed", err, null);
     return { ok: false, error: err };
   } catch (e: any) {
