@@ -10,6 +10,21 @@ export async function go(page, url) {
   if (res && res.status() >= 400) throw new Error(`The supplier site answered ${res.status()} for ${new URL(url).pathname}`);
 }
 
+/** Debug pictures while trying a script (ROBOT_DEBUG=1): out/debug-<label>.png */
+export async function dbg(page, label) {
+  if (process.env.ROBOT_DEBUG !== "1") return;
+  await page.screenshot({ path: new URL(`../out/debug-${label}.png`, import.meta.url).pathname, fullPage: true }).catch(() => {});
+}
+
+/** Type a number like a person (app-style sites ignore a pasted value), then leave the box. */
+export async function typeQty(box, qty) {
+  await box.click();
+  await box.press(process.platform === "darwin" ? "Meta+A" : "Control+A");
+  await box.press("Backspace");
+  await box.pressSequentially(String(qty), { delay: 60 });
+  await box.press("Tab");
+}
+
 const passwordShown = page => page.locator('input[type="password"]').first().isVisible().catch(() => false);
 
 /** Log in on a plain email + password form (the robot gets the login from Crew, never stored here). */

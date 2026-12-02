@@ -134,13 +134,34 @@ if (cmd === "login") {
     try {
       await site.ensureLogin(page, () => crew("/api/robot/setup-login", { site: name }));
       const l = { ...TEST[name], name: TEST[name].code };
+      process.env.ROBOT_DEBUG = "1";
       if (site.addItems) await site.addItems(page, [l]); else await site.addItem(page, l);
       await page.goto(site.cartUrl, { waitUntil: "load" }); await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {}); await page.waitForTimeout(2000);
       const file = path.join(out, `trial-${name}-cart`);
-      fs.writeFileSync(`${file}.html`, await page.content());
+      const html = await page.content();
+      fs.writeFileSync(`${file}.html`, html);
       await page.screenshot({ path: `${file}.png`, fullPage: true }).catch(() => {});
-      log(name, `added ${l.code} ×1, cart saved`);
+      // honest result: is the code really on the cart page?
+      log(name, html.includes(l.code) ? `${l.code} IS in the cart ✓ (cart saved)` : `${l.code} is NOT in the cart ✗ (pictures in out/debug-${name}-*)`);
     } catch (e) { log(name, "failed:", String(e?.message ?? e).split("\n")[0]); await page.screenshot({ path: path.join(out, `trial-${name}-error.png`), fullPage: true }).catch(() => {}); }
+    await page.close();
+  }
+  await ctx.close();
+} else if (cmd === "untrial") {
+  // owner runs this after a trial: read each cart, remove only the trial item, read it again (honest result)
+  const TEST = { nippon: "AB70013", unleashed: "PT-BND20", pearl: "FWASCUTTX1" };
+  const ctx = await browser();
+  for (const [name, site] of Object.entries(SITES)) {
+    const page = await ctx.newPage();
+    try {
+      await site.ensureLogin(page, () => crew("/api/robot/setup-login", { site: name }));
+      const before = await site.readCart(page);
+      log(name, "cart before:", JSON.stringify(before));
+      if (before.some(c => c.code === TEST[name])) await site.removeItem(page, TEST[name]);
+      const after = await site.readCart(page);
+      log(name, "cart after:", JSON.stringify(after), after.some(c => c.code === TEST[name]) ? "✗ test item still there" : "✓ test item gone");
+      await page.screenshot({ path: path.join(out, `untrial-${name}.png`), fullPage: true }).catch(() => {});
+    } catch (e) { log(name, "failed:", String(e?.message ?? e).split("\n")[0]); await page.screenshot({ path: path.join(out, `untrial-${name}-error.png`), fullPage: true }).catch(() => {}); }
     await page.close();
   }
   await ctx.close();

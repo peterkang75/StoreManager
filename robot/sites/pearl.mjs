@@ -1,4 +1,4 @@
-import { ensureLogin, go } from "./common.mjs";
+import { ensureLogin, go, typeQty, dbg } from "./common.mjs";
 const BASE = "https://orders.pearlseafoods.au";
 export default {
   hosts: ["orders.pearlseafoods.au"],
@@ -14,12 +14,36 @@ export default {
     const card = page.locator(".detail-bar").filter({ has: page.locator("li", { hasText: new RegExp(`^\\s*CODE:\\s*${l.code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`) }) });
     if ((await card.count()) !== 1) throw new Error(`Pearl: ${(await card.count())} products found for code ${l.code}`);
     if (/not available/i.test((await card.locator(".stockH").innerText().catch(() => "")) ?? "")) return { unavailable: true };
-    await card.locator('input[id$="_qtyInput"]').fill(String(l.qty));
+    await typeQty(card.locator('input[id$="_qtyInput"]'), l.qty);
+    await dbg(page, `pearl-${l.code}-qty`);
     await card.locator('a[id$="_addToCart"]').click();
-    await page.waitForTimeout(1500);
+    await page.waitForTimeout(2000);
+    await dbg(page, `pearl-${l.code}-added`);
+    await closePopups(page);
     return {};
   },
-  async readCart() { throw new Error("Pearl cart reading not written yet"); },
+  // cart: one ul#cartitem_<CODE> per product, amount in its text box
+  async readCart(page) {
+    await go(page, this.cartUrl);
+    await closePopups(page);
+    await page.waitForTimeout(1500);
+    const rows = page.locator('ul[id^="cartitem_"]');
+    const out = [];
+    for (let i = 0; i < (await rows.count()); i++) {
+      const r = rows.nth(i);
+      out.push({ code: (await r.getAttribute("id")).replace(/^cartitem_/, ""), qty: Number(await r.locator("input.cartWidth").first().inputValue()) });
+    }
+    return out;
+  },
+  async removeItem(page, code) {
+    await go(page, this.cartUrl);
+    await closePopups(page);
+    await page.locator(`ul[id="cartitem_${code}"] input.chk`).check({ force: true });
+    await page.locator("#items a.blue-border-btn", { hasText: "DELETE" }).click();
+    await page.waitForTimeout(1500);
+    await page.locator('.modal button:visible, .modal a:visible').filter({ hasText: /^(yes|ok|confirm|delete)$/i }).first().click({ timeout: 3000 }).catch(() => {});
+    await page.waitForTimeout(1500);
+  },
 };
 
 // after login Pearl shows notices (alcohol warning, cut-off time, notice board, specials)

@@ -17,6 +17,21 @@ export default {
     await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
     return { unavailable: [] }; // shortcut: sold-out detection comes from the cart check (missing lines) until a real case is seen
   },
-  // shortcut: cart rows not seen yet (cart was empty) — written after the trial saves a filled cart
-  async readCart() { throw new Error("Nippon cart reading not written yet"); },
+  // cart table: one tr.item per product, code in .code .value, amount in input.quantity
+  async readCart(page) {
+    await go(page, this.cartUrl);
+    const rows = page.locator("table.cart tbody tr.item");
+    const out = [];
+    for (let i = 0; i < (await rows.count()); i++) {
+      const r = rows.nth(i);
+      out.push({ code: (await r.locator(".code .value").innerText()).trim(), qty: Number(await r.locator("input.quantity").inputValue()) });
+    }
+    return out;
+  },
+  async removeItem(page, code) {
+    await go(page, this.cartUrl);
+    const row = page.locator("table.cart tbody tr.item").filter({ has: page.locator(".code .value", { hasText: code }) });
+    await row.locator('a[href*="/cart/remove/"]').first().click();
+    await page.waitForLoadState("load").catch(() => {});
+  },
 };
