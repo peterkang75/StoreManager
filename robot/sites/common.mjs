@@ -1,6 +1,15 @@
 // Shared steps for supplier scripts.
 
-/** Log in on a plain email + password form (the robot gets the login from Crew for this order only). */
+/** goto that tolerates the site redirecting on its own (e.g. Pearl sends you on to its pantry page). */
+export async function go(page, url) {
+  try { await page.goto(url, { waitUntil: "load" }); }
+  catch (e) { if (!/interrupted by another navigation/i.test(String(e?.message))) throw e; await page.waitForLoadState("load").catch(() => {}); }
+  await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
+}
+
+const passwordShown = page => page.locator('input[type="password"]').first().isVisible().catch(() => false);
+
+/** Log in on a plain email + password form (the robot gets the login from Crew, never stored here). */
 export async function loginForm(page, getLogin) {
   const user = page.locator('input[type="email"], input[name*="email" i], input[name*="user" i], input[id*="email" i]').first();
   const pass = page.locator('input[type="password"]').first();
@@ -8,20 +17,16 @@ export async function loginForm(page, getLogin) {
   if (!creds) throw Object.assign(new Error("Login needed and no login is saved in Crew for this supplier"), { final: true });
   await user.fill(creds.login);
   await pass.fill(creds.password);
-  await Promise.all([page.waitForLoadState("load").catch(() => {}), pass.press("Enter")]);
-  await page.waitForTimeout(2000);
-  if (await page.locator('input[type="password"]').first().isVisible().catch(() => false))
-    throw Object.assign(new Error("Login was refused — check the login saved in Crew"), { final: true });
-}
-
-/** Go to the site; log in with the saved login if it is not logged in; confirm it worked. */
-export async function ensureLogin(site, page, getLogin) {
-  await page.goto(site.home, { waitUntil: "load" });
-  if (await site.loggedIn(page)) return;
-  await page.goto(site.loginUrl, { waitUntil: "load" });
-  if (await page.locator('input[type="password"]').first().isVisible().catch(() => false)) await loginForm(page, getLogin);
-  await page.goto(site.home, { waitUntil: "load" });
-  if (!(await site.loggedIn(page))) throw Object.assign(new Error("Could not log in — check the login saved in Crew"), { final: true });
+  const submit = page.locator('button[type="submit"], input[type="submit"]').first();
+  if (await submit.isVisible().catch(() => false)) await submit.click(); else await pass.press("Enter");
+  // wait for the site to answer: the password box goes away (or the address changes), up to 30 s
+  for (let i = 0; i < 30 && (await passwordShown(page)); i++) await page.waitForTimeout(1000);
+  await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
+  if (await passwordShown(page)) {
+    const said = (await page.locator('[class*="error" i], [class*="alert" i], [role="alert"], .validation-summary-errors, .text-danger').allInnerTexts().catch(() => []))
+      .map(t => t.trim()).filter(Boolean).join(" / ").slice(0, 200);
+    throw Object.assign(new Error(`Login was refused${said ? `: "${said}"` : ""} — check the login saved in Crew`), { final: true });
+  }
 }
 
 /** Make the cart equal the order: only adds what is missing, so running it again never doubles anything. */
