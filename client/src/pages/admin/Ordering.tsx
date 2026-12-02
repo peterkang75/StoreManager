@@ -22,7 +22,7 @@ type Item = {
 type SupplierBlock = { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; robot: boolean; robotTest: boolean; autoPlace: boolean; prevOrderDate: string | null; items: Item[] };
 type Check = "pending" | "match" | "diff" | "no_items" | "unmatched";
 type CheckLine = { name: string; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null };
-type SentOrder = { id: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null;
+type SentOrder = { id: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot" | "sms"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null;
   sentAt: string | null; createdAt: string; sentByName: string | null; check: Check; lines: CheckLine[];
   invoice: { id: string; number: string; date: string; amount?: number; mode: "auto" | "manual" } | null };
 type Sheet = { season: "TERM" | "HOLIDAY"; weekStart: string; today: string; suppliers: SupplierBlock[]; robotSeenAt: string | null; perms: { canOrder: boolean; canSetUsage: boolean } };
@@ -73,8 +73,9 @@ const T = {
     back: "고치기", copy: "복사해서 직접 보내기", send: "메일 보내기", sent: "주문 메일을 보냈습니다", sendFail: "메일을 보내지 못했습니다 — 주문은 기록해 두었습니다",
     copyAsk: "복사했습니다. Ordermentum이나 문자로 이 주문을 넣으시나요?\n'확인'을 누르면 보낸 주문으로 기록해서 나중에 인보이스와 맞춰 봅니다.",
     recorded: "주문을 기록했습니다", copyFail: "복사하지 못했습니다", buildFail: "주문서를 만들지 못했습니다",
-    recent: "최근 보낸 주문", st: { email: "메일 보냄", manual: "직접 보냄", robot: "주문 완료", failed: "보내기 실패", sending: "보내는 중", queued: "로봇 대기 중", working: "로봇이 담는 중", in_cart: "장바구니에 담김 — 주문 버튼 필요", cancelled: "취소됨", cancelling: "취소 — 로봇이 장바구니 비우는 중", clearing: "취소 — 로봇이 장바구니 비우는 중", cancel_failed: "취소했지만 장바구니에 남음 — 직접 빼 주세요" },
+    recent: "최근 보낸 주문", st: { email: "메일 보냄", manual: "직접 보냄", sms: "문자 보냄", robot: "주문 완료", failed: "보내기 실패", sending: "보내는 중", queued: "로봇 대기 중", working: "로봇이 담는 중", in_cart: "장바구니에 담김 — 주문 버튼 필요", cancelled: "취소됨", cancelling: "취소 — 로봇이 장바구니 비우는 중", clearing: "취소 — 로봇이 장바구니 비우는 중", cancel_failed: "취소했지만 장바구니에 남음 — 직접 빼 주세요" },
     cleared: "장바구니 직접 비웠어요",
+    smsBtn: "문자로 보내기", smsSent: "주문 문자를 보냈습니다", smsTo: "받는 번호", smsNote: "Crew 전용 번호로 보내고, 공급처 답장도 그 번호로 옵니다.",
     robotBtn: "로봇이 장바구니에 담기", robotQueued: "로봇에게 맡겼습니다. 몇 분 안에 장바구니에 담깁니다.", robotOff: "주문 로봇이 꺼져 있는 것 같습니다 — 맡겨 두면 켜질 때 담습니다. 급하면 직접 주문하세요.",
     robotHelp: "로봇은 공급처 장바구니까지만 담습니다. 담긴 뒤 사이트에서 장바구니를 확인하고 주문 버튼을 누른 다음, 여기서 '주문 완료'를 눌러 주세요.",
     cartShot: "로봇이 찍은 장바구니 화면", placed: "사이트에서 주문 완료했어요", placedOk: "주문 완료로 기록했습니다", noteLbl: "메모",
@@ -107,8 +108,9 @@ const T = {
     back: "Edit", copy: "Copy & send myself", send: "Send email", sent: "Order emailed", sendFail: "Email failed — the order is kept",
     copyAsk: "Copied. Are you placing this order in Ordermentum or by text?\nOK records it as sent so it can be checked against the invoice.",
     recorded: "Order recorded", copyFail: "Couldn't copy", buildFail: "Couldn't build the order",
-    recent: "Recent orders", st: { email: "Emailed", manual: "Sent manually", robot: "Ordered", failed: "Failed", sending: "Sending", queued: "Waiting for robot", working: "Robot adding", in_cart: "In cart — press order", cancelled: "Cancelled", cancelling: "Cancelled — robot emptying the cart", clearing: "Cancelled — robot emptying the cart", cancel_failed: "Cancelled, still in the cart — remove it by hand" },
+    recent: "Recent orders", st: { email: "Emailed", manual: "Sent manually", sms: "Texted", robot: "Ordered", failed: "Failed", sending: "Sending", queued: "Waiting for robot", working: "Robot adding", in_cart: "In cart — press order", cancelled: "Cancelled", cancelling: "Cancelled — robot emptying the cart", clearing: "Cancelled — robot emptying the cart", cancel_failed: "Cancelled, still in the cart — remove it by hand" },
     cleared: "Cart emptied",
+    smsBtn: "Send SMS", smsSent: "Order texted", smsTo: "To", smsNote: "Sent from Crew's own number; the supplier's reply comes back to it.",
     robotBtn: "Robot: add to cart", robotQueued: "Handed to the robot. It will be in the cart in a few minutes.", robotOff: "The order robot seems to be off — it will add it when it is back. If urgent, order by hand.",
     robotHelp: "The robot only fills the supplier's cart. Once it is in, check the cart on the site, press their order button, then tap 'Ordered on site' here.",
     cartShot: "Cart screenshot from the robot", placed: "Ordered on site", placedOk: "Marked as ordered", noteLbl: "Note",
@@ -454,6 +456,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
         })}
 
       {storeId && perms.canOrder && <RecentOrders storeId={storeId} lang={lang} />}
+      {isAdmin && <SmsStatus />}
       <input ref={photoInput} type="file" accept="image/*" className="hidden" data-testid="input-photo-file"
         onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; if (f) uploadPhoto(f); }} />
       {viewPhoto && (
@@ -531,6 +534,7 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, onClose }: { 
   const [note, setNote] = useState("");
   const [preview, setPreview] = useState<{ to: string | null; subject: string; body: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  const isSms = !block.robot && block.orderMethod === "sms" && !!block.orderTarget; // order by text from Crew's number
   const payload = () => ({
     supplierId: block.supplierId, note,
     lines: block.items.map(i => ({ productId: i.productId, qty: Number(qty[i.productId] || 0), stock: i.stock })).filter(l => l.qty > 0),
@@ -543,7 +547,10 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, onClose }: { 
   useEffect(() => { if (count > 0 && !bad) doPreview(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const doPreview = async () => {
     setBusy(true);
-    try { setPreview(await (await apiRequest("POST", `/api/ordering/${storeId}/preview`, payload())).json()); }
+    try {
+      if (isSms) { const p = await (await apiRequest("POST", `/api/ordering/${storeId}/preview-sms`, payload())).json(); setPreview({ to: p.to, subject: "", body: p.text }); }
+      else setPreview(await (await apiRequest("POST", `/api/ordering/${storeId}/preview`, payload())).json());
+    }
     catch (e: any) { toast({ title: t.buildFail, description: e?.message, variant: "destructive" }); }
     finally { setBusy(false); }
   };
@@ -554,6 +561,16 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, onClose }: { 
       const r = await (await apiRequest("POST", `/api/ordering/${storeId}/send`, payload())).json();
       done();
       if (r.status === "sent") { toast({ title: t.sent, description: `${block.supplierName} · ${preview.to}` }); onClose(true); }
+      else toast({ title: t.sendFail, description: r.error, variant: "destructive" });
+    } catch (e: any) { toast({ title: t.sendFail, description: e?.message, variant: "destructive" }); }
+    finally { setBusy(false); }
+  };
+  const doSms = async () => {
+    setBusy(true);
+    try {
+      const r = await (await apiRequest("POST", `/api/ordering/${storeId}/send-sms`, payload())).json();
+      done();
+      if (r.status === "sent") { toast({ title: t.smsSent, description: `${block.supplierName} · ${block.orderTarget}` }); onClose(true); }
       else toast({ title: t.sendFail, description: r.error, variant: "destructive" });
     } catch (e: any) { toast({ title: t.sendFail, description: e?.message, variant: "destructive" }); }
     finally { setBusy(false); }
@@ -601,10 +618,11 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, onClose }: { 
           </div>
         ) : (
           <div className="space-y-2 text-sm">
-            {!block.robot && <p><span className="text-muted-foreground">{t.to}:</span> {preview.to ?? <span className="text-destructive">{t.noTo}</span>}</p>}
-            <p><span className="text-muted-foreground">{t.subject}:</span> {preview.subject}</p>
+            {isSms ? <p><span className="text-muted-foreground">{t.smsTo}:</span> {preview.to}</p>
+              : !block.robot && <p><span className="text-muted-foreground">{t.to}:</span> {preview.to ?? <span className="text-destructive">{t.noTo}</span>}</p>}
+            {!isSms && <p><span className="text-muted-foreground">{t.subject}:</span> {preview.subject}</p>}
             <pre className="whitespace-pre-wrap rounded-md border bg-muted/30 p-3 text-xs font-sans">{preview.body}</pre>
-            {!block.robot && <p className="text-[11px] text-muted-foreground">{t.fromNote}</p>}
+            {!block.robot && <p className="text-[11px] text-muted-foreground">{isSms ? t.smsNote : t.fromNote}</p>}
             <div>
               <p className="text-xs mb-1">{t.note}</p>
               <Textarea rows={2} value={note} onChange={e => setNote(e.target.value)} onBlur={() => { if (preview) doPreview(); }} placeholder="e.g. Please deliver before 10am Friday" data-testid="input-order-note" />
@@ -625,7 +643,11 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, onClose }: { 
             <>
               <Button variant="outline" disabled={busy} onClick={() => setPreview(null)}>{t.back}</Button>
               <Button variant="outline" disabled={busy} onClick={copy} data-testid="button-order-copy">{t.copy}</Button>
-              {block.robot ? (
+              {isSms ? (
+                <Button disabled={busy || !preview.to} onClick={doSms} data-testid="button-order-sms">
+                  {busy && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />}{t.smsBtn}
+                </Button>
+              ) : block.robot ? (
                 <Button disabled={busy} onClick={doRobot} data-testid="button-order-robot">
                   {busy && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />}{t.robotBtn}
                 </Button>
@@ -777,6 +799,23 @@ function NeedsAction({ storeId, lang, robotSeenAt }: { storeId: string; lang: La
           {!["cancelling", "clearing"].includes(o.status) && <ResolveButtons storeId={storeId} order={o} lang={lang} />}
         </div>
       ))}
+    </div>
+  );
+}
+
+/** Owner only: is Crew's Guni number working (key accepted, texts in the last day), and a test text to the owner's phone. */
+function SmsStatus() {
+  const { toast } = useToast();
+  const { data } = useQuery<{ number: string; key: { ok: boolean; detail: string }; last24h: { sent: number; failed: number } }>({ queryKey: ["/api/sms/status"] });
+  if (!data) return null;
+  const test = async () => {
+    try { const r = await (await apiRequest("POST", "/api/sms/test")).json(); toast({ title: r.ok ? "Test text sent — check your phone" : "Test text failed", description: r.error, variant: r.ok ? undefined : "destructive" }); queryClient.invalidateQueries({ queryKey: ["/api/sms/status"] }); }
+    catch (e: any) { toast({ title: "Test text failed", description: e?.message, variant: "destructive" }); }
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-xs text-muted-foreground" data-testid="text-sms-status">
+      <span>Crew SMS {data.number} · {data.key.ok ? "key OK" : <span className="text-destructive">key not working ({data.key.detail})</span>} · last 24h: {data.last24h.sent} sent{data.last24h.failed ? `, ${data.last24h.failed} failed` : ""}</span>
+      <Button size="sm" variant="outline" className="h-7" onClick={test} data-testid="button-sms-test">Send me a test text</Button>
     </div>
   );
 }

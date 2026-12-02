@@ -289,15 +289,54 @@ export async function sendOrder(storeId: string, supplierId: string, lines: Orde
 }
 
 async function saveOrder(storeId: string, supplierId: string, mail: Awaited<ReturnType<typeof buildOrderEmail>>, note: string | null, senderId: string | null,
-  status: string, channel: string, site: string | null) {
+  status: string, channel: string, site: string | null, toPhone: string | null = null) {
   const [o] = ((await db.execute(sql`
-    INSERT INTO purchase_orders (store_id, supplier_id, status, channel, to_email, subject, body, note, sent_by, sent_at, robot_site)
-    VALUES (${storeId}, ${supplierId}, ${status}, ${channel}, ${channel === "email" ? mail.to : null}, ${mail.subject}, ${mail.body}, ${note?.trim() || null}, ${senderId}, ${status === "sent" ? sql`now()` : null}, ${site})
+    INSERT INTO purchase_orders (store_id, supplier_id, status, channel, to_email, to_phone, subject, body, note, sent_by, sent_at, robot_site)
+    VALUES (${storeId}, ${supplierId}, ${status}, ${channel}, ${channel === "email" ? mail.to : null}, ${toPhone}, ${mail.subject}, ${mail.body}, ${note?.trim() || null}, ${senderId}, ${status === "sent" ? sql`now()` : null}, ${site})
     RETURNING id`)) as any).rows;
   for (const i of mail.items) await db.execute(sql`
     INSERT INTO purchase_order_lines (order_id, product_id, name, sku, unit, qty, stock)
     VALUES (${o.id}, ${i.productId}, ${i.name}, ${i.sku}, ${i.unit}, ${i.qty}, ${i.stock})`);
   return o as { id: string };
+}
+
+// ── Text-message orders (Crew's Guni number) ───────────────────────────────
+
+/** The order as a short text: the supplier's own wording and codes, the store, the note, who sent it. */
+export function orderSmsText(mail: Awaited<ReturnType<typeof buildOrderEmail>>, note: string | null) {
+  const [, store] = /^Order - (.*) - [^-]+$/.exec(mail.subject) ?? [, ""];
+  const who = mail.body.split("\n").pop() ?? store;
+  return [
+    `Order for ${store}:`,
+    ...mail.items.map(i => `${i.qty} x ${i.unit ? `${i.unit} ` : ""}${i.name}${i.sku ? ` (${i.sku})` : ""}`),
+    ...(note?.trim() ? [`Note: ${note.trim()}`] : []),
+    `Thanks, ${who}. Please reply here to confirm.`,
+  ].join("\n");
+}
+
+/** Where this store texts the supplier (Settings → order by SMS). */
+async function smsTarget(storeId: string, supplierId: string) {
+  const [how] = ((await db.execute(sql`SELECT order_method, order_target FROM ordering_supplier_settings WHERE store_id = ${storeId} AND supplier_id = ${supplierId}`)) as any).rows;
+  return how?.order_method === "sms" && how.order_target ? (how.order_target as string) : null;
+}
+
+export async function previewOrderSms(storeId: string, supplierId: string, lines: OrderLineInput[], note: string | null, senderId: string | null) {
+  const mail = await buildOrderEmail(storeId, supplierId, lines, note, senderId);
+  return { to: await smsTarget(storeId, supplierId), text: orderSmsText(mail, note) };
+}
+
+/** Save the order, then text it. A failed text is kept (status failed) so nothing is lost. */
+export async function sendOrderSms(storeId: string, supplierId: string, lines: OrderLineInput[], note: string | null, senderId: string | null,
+  send: (to: string, text: string, ref: string) => Promise<{ ok: true } | { ok: false; error: string }>) {
+  const to = await smsTarget(storeId, supplierId);
+  if (!to) throw new Error("This supplier has no order phone number yet (Settings → order by SMS)");
+  const mail = await buildOrderEmail(storeId, supplierId, lines, note, senderId);
+  const text = orderSmsText(mail, note);
+  const o = await saveOrder(storeId, supplierId, { ...mail, body: text }, note, senderId, "sending", "sms", null, to);
+  const r = await send(to, text, o.id);
+  if (r.ok) { await db.execute(sql`UPDATE purchase_orders SET status = 'sent', sent_at = now() WHERE id = ${o.id}`); return { id: o.id, status: "sent" as const }; }
+  await db.execute(sql`UPDATE purchase_orders SET status = 'failed', error = ${r.error.slice(0, 500)} WHERE id = ${o.id}`);
+  return { id: o.id, status: "failed" as const, error: r.error };
 }
 
 // ── Website orders: the Mac order robot fills the supplier's cart ─────────
@@ -404,15 +443,15 @@ export async function setAutoPlace(storeId: string, supplierId: string, on: bool
 }
 
 /**
- * Every few minutes: robot orders a person must act on (failed, waiting in the cart, or the robot is off)
- * get an email to whoever sent it and the owner, again every 30 minutes until someone closes it.
+ * Every few minutes: robot orders a person must act on (failed, waiting in the cart, cancelled but still in the cart,
+ * or the robot is off) get a text to whoever sent it and the owner, again every 30 minutes until someone closes it.
+ * Quiet 10 pm – 6 am (Sydney): those wait for the morning.
  */
-export async function alertRobotOrders(send: (m: { to: string; subject: string; text: string }) => Promise<void>, appUrl: string) {
+export async function alertRobotOrders(send: (to: string, text: string, ref: string) => Promise<{ ok: boolean }>, quiet: boolean) {
+  if (quiet) return 0;
   const rows: any[] = ((await db.execute(sql`
-    SELECT o.id, o.status, o.error, o.note, o.robot_note, s.name AS supplier, st.name AS store, x.order_target, e.email AS sender_email,
-           (SELECT seen_at FROM order_robot_heartbeat WHERE id = 'mac') AS seen
+    SELECT o.id, o.status, s.name AS supplier, st.name AS store, e.phone AS sender_phone
     FROM purchase_orders o JOIN suppliers s ON s.id = o.supplier_id JOIN stores st ON st.id = o.store_id
-    LEFT JOIN ordering_supplier_settings x ON x.store_id = o.store_id AND x.supplier_id = o.supplier_id
     LEFT JOIN employees e ON e.id = o.sent_by
     WHERE o.channel = 'robot' AND o.created_at > now() - interval '7 days'
       AND (o.last_alert_at IS NULL OR o.last_alert_at < now() - make_interval(mins => ${ALERT_EVERY_MIN}))
@@ -421,26 +460,18 @@ export async function alertRobotOrders(send: (m: { to: string; subject: string; 
         OR (o.status IN ('queued', 'working', 'cancelling', 'clearing') AND o.created_at < now() - make_interval(mins => ${ROBOT_DOWN_MIN})
             AND coalesce((SELECT seen_at FROM order_robot_heartbeat WHERE id = 'mac'), 'epoch') < now() - make_interval(mins => ${ROBOT_DOWN_MIN}))))`)) as any).rows;
   if (!rows.length) return 0;
-  const owners = ((await db.execute(sql`SELECT email FROM employees WHERE role = 'ADMIN' AND email IS NOT NULL`)) as any).rows.map((r: any) => r.email as string);
+  const owners = ((await db.execute(sql`SELECT phone FROM employees WHERE role = 'ADMIN' AND phone IS NOT NULL`)) as any).rows.map((r: any) => r.phone as string);
   for (const o of rows) {
-    const lines = ((await db.execute(sql`SELECT sku, name, qty FROM purchase_order_lines WHERE order_id = ${o.id} ORDER BY name`)) as any).rows;
-    const why = o.status === "cancel_failed" ? `This order was cancelled in Crew, but the robot could not take it out of the supplier's cart: ${o.robot_note ?? "unknown problem"}. Remove those items on the supplier site, then press "Cart emptied" in Crew.`
-      : o.status === "cancelling" || o.status === "clearing" ? "This order was cancelled in Crew, but the order robot (the Mac) is not answering, so its items are still in the supplier's cart."
-      : o.status === "in_cart" ? "It is in the supplier's cart, but nobody has pressed their order button yet."
-      : o.status === "failed" ? `The order robot could not finish it: ${o.error ?? "unknown problem"}`
-      : "The order robot (the Mac) is not answering, so this order has not been added.";
-    const text = [
-      o.status.startsWith("cancel") || o.status === "clearing" ? `${o.store} · ${o.supplier}: cancelled order still in the supplier's cart.` : `${o.store} · ${o.supplier}: this order is NOT placed yet.`, why, ``,
-      `What to do: open Crew → Ordering → ${o.supplier}. Press "Ordered on site" once it is ordered, "Try robot again", or "Cancel".`,
-      `${appUrl}/admin/ordering`, ``,
-      ...(o.order_target ? [`Supplier site: ${o.order_target}`, ``] : []),
-      `Items:`, ...lines.map((l: any) => `- ${Number(l.qty)} x ${l.name} (code ${l.sku ?? "-"})`),
-      ...(o.note ? [``, `Note: ${o.note}`] : []),
-      ``, `You will get this again every ${ALERT_EVERY_MIN} minutes until the order is closed in Crew.`,
-    ].join("\n");
-    const to = Array.from(new Set([o.sender_email, ...owners].filter((x): x is string => !!x && validEmail(x))));
+    // one short text (fits one SMS): what is wrong + where to fix it
+    const what = o.status === "cancel_failed" ? "cancelled, but still in their cart — remove it on their site"
+      : o.status === "cancelling" || o.status === "clearing" ? "cancelled, but the order robot is off — still in their cart"
+      : o.status === "in_cart" ? "in their cart, order button not pressed yet"
+      : o.status === "failed" ? "the robot could not add it — order by hand"
+      : "the order robot is off — not added, order by hand";
+    const text = `[Crew] ${o.store} ${o.supplier} order: ${what}. Crew > Order. Repeats every ${ALERT_EVERY_MIN} min until sorted.`;
+    const to = Array.from(new Set([o.sender_phone, ...owners].filter((x): x is string => !!x)));
     let sent = false;
-    for (const addr of to) { try { await send({ to: addr, subject: `Action needed: ${o.supplier} order (${o.store})`, text }); sent = true; } catch (e) { console.error("robot alert mail failed", e); } }
+    for (const p of to) if ((await send(p, text, o.id)).ok) sent = true;
     if (sent) await db.execute(sql`UPDATE purchase_orders SET last_alert_at = now() WHERE id = ${o.id}`);
   }
   return rows.length;

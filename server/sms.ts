@@ -1,77 +1,76 @@
-// GuniSMS adapter — thin, single-function.
-//
-// The user has an existing GuniSMS account. Once they paste the API spec
-// (endpoint URL, auth header, request body shape), fill in `callGuniSms`.
-// Until then the adapter returns `{ ok: false, error: "not configured" }`
-// so callers can fall back to manual link sharing.
+// Guni SMS (gunisms.com.au) — Crew sends from its own dedicated number. The Guni account is shared with
+// DSMall: never change the account's default sender or webhooks from here, and keep sending small (daily cap).
+import { sql } from "drizzle-orm";
+import { db } from "./db";
 
 type SmsResult = { ok: true; id?: string } | { ok: false; error: string };
 
-const GUNISMS_API_URL = process.env.GUNISMS_API_URL || "";
-const GUNISMS_API_KEY = process.env.GUNISMS_API_KEY || "";
-const GUNISMS_SENDER_ID = process.env.GUNISMS_SENDER_ID || "";
+const API = "https://api.gunisms.com.au/api/v1";
+const KEY = () => process.env.GUNI_API_KEY || process.env.GUNISMS_API_KEY || "";
+/** Crew's own Guni number (DSMall uses a different one) */
+export const CREW_SMS_NUMBER = process.env.CREW_SMS_NUMBER || "61485834235";
+/** protects the shared Guni credit (DSMall's texts stop if it runs out) */
+const DAILY_CAP = Number(process.env.CREW_SMS_DAILY_CAP || 60);
+
+/** AU mobile → Guni's form 614XXXXXXXX, or null. */
+export function auMobile(raw: string | null | undefined): string | null {
+  let d = (raw ?? "").replace(/\D/g, "");
+  if (d.startsWith("610")) d = "61" + d.slice(3);
+  else if (d.startsWith("0")) d = "61" + d.slice(1);
+  else if (d.startsWith("4") && d.length === 9) d = "61" + d;
+  return /^614\d{8}$/.test(d) ? d : null;
+}
+/** kept for older callers */
+export const normalizeAuPhone = (raw: string | null | undefined) => { const m = auMobile(raw); return m ? `+${m}` : null; };
+
+export const smsConfigured = () => !!KEY();
+
+/** Is the key accepted? (no text is sent) */
+export async function checkSmsKey(): Promise<{ ok: boolean; detail: string }> {
+  if (!KEY()) return { ok: false, detail: "GUNI_API_KEY is not set" };
+  try {
+    const r = await fetch(`${API}/user/token/verify`, { headers: { Authorization: `Bearer ${KEY()}` }, signal: AbortSignal.timeout(10_000) });
+    const j: any = await r.json().catch(() => ({}));
+    return { ok: r.ok && j?.success !== false, detail: `${r.status} ${j?.message ?? ""}`.trim() };
+  } catch (e: any) { return { ok: false, detail: e?.message ?? String(e) } }
+}
 
 /**
- * Normalise AU mobile numbers to E.164 (+61...). Rejects obvious non-mobiles
- * (AU mobiles start with 04 locally → 614 in E.164). Returns null when the
- * input doesn't match.
+ * Send one text from Crew's number and log it. kind: why (order, alert, onboarding…), ref: e.g. an order id.
+ * Never throws; returns ok:false with the reason.
  */
-export function normalizeAuPhone(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  const digits = raw.replace(/\D/g, "");
-  if (!digits) return null;
-
-  // Already E.164-looking AU mobile: 61xxxxxxxxx (11 digits)
-  if (digits.startsWith("61") && digits.length === 11 && digits[2] === "4") {
-    return `+${digits}`;
-  }
-  // Local AU mobile: 04xxxxxxxx (10 digits)
-  if (digits.startsWith("04") && digits.length === 10) {
-    return `+61${digits.slice(1)}`;
-  }
-  // 4xxxxxxxx (9 digits, leading 0 dropped in some inputs)
-  if (digits.startsWith("4") && digits.length === 9) {
-    return `+61${digits}`;
-  }
-  return null;
-}
-
-async function callGuniSms(to: string, body: string): Promise<SmsResult> {
-  if (!GUNISMS_API_KEY || !GUNISMS_API_URL) {
-    return { ok: false, error: "not configured" };
-  }
-
+export async function sendSms(to: string, body: string, kind = "other", ref: string | null = null): Promise<SmsResult> {
+  const phone = auMobile(to);
+  const log = async (status: string, error: string | null, id: string | null) => {
+    await db.execute(sql`INSERT INTO sms_log (direction, phone, body, kind, ref, status, error, provider_id) VALUES ('out', ${phone ?? to}, ${body}, ${kind}, ${ref}, ${status}, ${error}, ${id})`).catch(e => console.error("sms_log failed", e));
+  };
+  if (!phone) { await log("failed", "not an Australian mobile", null); return { ok: false, error: `Not an Australian mobile number: ${to}` }; }
+  if (!KEY()) { await log("failed", "not configured", null); return { ok: false, error: "SMS is not set up (GUNI_API_KEY)" }; }
+  const [c] = ((await db.execute(sql`SELECT count(*)::int AS n FROM sms_log WHERE direction = 'out' AND status = 'sent'
+    AND (created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Australia/Sydney')::date = (now() AT TIME ZONE 'Australia/Sydney')::date`)) as any).rows;
+  if (Number(c?.n) >= DAILY_CAP) { await log("failed", "daily cap", null); return { ok: false, error: `Daily SMS limit (${DAILY_CAP}) reached — protects the shared Guni credit` }; }
   try {
-    // Placeholder request shape. Replace with the real GuniSMS contract once
-    // the user provides the spec (endpoint, auth header, field names).
-    const res = await fetch(GUNISMS_API_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${GUNISMS_API_KEY}`,
-      },
-      body: JSON.stringify({
-        to,
-        message: body,
-        ...(GUNISMS_SENDER_ID ? { sender: GUNISMS_SENDER_ID } : {}),
-      }),
+    const r = await fetch(`${API}/gateway`, {
+      method: "POST", headers: { Authorization: `Bearer ${KEY()}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ sender: CREW_SMS_NUMBER, message: body, contacts: [phone] }), signal: AbortSignal.timeout(15_000),
     });
-
-    if (!res.ok) {
-      const text = await res.text().catch(() => "");
-      return { ok: false, error: `GuniSMS ${res.status}: ${text.slice(0, 200)}` };
+    const j: any = await r.json().catch(() => ({}));
+    if (r.ok && j?.status === true) {
+      const id = j?.data?.queueResponse?.[0]?.MessageId ?? null;
+      await log("sent", null, id);
+      return { ok: true, id: id ?? undefined };
     }
-    const data = (await res.json().catch(() => ({}))) as { id?: string; messageId?: string };
-    return { ok: true, id: data.id ?? data.messageId };
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    const err = `Guni ${r.status}: ${j?.message ?? JSON.stringify(j).slice(0, 200)}`;
+    await log("failed", err, null);
+    return { ok: false, error: err };
+  } catch (e: any) {
+    await log("failed", e?.message ?? String(e), null);
+    return { ok: false, error: e?.message ?? String(e) };
   }
 }
 
-export async function sendSms(to: string, body: string): Promise<SmsResult> {
-  const normalized = normalizeAuPhone(to);
-  if (!normalized) {
-    return { ok: false, error: `Invalid AU mobile number: ${to}` };
-  }
-  return callGuniSms(normalized, body);
+/** Sydney 10 pm – 6 am: alerts wait for the morning. */
+export function quietHours(now = new Date()) {
+  const h = Number(new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Sydney", hour: "numeric", hourCycle: "h23" }).format(now));
+  return h >= 22 || h < 6;
 }

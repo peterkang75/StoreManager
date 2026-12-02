@@ -22,7 +22,7 @@ import { startAutoPaySweep } from "./autoPay";
 import { syncProducts, startProductSync, listProducts, productHistory, createManualProduct, addManualPrice, updateProduct, listGroups, createGroup, renameGroup, deleteGroup, suggestGroups, hiddenSuggestions, setSuggestionHidden } from "./productStore";
 import { fetchLinkedPdfs, backfillLinkedPdfs } from "./linkedPdf";
 import { gmailConfigured, gmailAuthUrl, gmailCallback, gmailDisconnect, gmailStatus, pollGmail, startGmailPoll, backfillGmail, claimMessageId } from "./gmailInbox";
-import { orderingSheet, orderingPerms, pinItem, setPhoto, queueRobotOrder, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, setAutoPlace, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
+import { orderingSheet, orderingPerms, pinItem, setPhoto, queueRobotOrder, previewOrderSms, sendOrderSms, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, setAutoPlace, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
 import { sendPlainEmail } from "./mailer";
 import {
   insertStoreSchema,
@@ -61,6 +61,7 @@ function clampGstRate(value: number): number {
 }
 import multer from "multer";
 import crypto from "crypto";
+import { sendSms, smsConfigured, checkSmsKey, quietHours, CREW_SMS_NUMBER } from "./sms";
 import path from "path";
 import fs from "fs";
 import bcrypt from "bcryptjs";
@@ -497,9 +498,8 @@ export async function registerRoutes(
       const origin = `${req.protocol}://${req.get("host")}`;
       const url = `${origin}/m/onboarding/${active.token}`;
 
-      const { sendSms } = await import("./sms.js");
       const body = `Hi ${candidate.name}, welcome aboard! Complete your onboarding here: ${url} (expires in 14 days).`;
-      const smsResult = await sendSms(candidate.phone, body);
+      const smsResult = await sendSms(candidate.phone, body, "onboarding", null);
 
       res.json({
         ok: smsResult.ok,
@@ -4641,6 +4641,19 @@ export async function registerRoutes(
     try { res.json(await sendOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, sendPlainEmail)); }
     catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });
+  // text-message orders from Crew's own number
+  app.post("/api/ordering/:storeId/preview-sms", async (req: Request, res: Response) => {
+    const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
+    const input = orderInput(req.body); if (!input) return res.status(400).json({ error: "supplierId and lines [{productId, qty ≥ 0}] are required" });
+    try { res.json(await previewOrderSms(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null)); }
+    catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
+  });
+  app.post("/api/ordering/:storeId/send-sms", async (req: Request, res: Response) => {
+    const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
+    const input = orderInput(req.body); if (!input) return res.status(400).json({ error: "supplierId and lines [{productId, qty ≥ 0}] are required" });
+    try { res.json(await sendOrderSms(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, (to, text, ref) => sendSms(to, text, "order", ref))); }
+    catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
+  });
   // the manager copied the order into Ordermentum / a text: keep it for invoice matching
   app.post("/api/ordering/:storeId/record", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
@@ -4668,8 +4681,25 @@ export async function registerRoutes(
     if (typeof req.body?.supplierId !== "string" || typeof req.body?.on !== "boolean") return res.status(400).json({ error: "supplierId and on are required" });
     try { await setAutoPlace(req.params.storeId, req.body.supplierId, req.body.on); res.json({ ok: true }); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
-  // robot orders a person must act on: the red band in Crew. Email alerts are off (the owner can't see mail quickly);
-  // shortcut: alertRobotOrders() is kept to send by SMS once SMS is set up — call it from a timer again then.
+  // robot orders a person must act on: the red band in Crew + a text (Crew's Guni number) every 30 min until sorted
+  setInterval(() => {
+    if (!smsConfigured()) return;
+    alertRobotOrders((to, text, ref) => sendSms(to, text, "robot-alert", ref), quietHours()).catch(e => console.error("robot alerts failed", e));
+  }, 5 * 60_000).unref();
+  // owner: is the Guni key accepted, and how many texts today (no text is sent)
+  app.get("/api/sms/status", async (req: Request, res: Response) => {
+    if (req.user?.role !== "ADMIN") return res.status(403).json({ error: "FORBIDDEN_ADMIN_ONLY" });
+    const [n] = ((await db.execute(sql`SELECT count(*) FILTER (WHERE status = 'sent')::int AS sent, count(*) FILTER (WHERE status = 'failed')::int AS failed
+      FROM sms_log WHERE direction = 'out' AND created_at > now() - interval '24 hours'`)) as any).rows;
+    res.json({ number: CREW_SMS_NUMBER, key: await checkSmsKey(), last24h: n });
+  });
+  // owner: one test text to their own phone
+  app.post("/api/sms/test", async (req: Request, res: Response) => {
+    if (req.user?.role !== "ADMIN") return res.status(403).json({ error: "FORBIDDEN_ADMIN_ONLY" });
+    const [me] = ((await db.execute(sql`SELECT phone FROM employees WHERE id = ${req.user.id}`)) as any).rows;
+    if (!me?.phone) return res.status(400).json({ error: "No phone on your employee record" });
+    res.json(await sendSms(me.phone, "[Crew] Test text from Crew's own number. Replies to this number will come back to Crew.", "test", null));
+  });
   // the robot itself (no login: ORDER_ROBOT_TOKEN in the Authorization header)
   const robotOk = (req: Request) => {
     const want = process.env.ORDER_ROBOT_TOKEN ?? "", got = (req.headers.authorization ?? "").replace(/^Bearer /, "");

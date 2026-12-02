@@ -412,6 +412,11 @@ const STATEMENTS: string[] = [
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS last_alert_at timestamp`,
   // why the robot could not take a cancelled order back out of the cart (error keeps the cancel reason)
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS robot_note text`,
+  // every text Crew sends or receives (Guni, Crew's own number)
+  `CREATE TABLE IF NOT EXISTS sms_log (id varchar PRIMARY KEY DEFAULT gen_random_uuid(), direction text NOT NULL, phone text NOT NULL, body text NOT NULL,
+     kind text, ref varchar, status text, error text, provider_id text, created_at timestamptz NOT NULL DEFAULT now())`,
+  `CREATE INDEX IF NOT EXISTS sms_log_created ON sms_log (created_at DESC)`,
+  `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS to_phone text`,
   // owner switch per supplier: the robot also presses the supplier's order button (off until the script has proved itself)
   `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS robot_auto_place boolean NOT NULL DEFAULT false`,
   `CREATE TABLE IF NOT EXISTS order_robot_heartbeat (id text PRIMARY KEY, seen_at timestamptz NOT NULL DEFAULT now(), info text)`,
