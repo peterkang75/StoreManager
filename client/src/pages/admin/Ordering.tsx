@@ -15,7 +15,7 @@ import { formatPack, type Pack } from "@shared/packSize";
 import { suggestQty } from "@shared/orderQty";
 
 type Item = {
-  productId: string; photoUrl: string | null; price: number | null; prevQty: number | null; name: string; officialName: string | null; unit: string | null; groupName: string | null; lastDate: string | null; lastOrdered: string | null; pinnedOn: string | null; pack: Pack | null;
+  productId: string; photoUrl: string | null; price: number | null; orderUnit: string | null; staffPer: number | null; prevQty: number | null; name: string; officialName: string | null; unit: string | null; groupName: string | null; lastDate: string | null; lastOrdered: string | null; pinnedOn: string | null; pack: Pack | null;
   termWeekly: number | null; holidayWeekly: number | null; hintTerm: number | null; hintHoliday: number | null;
   stock: number | null; stockAt: string | null; stockBy: string | null;
 };
@@ -38,6 +38,14 @@ const unitLabel = (unit: string | null, name: string) => {
   return UNIT_WORDS[u] ?? u;
 };
 const num = (s: string) => (s.trim() === "" ? null : Number(s));
+// staff order in their own unit (e.g. Fillet); the supplier gets whole units of theirs (2 fillets = 1 fish)
+const itemUnit = (it: { unit: string | null; staffPer: number | null; officialName?: string | null; name: string }) => (it.staffPer ? it.unit ?? "" : unitLabel(it.unit, it.officialName ?? it.name));
+const toSupplier = (it: { unit: string | null; staffPer: number | null; orderUnit: string | null }, q: string) => {
+  const n = Number(q);
+  if (!it.staffPer || !(n > 0)) return "";
+  const k = Math.ceil(n / it.staffPer - 1e-9);
+  return k * it.staffPer !== n ? `→ ${k * it.staffPer} ${it.unit ?? ""} = ${k} ${it.orderUnit ?? ""}` : `= ${k} ${it.orderUnit ?? ""}`;
+};
 
 // Owner's screen is Korean, the staff portal English.
 const T = {
@@ -368,8 +376,8 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                       <p className="leading-snug">{it.name}</p>
                       {it.officialName && <p className="text-[11px] leading-snug text-muted-foreground">{it.officialName}</p>}
                       <p className="text-[11px] text-muted-foreground">
-                        {unitLabel(it.unit, it.officialName ?? it.name).toUpperCase()}{it.pack ? ` · ${formatPack(it.pack)}` : ""}
-                        {mode === "order" && it.price != null && ` · ${money(it.price)}/${unitLabel(it.unit, it.officialName ?? it.name)}`}
+                        {itemUnit(it).toUpperCase()}{it.pack ? ` · ${formatPack(it.pack)}` : ""}{it.staffPer ? ` · ${it.staffPer} = 1 ${it.orderUnit ?? ""}` : ""}
+                        {mode === "order" && it.price != null && ` · ${it.staffPer ? "≈" : ""}${money(it.price)}/${itemUnit(it)}`}
                       </p>
                     </div>
                     {mode === "order" && perms.canOrder && (
@@ -382,9 +390,10 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                           <Input className="h-10 w-14 px-1 text-center text-base font-semibold" inputMode="decimal" value={q}
                             onChange={e => setOrderQty(o => ({ ...o, [it.productId]: e.target.value }))} data-testid={`input-order-qty-${it.productId}`} />
                           <span className="h-4 font-normal text-muted-foreground">{it.price != null && Number(q) > 0 ? money(it.price * Number(q)) : ""}</span>
+                          {it.staffPer ? <span className="whitespace-nowrap font-normal text-muted-foreground">{toSupplier(it, q)}</span> : null}
                         </label>
-                        {/* the unit the supplier sells it in, as on the invoice */}
-                        <span className="w-7 pt-7 text-xs text-muted-foreground">{unitLabel(it.unit, it.officialName ?? it.name)}</span>
+                        {/* the unit staff order in: the invoice unit, or their own (e.g. Fillet) */}
+                        <span className="min-w-7 pt-7 text-xs text-muted-foreground">{itemUnit(it)}</span>
                       </div>
                     )}
                     {mode === "order" && !perms.canOrder && (
@@ -458,7 +467,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
         </Dialog>
       )}
       {ask && (() => {
-        const u = unitLabel(ask.it.unit, ask.it.officialName ?? ask.it.name);
+        const u = itemUnit(ask.it);
         const weekly = weeklyOf(ask.it);
         const v = num(ask.stock);
         const sug = v != null && v >= 0 ? suggestQty(weekly, ask.b.coverWeeks, v) : null;
@@ -576,6 +585,7 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, onClose }: { 
                     <Input className="h-9 w-20 text-right" inputMode="decimal" value={qty[i.productId] ?? ""}
                       onChange={e => { setQty(q => ({ ...q, [i.productId]: e.target.value })); setPreview(null); }} data-testid={`input-order-qty-${i.productId}`} />
                     <span className="w-10 text-xs text-muted-foreground">{i.unit || "EA"}</span>
+                    {i.staffPer ? <span className="text-xs text-muted-foreground">{toSupplier(i, qty[i.productId] ?? "")}</span> : null}
                   </span>
                 </label>
               ))}

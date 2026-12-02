@@ -17,7 +17,8 @@ import { formatPack, type Pack, type PackUnit } from "@shared/packSize";
 import { Checkbox } from "@/components/ui/checkbox";
 
 type ProductRow = {
-  id: string; supplierId: string; supplierName: string; name: string; nickname: string | null; photoUrl: string | null; brand: string | null; sku: string | null;
+  id: string; supplierId: string; supplierName: string; name: string; nickname: string | null; photoUrl: string | null;
+  conv: { staffUnit: string | null; staffPer: number | null; orderUnit: string | null; weighed: boolean; unitKg: number | null }; brand: string | null; sku: string | null;
   unit: string | null; kind: "goods" | "fee"; hidden: boolean; source: "invoice" | "manual";
   lastPrice: number | null; lastDate: string | null; prevPrice: number | null; buyCount: number; avgQty: number | null; storeIds: string[];
   groupId: string | null; groupName: string | null; pack: Pack | null; packAuto: boolean; perUnitPrice: number | null;
@@ -237,6 +238,13 @@ function ProductDialog({ id, row, onClose }: { id: string; row: ProductRow | nul
   const [packUnit, setPackUnit] = useState<PackUnit>(row?.pack?.unit ?? "ea");
   const [price, setPrice] = useState(""); const [date, setDate] = useState(""); const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  // staff unit ≠ supplier unit ≠ invoice unit (e.g. salmon: Fillet / Fish / kg)
+  const [sku, setSku] = useState(row?.sku ?? "");
+  const [staffUnit, setStaffUnit] = useState(row?.conv.staffUnit ?? "");
+  const [staffPer, setStaffPer] = useState(row?.conv.staffPer == null ? "" : String(row.conv.staffPer));
+  const [orderUnit, setOrderUnit] = useState(row?.conv.orderUnit ?? "");
+  const [weighed, setWeighed] = useState(row?.conv.weighed ?? false);
+  const [unitKg, setUnitKg] = useState(row?.conv.unitKg == null ? "" : String(row.conv.unitKg));
   const points = useMemo(() => history.filter(h => h.unitPrice != null).map(h => ({ date: h.date, unitPrice: h.unitPrice })), [history]);
 
   const save = async () => {
@@ -249,7 +257,8 @@ function ProductDialog({ id, row, onClose }: { id: string; row: ProductRow | nul
       }
       const pack = packQty.trim() === "" ? null : { qty: Number(packQty), unit: packUnit };
       if (pack && !(pack.qty > 0)) { toast({ title: "포장 수량을 0보다 큰 숫자로 넣어 주세요", variant: "destructive" }); setBusy(false); return; }
-      await apiRequest("PATCH", `/api/products/${id}`, { name: name.trim() !== (row?.name ?? "") ? name : undefined, nickname, brand, unit, hidden, kind: fee ? "fee" : "goods", groupId: gid, pack });
+      await apiRequest("PATCH", `/api/products/${id}`, { name: name.trim() !== (row?.name ?? "") ? name : undefined, nickname, brand, unit, hidden, kind: fee ? "fee" : "goods", groupId: gid, pack,
+        sku, conv: { staffUnit, staffPer: staffPer.trim() || null, orderUnit, weighed, unitKg: unitKg.trim() || null } });
       invalidateProducts(); toast({ title: "저장했습니다" }); onClose();
     } catch (e: any) { toast({ title: "저장에 실패했습니다", description: e?.message, variant: "destructive" }); }
     finally { setBusy(false); }
@@ -294,6 +303,18 @@ function ProductDialog({ id, row, onClose }: { id: string; row: ProductRow | nul
           <div><Label>상품명 (공급처 이름)</Label><Input value={name} onChange={e => setName(e.target.value)} /></div>
           <div><Label>브랜드</Label><Input value={brand} onChange={e => setBrand(e.target.value)} placeholder="예: Birch & Waite" /></div>
           <div><Label>단위</Label><Input value={unit} onChange={e => setUnit(e.target.value)} placeholder="예: EA, KG, CTN" /></div>
+          <div><Label>공급처 품목 코드 (로봇이 이 코드로 찾음)</Label><Input value={sku} onChange={e => setSku(e.target.value)} placeholder="예: FWASCUTTX1" data-testid="input-product-sku" /></div>
+          <div className="sm:col-span-2 rounded-md border p-3 space-y-2">
+            <p className="text-sm font-medium">직원 주문 단위 <span className="text-xs font-normal text-muted-foreground">— 직원이 세는 단위가 공급처와 다를 때만 (예: 연어는 필렛으로 세고, 마리로 주문, kg로 청구)</span></p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div><Label className="text-xs">직원 단위</Label><Input value={staffUnit} onChange={e => setStaffUnit(e.target.value)} placeholder="Fillet" data-testid="input-staff-unit" /></div>
+              <div><Label className="text-xs">공급처 1개 = 직원 단위</Label><Input value={staffPer} onChange={e => setStaffPer(e.target.value)} inputMode="decimal" placeholder="2" data-testid="input-staff-per" /></div>
+              <div><Label className="text-xs">공급처 단위</Label><Input value={orderUnit} onChange={e => setOrderUnit(e.target.value)} placeholder="Fish" data-testid="input-order-unit" /></div>
+              <div><Label className="text-xs">공급처 1개 평균 kg</Label><Input value={unitKg} onChange={e => setUnitKg(e.target.value)} inputMode="decimal" placeholder="4.5" disabled={!weighed} data-testid="input-unit-kg" /></div>
+            </div>
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={weighed} onChange={e => setWeighed(e.target.checked)} data-testid="checkbox-weighed" /> 인보이스는 무게(kg)로 청구됨</label>
+            <p className="text-[11px] text-muted-foreground">비워 두면 인보이스 단위 그대로 주문합니다.</p>
+          </div>
           <div>
             <Label>품목 묶음</Label>
             <Select value={groupId} onValueChange={setGroupId}>

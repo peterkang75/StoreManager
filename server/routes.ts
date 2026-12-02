@@ -4478,7 +4478,16 @@ export async function registerRoutes(
     try {
       const b = req.body ?? {};
       if (b.kind !== undefined && b.kind !== "goods" && b.kind !== "fee") return res.status(400).json({ error: "kind must be goods or fee" });
+      // conv: staff unit vs supplier unit vs invoice unit (all or nothing; staffPer empty = off)
+      const pos = (v: any) => (v === null || v === "" || v === undefined ? null : Number(v) > 0 && Number(v) < 1000 ? Number(v) : NaN);
+      const conv = b.conv === undefined ? undefined : {
+        staffUnit: String(b.conv?.staffUnit ?? "").trim().slice(0, 30) || null, staffPer: pos(b.conv?.staffPer),
+        orderUnit: String(b.conv?.orderUnit ?? "").trim().slice(0, 30) || null, weighed: b.conv?.weighed === true, unitKg: pos(b.conv?.unitKg) };
+      if (conv && (Number.isNaN(conv.staffPer) || Number.isNaN(conv.unitKg) || (conv.staffPer && !conv.staffUnit) || (conv.weighed && conv.staffPer && !conv.unitKg)))
+        return res.status(400).json({ error: "Staff unit needs a name and a number above 0; weighed items need the usual kg" });
       await updateProduct(req.params.id, {
+        sku: b.sku === undefined ? undefined : (String(b.sku ?? "").trim().slice(0, 60) || null),
+        conv: conv as any,
         name: typeof b.name === "string" && b.name.trim() ? b.name.trim() : undefined,
         nickname: b.nickname === undefined ? undefined : (String(b.nickname ?? "").trim() || null),
         brand: b.brand === undefined ? undefined : (b.brand || null),

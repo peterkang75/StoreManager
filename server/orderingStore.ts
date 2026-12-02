@@ -6,6 +6,7 @@ import { parsePack } from "@shared/packSize";
 import { coverDays } from "@shared/orderQty";
 import { seal, unseal } from "./gmailInbox";
 import { robotSite, robotSiteOf } from "@shared/orderRobot";
+import { staffToOrder, orderToStaff, invoiceToStaff, priceToStaff, type UnitConv } from "@shared/orderUnits";
 
 // Ordering stage C-1/2: per store, how much of each product is used a week in
 // school term and in holidays (in the product's invoice unit: boxes, bottles…),
@@ -16,6 +17,8 @@ const sydneyToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Australi
 const addDays = (d: string, n: number) => { const t = new Date(`${d}T00:00:00Z`); t.setUTCDate(t.getUTCDate() + n); return t.toISOString().slice(0, 10); };
 const monday = (d: string) => addDays(d, -((new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7));
 
+const convOf = (r: any): UnitConv => ({ staffUnit: r.staff_unit ?? null, staffPer: r.staff_per == null ? null : Number(r.staff_per), orderUnit: r.order_unit ?? null, weighed: !!r.weighed, unitKg: r.unit_kg == null ? null : Number(r.unit_kg) });
+
 export async function orderingSheet(storeId: string) {
   const holidays = (await storage.getSchoolHolidays()).map(h => ({ startDate: h.startDate, endDate: h.endDate }));
   const thisWeek = monday(sydneyToday());
@@ -24,6 +27,7 @@ export async function orderingSheet(storeId: string) {
   // goods this store has bought, plus any it has usage set for
   const rows: any[] = ((await db.execute(sql`
     SELECT p.id, p.supplier_id, s.name AS supplier_name, s.order_email, p.name, p.nickname, p.unit, p.raw_description, p.pack_qty, p.pack_unit, p.photo_url,
+           p.staff_unit, p.staff_per, p.order_unit, p.weighed, p.unit_kg,
            g.name AS group_name, u.term_weekly, u.holiday_weekly,
            st.qty AS stock_qty, st.counted_at::text AS stock_at, coalesce(nullif(ce.nickname, ''), ce.first_name) AS stock_by,
            (SELECT max(x.price_date)::text FROM product_prices x WHERE x.product_id = p.id AND x.store_id = ${storeId}) AS last_date,
@@ -115,13 +119,14 @@ export async function orderingSheet(storeId: string) {
   const gapFor = (supplierId: string) => Math.max(1, Math.round((cover.get(supplierId) ?? autoCover.get(supplierId) ?? 1) * 7));
   const coverFor = (supplierId: string) => coverDays(todayDow, orderDays.get(supplierId) ?? [], gapFor(supplierId)) / 7;
 
-  type Prev = { day: string; qty: Map<string, number> };
+  type Prev = { day: string; qty: Map<string, number>; fromCrew?: boolean };
   const bySupplier = (rows: any[]) => {
     const m = new Map<string, Prev>();
     for (const r of rows) (m.get(r.supplier_id) ?? m.set(r.supplier_id, { day: r.day, qty: new Map() }).get(r.supplier_id)!).qty.set(r.product_id, Number(r.qty));
     return m;
   };
   const inv = bySupplier(prevInvoice), crew = bySupplier(prevCrew);
+  crew.forEach(p => { p.fromCrew = true; });
   const prevOf = (supplierId: string): Prev | undefined => {
     const a = inv.get(supplierId), b = crew.get(supplierId);
     return b && (!a || b.day >= a.day) ? b : a;
@@ -134,14 +139,20 @@ export async function orderingSheet(storeId: string) {
       orderMethod: how.get(r.supplier_id)?.order_method ?? null, orderTarget: how.get(r.supplier_id)?.order_target ?? null, orderLogin: how.get(r.supplier_id)?.order_login ?? null, hasPassword: !!how.get(r.supplier_id)?.has_password,
       robot: how.get(r.supplier_id)?.order_method === "website" && !!robotSite(how.get(r.supplier_id)?.order_target), autoPlace: !!how.get(r.supplier_id)?.robot_auto_place,
       prevOrderDate: prevOf(r.supplier_id)?.day ?? null, items: [] }).get(r.supplier_id)!;
-    const unit = r.last_unit ?? r.unit;
+    const conv = convOf(r);
+    const staff = !!conv.staffPer; // staff count in their own unit (e.g. fillets); invoices are converted to it
+    const unit = staff ? conv.staffUnit : r.last_unit ?? r.unit;
     const h = hint(r.id);
+    const prev = prevOf(r.supplier_id), pq = prev?.qty.get(r.id);
+    const hintIn = (v: number | null) => (v == null || !staff ? v : (x => x == null ? null : Math.round(x * 10) / 10)(invoiceToStaff(v, conv, true)));
     sup.items.push({
-      productId: r.id, photoUrl: r.photo_url, price: r.last_price == null ? null : Number(r.last_price), lastOrdered: r.last_ordered, pinnedOn: r.pinned_on, prevQty: prevOf(r.supplier_id)?.qty.get(r.id) ?? null, name: r.nickname || r.name, officialName: r.nickname ? r.name : null, unit, groupName: r.group_name, lastDate: r.last_date,
-      pack: r.pack_qty > 0 && r.pack_unit ? { qty: Number(r.pack_qty), unit: r.pack_unit } : parsePack(r.raw_description ?? r.name, unit),
+      productId: r.id, photoUrl: r.photo_url, price: r.last_price == null ? null : priceToStaff(Number(r.last_price), conv), lastOrdered: r.last_ordered, pinnedOn: r.pinned_on,
+      prevQty: pq == null ? null : prev!.fromCrew ? orderToStaff(pq, conv) : invoiceToStaff(pq, conv), name: r.nickname || r.name, officialName: r.nickname ? r.name : null, unit, groupName: r.group_name, lastDate: r.last_date,
+      orderUnit: staff ? conv.orderUnit : null, staffPer: staff ? conv.staffPer : null,
+      pack: staff ? null : r.pack_qty > 0 && r.pack_unit ? { qty: Number(r.pack_qty), unit: r.pack_unit } : parsePack(r.raw_description ?? r.name, unit),
       termWeekly: r.term_weekly == null ? null : Number(r.term_weekly),
       holidayWeekly: r.holiday_weekly == null ? null : Number(r.holiday_weekly),
-      hintTerm: h.TERM, hintHoliday: h.HOLIDAY,
+      hintTerm: hintIn(h.TERM), hintHoliday: hintIn(h.HOLIDAY),
       stock: r.stock_qty == null ? null : Number(r.stock_qty), stockAt: r.stock_at, stockBy: r.stock_by,
     });
   }
@@ -221,7 +232,7 @@ export async function buildOrderEmail(storeId: string, supplierId: string, lines
   if (!wanted.length) throw new Error("Nothing to order");
   const ids = wanted.map(l => l.productId);
   const prods = new Map<string, any>(((await db.execute(sql`
-    SELECT p.id, coalesce(p.raw_description, p.name) AS name, p.sku, p.unit, -- the supplier's own wording, not the owner's rename
+    SELECT p.id, coalesce(p.raw_description, p.name) AS name, p.sku, p.unit, p.staff_unit, p.staff_per, p.order_unit, p.weighed, p.unit_kg, -- the supplier's own wording, not the owner's rename
            (SELECT x.unit FROM product_prices x WHERE x.product_id = p.id AND x.store_id = ${storeId} ORDER BY x.price_date DESC LIMIT 1) AS last_unit
     FROM supplier_products p WHERE p.supplier_id = ${supplierId} AND p.id IN (${sql.join(ids.map(id => sql`${id}`), sql`, `)})`)) as any).rows
     .map((r: any) => [r.id, r]));
@@ -233,7 +244,9 @@ export async function buildOrderEmail(storeId: string, supplierId: string, lines
   const today = new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Sydney", day: "numeric", month: "short", year: "numeric" }).format(new Date());
   const items = wanted.map(l => {
     const p = prods.get(l.productId);
-    return { productId: l.productId, name: p.name as string, sku: (p.sku as string | null) ?? null, unit: (p.last_unit ?? p.unit) as string | null, qty: l.qty, stock: l.stock ?? null };
+    const conv = convOf(p); // staff typed their unit (e.g. 4 fillets); the supplier gets theirs (2 fish)
+    return { productId: l.productId, name: p.name as string, sku: (p.sku as string | null) ?? null, unit: (conv.staffPer ? conv.orderUnit ?? p.unit : p.last_unit ?? p.unit) as string | null,
+      qty: staffToOrder(l.qty, conv), stock: l.stock ?? null };
   });
   const body = [
     `Hi ${sup.name},`,
@@ -450,7 +463,7 @@ export type OrderCheck = "pending" | "match" | "diff" | "no_items" | "unmatched"
 
 /** Ordered vs invoiced per product; prices (the owner's) only when withPrices. */
 async function compareOrder(o: any, withPrices: boolean) {
-  const lines: any[] = ((await db.execute(sql`SELECT product_id, name, unit, qty FROM purchase_order_lines WHERE order_id = ${o.id} ORDER BY name`)) as any).rows;
+  const lines: any[] = ((await db.execute(sql`SELECT l.product_id, l.name, l.unit, l.qty, coalesce(sp.weighed, false) AS weighed FROM purchase_order_lines l LEFT JOIN supplier_products sp ON sp.id = l.product_id WHERE l.order_id = ${o.id} ORDER BY l.name`)) as any).rows;
   if (!o.invoice_id) return { check: (o.match_mode === "manual" ? "unmatched" : "pending") as OrderCheck, lines: lines.map(l => ({ name: l.name, unit: l.unit, ordered: Number(l.qty), received: null, flags: [] })) };
   const got: any[] = ((await db.execute(sql`
     SELECT pp.product_id, p.name, pp.unit, sum(pp.qty) AS qty, max(pp.unit_price) AS price,
@@ -467,7 +480,8 @@ async function compareOrder(o: any, withPrices: boolean) {
     if (g) byProduct.delete(l.product_id);
     const ordered = Number(l.qty), received = g ? Number(g.qty ?? 0) : 0;
     const price = g?.price == null ? null : Number(g.price), prev = g?.prev == null ? null : Number(g.prev);
-    const flags = [...(received < ordered ? [received === 0 ? "missing" : "short"] : []), ...(received > ordered ? ["more"] : []), ...(price != null && prev != null && price > prev + 0.004 ? ["price_up"] : [])];
+    // weighed (e.g. 2 fish → 9.2 kg): the amounts are in different units, so only "missing" can be told
+    const flags = [...(l.weighed ? (received === 0 ? ["missing"] : []) : received < ordered ? [received === 0 ? "missing" : "short"] : []), ...(!l.weighed && received > ordered ? ["more"] : []), ...(price != null && prev != null && price > prev + 0.004 ? ["price_up"] : [])];
     out.push({ name: l.name, unit: l.unit, ordered, received, flags, ...(withPrices ? { price, prev } : {}) });
   }
   for (const g of Array.from(byProduct.values())) // came without being ordered

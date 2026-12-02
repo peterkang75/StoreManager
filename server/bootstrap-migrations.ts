@@ -293,6 +293,12 @@ const STATEMENTS: string[] = [
   `ALTER TABLE supplier_products ADD COLUMN IF NOT EXISTS nickname text`,
   // product photo any staff can add from the order screen; old files stay in uploads/
   `ALTER TABLE supplier_products ADD COLUMN IF NOT EXISTS photo_url text`,
+  // staff unit ≠ supplier unit ≠ invoice unit (Pearl salmon: fillet / whole fish / kg) — see shared/orderUnits.ts
+  `ALTER TABLE supplier_products ADD COLUMN IF NOT EXISTS staff_unit text`,
+  `ALTER TABLE supplier_products ADD COLUMN IF NOT EXISTS staff_per real`,
+  `ALTER TABLE supplier_products ADD COLUMN IF NOT EXISTS order_unit text`,
+  `ALTER TABLE supplier_products ADD COLUMN IF NOT EXISTS weighed boolean NOT NULL DEFAULT false`,
+  `ALTER TABLE supplier_products ADD COLUMN IF NOT EXISTS unit_kg real`,
   // suggested-group words the owner dismissed ("WHITE", "PAPER")
   `CREATE TABLE IF NOT EXISTS hidden_group_suggestions (
      word text PRIMARY KEY,

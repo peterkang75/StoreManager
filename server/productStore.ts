@@ -102,6 +102,7 @@ export async function listProducts(opts: { supplierId?: string; q?: string; incl
       FROM product_prices pp WHERE pp.unit_price IS NOT NULL)
     SELECT p.id, p.supplier_id, s.name AS supplier_name, p.name, p.nickname, p.brand, p.sku, p.unit, p.kind, p.hidden, p.source,
            p.group_id, g.name AS group_name, p.pack_qty, p.pack_unit, p.raw_description, p.photo_url,
+           p.staff_unit, p.staff_per, p.order_unit, p.weighed, p.unit_kg,
            last.unit_price AS last_price, last.price_date AS last_date, last.unit AS last_unit,
            (SELECT h2.unit_price FROM h h2 WHERE h2.product_id = p.id AND h2.rn > 1 AND abs(h2.unit_price - last.unit_price) > 0.004 ORDER BY h2.rn LIMIT 1) AS prev_price,
            (SELECT count(*)::int FROM product_prices x WHERE x.product_id = p.id) AS buy_count,
@@ -122,6 +123,7 @@ export async function listProducts(opts: { supplierId?: string; q?: string; incl
     const pack = owner ?? auto;
     return {
       id: r.id, supplierId: r.supplier_id, supplierName: r.supplier_name, name: r.name, nickname: r.nickname, brand: r.brand, sku: r.sku, photoUrl: r.photo_url as string | null,
+      conv: { staffUnit: r.staff_unit, staffPer: r.staff_per == null ? null : Number(r.staff_per), orderUnit: r.order_unit, weighed: !!r.weighed, unitKg: r.unit_kg == null ? null : Number(r.unit_kg) },
       unit, kind: r.kind, hidden: r.hidden, source: r.source, groupId: r.group_id, groupName: r.group_name,
       pack, packAuto: !owner && !!auto,
       lastPrice, lastDate: r.last_date,
@@ -165,7 +167,8 @@ export async function addManualPrice(productId: string, input: { price: number; 
     VALUES (${productId}, ${date}, ${input.price}, ${input.qty ?? null}, ${input.unit ?? null}, 'manual', ${input.note ?? null})`);
 }
 
-export async function updateProduct(productId: string, patch: { name?: string; nickname?: string | null; brand?: string | null; unit?: string | null; hidden?: boolean; kind?: "goods" | "fee"; groupId?: string | null; pack?: Pack | null }) {
+export async function updateProduct(productId: string, patch: { name?: string; nickname?: string | null; brand?: string | null; unit?: string | null; hidden?: boolean; kind?: "goods" | "fee"; groupId?: string | null; pack?: Pack | null;
+  sku?: string | null; conv?: { staffUnit: string | null; staffPer: number | null; orderUnit: string | null; weighed: boolean; unitKg: number | null } }) {
   await db.execute(sql`
     UPDATE supplier_products SET
       name = coalesce(${patch.name ?? null}, name),
@@ -178,6 +181,12 @@ export async function updateProduct(productId: string, patch: { name?: string; n
       group_id = CASE WHEN ${patch.groupId !== undefined} THEN ${patch.groupId ?? null} ELSE group_id END,
       pack_qty = CASE WHEN ${patch.pack !== undefined} THEN ${patch.pack?.qty ?? null}::real ELSE pack_qty END,
       pack_unit = CASE WHEN ${patch.pack !== undefined} THEN ${patch.pack?.unit ?? null} ELSE pack_unit END,
+      sku = CASE WHEN ${patch.sku !== undefined} THEN ${patch.sku ?? null} ELSE sku END,
+      staff_unit = CASE WHEN ${!!patch.conv} THEN ${patch.conv?.staffUnit ?? null} ELSE staff_unit END,
+      staff_per = CASE WHEN ${!!patch.conv} THEN ${patch.conv?.staffPer ?? null}::real ELSE staff_per END,
+      order_unit = CASE WHEN ${!!patch.conv} THEN ${patch.conv?.orderUnit ?? null} ELSE order_unit END,
+      weighed = CASE WHEN ${!!patch.conv} THEN ${patch.conv?.weighed ?? false} ELSE weighed END,
+      unit_kg = CASE WHEN ${!!patch.conv} THEN ${patch.conv?.unitKg ?? null}::real ELSE unit_kg END,
       updated_at = now()
     WHERE id = ${productId}`);
 }
