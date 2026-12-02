@@ -132,12 +132,14 @@ export async function orderingSheet(storeId: string) {
     return b && (!a || b.day >= a.day) ? b : a;
   };
 
-  const suppliers = new Map<string, { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; robot: boolean; autoPlace: boolean; prevOrderDate: string | null; items: any[] }>();
+  const suppliers = new Map<string, { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; robot: boolean; robotTest: boolean; autoPlace: boolean; prevOrderDate: string | null; items: any[] }>();
   for (const r of rows) {
     const sup = suppliers.get(r.supplier_id) ?? suppliers.set(r.supplier_id, { supplierId: r.supplier_id, supplierName: r.supplier_name, orderEmail: (how.get(r.supplier_id)?.order_method === "email" && how.get(r.supplier_id)?.order_target) || r.order_email || null, coverWeeks: coverFor(r.supplier_id), gapDays: gapFor(r.supplier_id), coverAuto: !cover.has(r.supplier_id) && autoCover.has(r.supplier_id),
       orderDays: orderDays.get(r.supplier_id) ?? [], placeDays: (how.get(r.supplier_id)?.place_days ?? []).map(Number),
       orderMethod: how.get(r.supplier_id)?.order_method ?? null, orderTarget: how.get(r.supplier_id)?.order_target ?? null, orderLogin: how.get(r.supplier_id)?.order_login ?? null, hasPassword: !!how.get(r.supplier_id)?.has_password,
-      robot: how.get(r.supplier_id)?.order_method === "website" && !!robotSite(how.get(r.supplier_id)?.order_target), autoPlace: !!how.get(r.supplier_id)?.robot_auto_place,
+      robot: how.get(r.supplier_id)?.order_method === "website" && !!robotSite(how.get(r.supplier_id)?.order_target),
+      // script written but not switched on for staff yet: the owner can try it
+      robotTest: how.get(r.supplier_id)?.order_method === "website" && !robotSite(how.get(r.supplier_id)?.order_target) && !!robotSiteOf(how.get(r.supplier_id)?.order_target), autoPlace: !!how.get(r.supplier_id)?.robot_auto_place,
       prevOrderDate: prevOf(r.supplier_id)?.day ?? null, items: [] }).get(r.supplier_id)!;
     const conv = convOf(r);
     const staff = !!conv.staffPer; // staff count in their own unit (e.g. fillets); invoices are converted to it
@@ -307,9 +309,9 @@ const ROBOT_DOWN_MIN = 10;    // no "alive" signal this long while orders wait â
 const ALERT_EVERY_MIN = 30;
 
 /** Staff hand a website order to the robot. Every line needs the supplier's code, so it never guesses by name. */
-export async function queueRobotOrder(storeId: string, supplierId: string, lines: OrderLineInput[], note: string | null, senderId: string | null) {
+export async function queueRobotOrder(storeId: string, supplierId: string, lines: OrderLineInput[], note: string | null, senderId: string | null, owner = false) {
   const [how] = ((await db.execute(sql`SELECT order_method, order_target FROM ordering_supplier_settings WHERE store_id = ${storeId} AND supplier_id = ${supplierId}`)) as any).rows;
-  const site = how?.order_method === "website" ? robotSite(how.order_target) : null;
+  const site = how?.order_method === "website" ? (owner ? robotSiteOf : robotSite)(how.order_target) : null; // the owner may try a script before staff get it
   if (!site) throw new Error("The order robot can't order from this supplier's website yet");
   const mail = await buildOrderEmail(storeId, supplierId, lines, note, senderId);
   const noCode = mail.items.filter(i => !i.sku?.trim());

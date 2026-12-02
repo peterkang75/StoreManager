@@ -19,7 +19,7 @@ type Item = {
   termWeekly: number | null; holidayWeekly: number | null; hintTerm: number | null; hintHoliday: number | null;
   stock: number | null; stockAt: string | null; stockBy: string | null;
 };
-type SupplierBlock = { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; robot: boolean; autoPlace: boolean; prevOrderDate: string | null; items: Item[] };
+type SupplierBlock = { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; robot: boolean; robotTest: boolean; autoPlace: boolean; prevOrderDate: string | null; items: Item[] };
 type Check = "pending" | "match" | "diff" | "no_items" | "unmatched";
 type CheckLine = { name: string; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null };
 type SentOrder = { id: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "in_cart" | "cancelled"; channel: "email" | "manual" | "robot"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null;
@@ -349,7 +349,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                         placeholder={b.hasPassword ? t.pwSaved : ""}
                         onBlur={e => { const v = e.target.value; if (v) { e.target.value = ""; saveHow(b, { password: v }); } }} data-testid={`input-order-password-${b.supplierId}`} />
                     </>)}
-                    {b.robot && isAdmin && (
+                    {(b.robot || b.robotTest) && isAdmin && (
                       <label className="col-span-full flex items-start gap-2 pt-1">
                         <input type="checkbox" className="mt-0.5" checked={b.autoPlace} data-testid={`checkbox-auto-place-${b.supplierId}`}
                           onChange={async e => { try { await apiRequest("PUT", `${key}/auto-place`, { supplierId: b.supplierId, on: e.target.checked }); refresh(); } catch (err) { fail(err); } }} />
@@ -496,7 +496,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
         );
       })()}
       {draft && sheet && (
-        <OrderDialog storeId={storeId} block={draft.block} lang={lang} initial={draft.qty} robotOnline={!!sheet.robotSeenAt && Date.now() - Date.parse(sheet.robotSeenAt) < 5 * 60_000}
+        <OrderDialog storeId={storeId} block={{ ...draft.block, robot: draft.block.robot || (isAdmin && draft.block.robotTest) }} lang={lang} initial={draft.qty} robotOnline={!!sheet.robotSeenAt && Date.now() - Date.parse(sheet.robotSeenAt) < 5 * 60_000}
           onClose={sent => { setDraft(null); if (sent) setOrderQty(o => { const n = { ...o }; draft.block.items.forEach(i => delete n[i.productId]); return n; }); }} />
       )}
     </div>

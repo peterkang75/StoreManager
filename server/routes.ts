@@ -4652,7 +4652,7 @@ export async function registerRoutes(
   app.post("/api/ordering/:storeId/robot", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
     const input = orderInput(req.body); if (!input) return res.status(400).json({ error: "supplierId and lines [{productId, qty ≥ 0}] are required" });
-    try { res.json(await queueRobotOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null)); }
+    try { res.json(await queueRobotOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, req.user?.role === "ADMIN")); }
     catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });
   // a person closes a robot order: placed on the site / back to the robot / cancel (reason required)
