@@ -4003,7 +4003,8 @@ function PortalOrdering({ session }: { session: Session }) {
   // only the two shops order stock; the other "stores" are companies
   const mine = ["Sushi", "Sandwich"].map(n => stores.find(s => s.active && s.name === n && ids.has(s.id))).filter((s): s is Store => !!s);
   if (!mine.length) return <p style={{ fontSize: 14, color: "#6a6a6a" }}>You are not assigned to a store yet.</p>;
-  return <OrderingPanel stores={mine} lang="en" isAdmin={false} mobile />;
+  // the owner on the phone gets the owner's ordering tools too (robot try-out, auto-order switch)
+  return <OrderingPanel stores={mine} lang="en" isAdmin={(session.role ?? "").toUpperCase() === "ADMIN"} mobile />;
 }
 
 // Staff poll (shared/polls.ts) — the dark card on Home, or the shared link /m/portal?dest=poll
