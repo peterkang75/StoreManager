@@ -1,5 +1,5 @@
 // Crew order robot. Its own Chrome profile (~/.crew-robot/chrome-profile), separate from the owner's Chrome and Aside;
-// no window, opened only while a job runs and closed after (no memory used in between). Only supplier sites may load.
+// opened only while a job runs and closed after (no memory used in between). Only supplier sites may load.
 // It makes the supplier cart equal the order; it presses the supplier's order button only when the owner turned
 // auto-order on for that supplier in Crew and the script has a place() step.
 //   node run.mjs signin                 log in to every supplier site with the logins saved in Crew
@@ -30,7 +30,8 @@ const log = (...a) => console.log(new Date().toLocaleTimeString("en-AU"), ...a);
 const ALLOWED = Object.values(SITES).flatMap(s => s.hosts);
 const allowed = url => { try { const h = new URL(url).hostname.replace(/^www\./, ""); return ALLOWED.some(a => h === a || h.endsWith(`.${a}`)); } catch { return false; } };
 
-async function browser({ show = process.env.ROBOT_SHOW === "1", guard = true } = {}) {
+// Shown as a normal window: Nippon refuses windowless Chrome (403). ROBOT_SHOW=0 hides it for sites that allow that.
+async function browser({ show = process.env.ROBOT_SHOW !== "0", guard = true } = {}) {
   const ctx = await chromium.launchPersistentContext(path.join(os.homedir(), ".crew-robot", "chrome-profile"), {
     channel: "chrome", headless: !show, viewport: { width: 1280, height: 900 },
   });
@@ -90,7 +91,7 @@ if (cmd === "login") {
   }
   await ctx.close();
 } else if (cmd === "look") {
-  const ctx = await browser({ show: process.env.ROBOT_SHOW === "1" }); const page = await ctx.newPage();
+  const ctx = await browser(); const page = await ctx.newPage();
   await page.goto(args[0], { waitUntil: "networkidle" }).catch(() => {});
   const name = path.join(out, `look-${Date.now()}`);
   fs.writeFileSync(`${name}.html`, await page.content());
