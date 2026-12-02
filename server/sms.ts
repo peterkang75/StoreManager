@@ -6,7 +6,14 @@ import { db } from "./db";
 type SmsResult = { ok: true; id?: string } | { ok: false; error: string };
 
 const API = "https://api.gunisms.com.au/api/v1";
-const KEY = () => process.env.GUNI_API_KEY || process.env.GUNISMS_API_KEY || "";
+// pasted keys often carry spaces, a line break, quotes or a "Bearer " prefix: drop them
+const KEY = () => (process.env.GUNI_API_KEY || process.env.GUNISMS_API_KEY || "").trim().replace(/^["']|["']$/g, "").replace(/^Bearer\s+/i, "").trim();
+
+/** What the saved key looks like (never the key itself) — to tell a bad paste from a bad key. */
+function keyShape() {
+  const raw = process.env.GUNI_API_KEY || "";
+  return `length ${raw.length}${raw !== raw.trim() ? ", spaces/line break around it" : ""}${/^["']/.test(raw.trim()) ? ", quotes" : ""}${/^bearer/i.test(raw.trim()) ? ", starts with Bearer" : ""}${/\s/.test(raw.trim()) ? ", space inside" : ""}, used length ${KEY().length}`;
+}
 /** Crew's own Guni number (DSMall uses a different one) */
 export const CREW_SMS_NUMBER = process.env.CREW_SMS_NUMBER || "61485834235";
 /** protects the shared Guni credit (DSMall's texts stop if it runs out) */
@@ -31,7 +38,7 @@ export async function checkSmsKey(): Promise<{ ok: boolean; detail: string }> {
   try {
     const r = await fetch(`${API}/user/token/verify`, { headers: { Authorization: `Bearer ${KEY()}` }, signal: AbortSignal.timeout(10_000) });
     const j: any = await r.json().catch(() => ({}));
-    return { ok: r.ok && j?.success !== false, detail: `${r.status} ${j?.message ?? ""}`.trim() };
+    return { ok: r.ok && j?.success !== false, detail: `${r.status} ${j?.message ?? ""} · key ${keyShape()}`.replace(/\s+·/, " ·").trim() };
   } catch (e: any) { return { ok: false, detail: e?.message ?? String(e) } }
 }
 
