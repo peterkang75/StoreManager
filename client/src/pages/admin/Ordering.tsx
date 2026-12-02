@@ -40,6 +40,8 @@ const unitLabel = (unit: string | null, name: string) => {
 const num = (s: string) => (s.trim() === "" ? null : Number(s));
 // staff order in their own unit (e.g. Fillet); the supplier gets whole units of theirs (2 fillets = 1 fish)
 const itemUnit = (it: { unit: string | null; staffPer: number | null; officialName?: string | null; name: string }) => (it.staffPer ? it.unit ?? "" : unitLabel(it.unit, it.officialName ?? it.name));
+// what will really be ordered, in staff units (5 fillets → 6: whole fish only)
+const effQty = (it: { staffPer: number | null }, q: string | number) => { const n = Number(q); return it.staffPer && n > 0 ? Math.ceil(n / it.staffPer - 1e-9) * it.staffPer : n; };
 const toSupplier = (it: { unit: string | null; staffPer: number | null; orderUnit: string | null }, q: string) => {
   const n = Number(q);
   if (!it.staffPer || !(n > 0)) return "";
@@ -389,7 +391,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                         <label className="flex flex-col items-center gap-0.5 text-[11px] font-medium text-foreground">{isSuggested(it, b.coverWeeks) ? t.suggest : t.qty}
                           <Input className="h-10 w-14 px-1 text-center text-base font-semibold" inputMode="decimal" value={q}
                             onChange={e => setOrderQty(o => ({ ...o, [it.productId]: e.target.value }))} data-testid={`input-order-qty-${it.productId}`} />
-                          <span className="h-4 font-normal text-muted-foreground">{it.price != null && Number(q) > 0 ? money(it.price * Number(q)) : ""}</span>
+                          <span className="h-4 font-normal text-muted-foreground">{it.price != null && Number(q) > 0 ? money(it.price * effQty(it, q)) : ""}</span>
                           {it.staffPer ? <span className="whitespace-nowrap font-normal text-muted-foreground">{toSupplier(it, q)}</span> : null}
                         </label>
                         {/* the unit staff order in: the invoice unit, or their own (e.g. Fillet) */}
@@ -418,7 +420,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
               </div>
               {mode === "order" && perms.canOrder && (() => {
                 const priced = lines.filter(l => Number(l.q) > 0);
-                const total = priced.reduce((a, l) => a + (l.it.price ?? 0) * Number(l.q), 0);
+                const total = priced.reduce((a, l) => a + (l.it.price ?? 0) * effQty(l.it, l.q), 0);
                 const missing = priced.filter(l => l.it.price == null).length;
                 return (
                   <div className="sticky bottom-0 flex items-baseline justify-between gap-2 border-t bg-background/95 px-3 py-2 text-sm backdrop-blur" data-testid="text-order-total">
