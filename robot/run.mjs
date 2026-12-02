@@ -150,6 +150,7 @@ if (cmd === "login") {
 } else if (cmd === "untrial") {
   // owner runs this after a trial: read each cart, remove only the trial item, read it again (honest result)
   const TEST = { nippon: "AB70013", unleashed: "PT-BND20", pearl: "FWASCUTTX1" };
+  process.env.ROBOT_DEBUG = "1";
   const ctx = await browser();
   for (const [name, site] of Object.entries(SITES)) {
     const page = await ctx.newPage();

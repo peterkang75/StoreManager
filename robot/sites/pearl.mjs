@@ -1,4 +1,4 @@
-import { ensureLogin, go, typeQty, dbg } from "./common.mjs";
+import { ensureLogin, go, typeQty, dbg, confirmBox } from "./common.mjs";
 const BASE = "https://orders.pearlseafoods.au";
 export default {
   hosts: ["orders.pearlseafoods.au"],
@@ -38,11 +38,13 @@ export default {
   async removeItem(page, code) {
     await go(page, this.cartUrl);
     await closePopups(page);
-    await page.locator(`ul[id="cartitem_${code}"] input.chk`).check({ force: true });
+    // the tick box is drawn over the real one: click its label
+    const id = await page.locator(`ul[id="cartitem_${code}"] input.chk`).getAttribute("id");
+    await page.locator(`label[for="${id}"]`).click();
     await page.locator("#items a.blue-border-btn", { hasText: "DELETE" }).click();
     await page.waitForTimeout(1500);
-    await page.locator('.modal button:visible, .modal a:visible').filter({ hasText: /^(yes|ok|confirm|delete)$/i }).first().click({ timeout: 3000 }).catch(() => {});
-    await page.waitForTimeout(1500);
+    await dbg(page, `pearl-remove-${code}`);
+    await confirmBox(page);
   },
 };
 

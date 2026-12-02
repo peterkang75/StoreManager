@@ -1,4 +1,4 @@
-import { ensureLogin, go, typeQty, dbg } from "./common.mjs";
+import { ensureLogin, go, typeQty, dbg, confirmBox } from "./common.mjs";
 const BASE = "https://ehs.store.unleashedsoftware.com";
 export default {
   hosts: ["ehs.store.unleashedsoftware.com"],
@@ -43,10 +43,12 @@ export default {
   async removeItem(page, code) {
     await go(page, this.cartUrl);
     const row = page.locator("unl-shopping-cart-row").filter({ has: page.locator(`.cart-cell-header[title="${code}"]`) });
-    await row.locator("i.delete-cart").click();
+    // the bin icon ignores the robot's click; "Clear Cart" works — used only when this item is all that is in the cart
+    if ((await page.locator("unl-shopping-cart-row").count()) !== 1 || (await row.count()) !== 1)
+      throw new Error(`Escalate: won't clear — the cart holds more than ${code}`);
+    await page.locator("button", { hasText: /^\s*Clear Cart\s*$/ }).click();
     await page.waitForTimeout(1500);
-    // a confirm box may ask first
-    await page.locator('.modal button:visible, unl-modal button:visible').filter({ hasText: /^(yes|ok|confirm|delete|remove)$/i }).first().click({ timeout: 3000 }).catch(() => {});
-    await page.waitForTimeout(1500);
+    await dbg(page, `unleashed-remove-${code}`);
+    await confirmBox(page);
   },
 };

@@ -25,6 +25,17 @@ export async function typeQty(box, qty) {
   await box.press("Tab");
 }
 
+/** Answer an "are you sure?" box if one is open: a visible button named Yes (else OK / Confirm). */
+export async function confirmBox(page) {
+  for (const name of [/^\s*yes\s*$/i, /^\s*(ok|confirm)\s*$/i]) {
+    const all = page.getByRole("button", { name });
+    for (let i = 0; i < (await all.count()); i++) {
+      const b = all.nth(i);
+      if (await b.isVisible().catch(() => false)) { await b.click().catch(() => {}); await page.waitForTimeout(1500); return; }
+    }
+  }
+}
+
 const passwordShown = page => page.locator('input[type="password"]').first().isVisible().catch(() => false);
 
 /** Log in on a plain email + password form (the robot gets the login from Crew, never stored here). */

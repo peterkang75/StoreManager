@@ -31,7 +31,8 @@ export default {
   async removeItem(page, code) {
     await go(page, this.cartUrl);
     const row = page.locator("table.cart tbody tr.item").filter({ has: page.locator(".code .value", { hasText: code }) });
-    await row.locator('a[href*="/cart/remove/"]').first().click();
-    await page.waitForLoadState("load").catch(() => {});
+    // two Remove links per row, one hidden on wide screens: just open the link
+    const href = await row.locator('a[href*="/cart/remove/"]').first().getAttribute("href");
+    await go(page, href);
   },
 };
