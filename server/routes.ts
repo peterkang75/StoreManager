@@ -24,7 +24,7 @@ import { fetchLinkedPdfs, backfillLinkedPdfs } from "./linkedPdf";
 import { gmailConfigured, gmailAuthUrl, gmailCallback, gmailDisconnect, gmailStatus, pollGmail, startGmailPoll, backfillGmail, claimMessageId } from "./gmailInbox";
 import { registerRobotWatch, claimCheck, siteLocked, siteOfOrder, cartNotes, resumeLogin } from "./robotWatch";
 import { robotSiteOf } from "@shared/orderRobot";
-import { orderingSheet, orderingPerms, pinItem, setPhoto, queueRobotOrder, previewOrderSms, sendOrderSms, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, supplierCancelled, setAutoPlace, setRobotStaff, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, setOrderMin, setOrderIdent, retryOrder, orderReminder, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
+import { orderingSheet, recentInvoices, orderingPerms, pinItem, setPhoto, queueRobotOrder, previewOrderSms, sendOrderSms, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, supplierCancelled, setAutoPlace, setRobotStaff, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, setOrderMin, setOrderIdent, retryOrder, orderReminder, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
 import { sendPlainEmail } from "./mailer";
 import { whatsappLink } from "@shared/orderText";
 import {
@@ -4807,6 +4807,10 @@ export async function registerRoutes(
     const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
     const invoiceId = typeof req.body?.invoiceId === "string" && req.body.invoiceId ? req.body.invoiceId : null;
     try { await setOrderInvoice(req.params.storeId, req.params.orderId, invoiceId); res.json({ ok: true }); } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
+  });
+  app.get("/api/ordering/:storeId/invoices", async (req: Request, res: Response) => {
+    const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
+    try { res.json(await recentInvoices(req.params.storeId, req.user?.role === "ADMIN")); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
   app.get("/api/ordering/:storeId/orders", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });

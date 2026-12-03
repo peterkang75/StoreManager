@@ -162,9 +162,9 @@ const usd = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
 // The phone (staff portal) screen's own words.
 const M = {
   ko: { everyDay: "매일 주문", others: "다른 거래처", seeAll: "모두 보기", less: "접기", items: (n: number) => `${n}개 품목`, sameAgain: "지난번과 같게", lastOrder: "지난 주문", idle: (n: number) => `요즘 주문 안 한 물품 (${n})`, settings: "설정",
-    daysTitle: "주문 · 배달 요일", moneyTitle: "최소 주문 · 배송비", howTitle: "주문 방법", robotTitle: "로봇", usageLine: "비워 두면 회색 숫자(인보이스 평균)를 씁니다.", saved: "저장됨" },
+    daysTitle: "주문 · 배달 요일", moneyTitle: "최소 주문 · 배송비", howTitle: "주문 방법", robotTitle: "로봇", usageLine: "비워 두면 회색 숫자(인보이스 평균)를 씁니다.", saved: "저장됨", invoice: "인보이스" },
   en: { everyDay: "Every day", others: "Other suppliers", seeAll: "See all", less: "Show less", items: (n: number) => `${n} item${n === 1 ? "" : "s"}`, sameAgain: "Same again", lastOrder: "Last order", idle: (n: number) => `Not ordered lately (${n})`, settings: "Settings",
-    daysTitle: "Order & delivery days", moneyTitle: "Minimum order & freight", howTitle: "How to order", robotTitle: "Robot", usageLine: "Blank = the grey number (invoice average) is used.", saved: "Saved" },
+    daysTitle: "Order & delivery days", moneyTitle: "Minimum order & freight", howTitle: "How to order", robotTitle: "Robot", usageLine: "Blank = the grey number (invoice average) is used.", saved: "Saved", invoice: "Invoice" },
 };
 const CARD_SHADOW = "rgba(0,0,0,0.02) 0px 0px 0px 1px, rgba(0,0,0,0.04) 0px 2px 6px, rgba(0,0,0,0.1) 0px 4px 8px"; // DESIGN.md card
 const minOf = (b: SupplierBlock, lines: { it: Item; q: string | number }[]) =>
@@ -1153,54 +1153,83 @@ function Stepper({ value, name, id, onType }: { value: string; name: string; id:
 // red = did not go through, grey = cancelled.
 const orderDot = (o: SentOrder) => (o.status === "failed" || o.status === "cancel_failed" ? "#ef4444" : o.status === "cancelled" ? "#b0b0b0" : o.status === "sent" && o.invoice ? "#16a34a" : "#f59e0b");
 const orderAmount = (o: SentOrder) => o.invoice?.amount ?? o.supplierTotal ?? o.crewEstimate ?? null; // prices reach the owner only
-function OrderRow({ o, lang, title, onClick }: { o: SentOrder; lang: Lang; title?: string; onClick: () => void }) {
-  const t = T[lang];
-  const when = new Date(o.sentAt ?? o.createdAt).toLocaleString(lang === "ko" ? "ko-KR" : "en-AU", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-  const state = o.status === "sent" ? `${t.st[o.channel]} · ${t.chk[o.check].replace(/^\S+\s/, "")}` : t.st[o.status];
-  const amount = orderAmount(o);
+function HistRow({ dot, title, sub, amount, onClick, testId }: { dot: string; title: string; sub: string; amount: number | null | undefined; onClick: () => void; testId: string }) {
   return (
-    <button type="button" className="flex w-full items-center gap-3 py-2.5 text-left" onClick={onClick} data-testid={`order-row-${o.id}`}>
-      <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: orderDot(o) }} />
+    <button type="button" className="flex w-full items-center gap-3 py-2.5 text-left" onClick={onClick} data-testid={testId}>
+      <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: dot }} />
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[14px] font-medium text-[#222222]">{title ?? when}</span>
-        <span className="block truncate text-[12px] text-[#6a6a6a]">{title ? `${when} · ` : ""}{state}</span>
+        <span className="block truncate text-[14px] font-medium text-[#222222]">{title}</span>
+        <span className="block truncate text-[12px] text-[#6a6a6a]">{sub}</span>
       </span>
       {amount != null && <span className="shrink-0 text-[14px] font-semibold tabular-nums text-[#222222]">${amount.toFixed(2)}</span>}
     </button>
   );
 }
 
-/** Phone, foot of the supplier list: the last three orders on a grey band, set apart from the supplier cards. */
+// What the phone lists as "recent": orders sent from Crew, plus invoices no Crew order claimed (most of the past, while
+// Crew orders are new). An invoice paired with an order is that order — it never shows twice. Newest first.
+type PastInvoice = { id: string; supplierId: string; supplierName: string; number: string; date: string; amount?: number | null; lines: { name: string; unit: string | null; qty: number | null }[] };
+type Past = { id: string; supplierId: string; at: number; order?: SentOrder; invoice?: PastInvoice };
+function usePast(storeId: string, follow = false): Past[] {
+  const { data: orders = [] } = useQuery<SentOrder[]>({ queryKey: [`/api/ordering/${storeId}/orders`],
+    refetchInterval: follow ? (q => (q.state.data?.some(o => ["queued", "working", "placing", "cancelling", "clearing"].includes(o.status)) ? 10_000 : false)) : false }); // follow the robot
+  const { data: invoices = [] } = useQuery<PastInvoice[]>({ queryKey: [`/api/ordering/${storeId}/invoices`] });
+  return useMemo(() => [
+    ...orders.map(o => ({ id: o.id, supplierId: o.supplierId, at: Date.parse(o.sentAt ?? o.createdAt), order: o })),
+    ...invoices.map(v => ({ id: v.id, supplierId: v.supplierId, at: Date.parse(`${v.date}T00:00:00`), invoice: v })),
+  ].sort((a, b) => b.at - a.at), [orders, invoices]);
+}
+/** One row and, when open, what is behind it: the order's record, or the invoice's lines. */
+function PastRow({ p, storeId, lang, withSupplier, open, onToggle, tint }: { p: Past; storeId: string; lang: Lang; withSupplier?: boolean; open: boolean; onToggle: () => void; tint: string }) {
+  const t = T[lang], m = M[lang];
+  const loc = lang === "ko" ? "ko-KR" : "en-AU";
+  if (p.order) {
+    const o = p.order;
+    const when = new Date(p.at).toLocaleString(loc, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    const state = o.status === "sent" ? `${t.st[o.channel]} · ${t.chk[o.check].replace(/^\S+\s/, "")}` : t.st[o.status];
+    return (<div>
+      <HistRow dot={orderDot(o)} title={withSupplier ? o.supplierName : when} sub={`${withSupplier ? `${when} · ` : ""}${state}`} amount={orderAmount(o)} onClick={onToggle} testId={`order-row-${o.id}`} />
+      {open && <div className={`mb-3 overflow-hidden rounded-2xl text-sm ${tint}`}><OrderCheckDetail storeId={storeId} order={o} lang={lang} /></div>}
+    </div>);
+  }
+  const v = p.invoice!;
+  const day = new Date(p.at).toLocaleDateString(loc, { month: "short", day: "numeric" });
+  const what = `${m.invoice} ${v.number} · ${m.items(v.lines.length)}`;
+  return (<div>
+    {/* an invoice = it arrived: green, like an order paired with its invoice */}
+    <HistRow dot="#16a34a" title={withSupplier ? v.supplierName : day} sub={withSupplier ? `${day} · ${what}` : what} amount={v.amount} onClick={onToggle} testId={`invoice-row-${v.id}`} />
+    {open && (
+      <ul className={`mb-3 divide-y divide-black/[0.06] rounded-2xl px-3 text-[14px] ${tint}`} data-testid={`invoice-lines-${v.id}`}>
+        {v.lines.map((l, i) => <li key={i} className="flex items-baseline justify-between gap-3 py-2"><span className="min-w-0">{l.name}</span><span className="shrink-0 font-semibold tabular-nums">{l.qty ?? "—"} <span className="text-[12px] font-normal text-[#6a6a6a]">{(l.unit ?? "").toLowerCase()}</span></span></li>)}
+      </ul>
+    )}
+  </div>);
+}
+
+/** Phone, foot of the supplier list: the last three on a grey band, set apart from the supplier cards. */
 function RecentStrip({ storeId, lang }: { storeId: string; lang: Lang }) {
   const t = T[lang], m = M[lang];
-  const { data: orders = [] } = useQuery<SentOrder[]>({ queryKey: [`/api/ordering/${storeId}/orders`],
-    refetchInterval: q => (q.state.data?.some(o => ["queued", "working", "placing", "cancelling", "clearing"].includes(o.status)) ? 10_000 : false) }); // follow the robot
+  const past = usePast(storeId, true);
   const [all, setAll] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
-  if (!orders.length) return null;
+  if (!past.length) return null;
   return (
     <div className="mt-auto bg-[#f2f2f2] px-4 pb-8 pt-4" data-testid="strip-recent-orders">
       <div className="flex items-center justify-between">
         <p className="text-[13px] font-semibold text-[#6a6a6a]">{t.recent}</p>
-        {orders.length > 3 && <button type="button" className="-my-2 py-2 text-[13px] font-semibold text-[#222222] underline underline-offset-2" onClick={() => setAll(!all)} data-testid="button-recent-all">{all ? m.less : m.seeAll}</button>}
+        {past.length > 3 && <button type="button" className="-my-2 py-2 text-[13px] font-semibold text-[#222222] underline underline-offset-2" onClick={() => setAll(!all)} data-testid="button-recent-all">{all ? m.less : m.seeAll}</button>}
       </div>
       <div className="mt-1 divide-y divide-black/[0.07]">
-        {(all ? orders : orders.slice(0, 3)).map(o => (
-          <div key={o.id}>
-            <OrderRow o={o} lang={lang} title={o.supplierName} onClick={() => setOpen(open === o.id ? null : o.id)} />
-            {open === o.id && <div className="mb-3 overflow-hidden rounded-2xl bg-white text-sm"><OrderCheckDetail storeId={storeId} order={o} lang={lang} /></div>}
-          </div>
-        ))}
+        {(all ? past : past.slice(0, 3)).map(p => <PastRow key={p.id} p={p} storeId={storeId} lang={lang} withSupplier open={open === p.id} onToggle={() => setOpen(open === p.id ? null : p.id)} tint="bg-white" />)}
       </div>
     </div>
   );
 }
 
-/** Phone, inside a supplier's sheet: the latest order folded; open → the last five, each opening its record. Same again fills the sheet, sends nothing. */
+/** Phone, inside a supplier's sheet: the latest order folded; open → this supplier's last three (orders and invoices), each opening its record. Same again fills the sheet, sends nothing. */
 function LastOrderCard({ storeId, lang, b, fmtDay, onSameAgain }: { storeId: string; lang: Lang; b: SupplierBlock; fmtDay: (d: string) => string; onSameAgain: () => void }) {
   const m = M[lang];
-  const { data: orders = [] } = useQuery<SentOrder[]>({ queryKey: [`/api/ordering/${storeId}/orders`] });
-  const mine = orders.filter(o => o.supplierId === b.supplierId).slice(0, 5);
+  const mine = usePast(storeId).filter(p => p.supplierId === b.supplierId).slice(0, 3);
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState<string | null>(null);
   const prev = b.items.filter(i => i.prevQty).length;
@@ -1221,12 +1250,7 @@ function LastOrderCard({ storeId, lang, b, fmtDay, onSameAgain }: { storeId: str
       </div>
       {open && (
         <div className="mt-2 divide-y divide-black/[0.07] border-t border-black/[0.07]">
-          {mine.map(o => (
-            <div key={o.id}>
-              <OrderRow o={o} lang={lang} onClick={() => setDetail(detail === o.id ? null : o.id)} />
-              {detail === o.id && <div className="mb-3 overflow-hidden rounded-2xl bg-[#f7f7f7] text-sm"><OrderCheckDetail storeId={storeId} order={o} lang={lang} /></div>}
-            </div>
-          ))}
+          {mine.map(p => <PastRow key={p.id} p={p} storeId={storeId} lang={lang} open={detail === p.id} onToggle={() => setDetail(detail === p.id ? null : p.id)} tint="bg-[#f7f7f7]" />)}
         </div>
       )}
     </div>

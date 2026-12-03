@@ -647,6 +647,32 @@ export async function recentOrders(storeId: string, withPrices = false, limit = 
   return out;
 }
 
+/**
+ * What came in before Crew orders existed (and since, when no Crew order claimed it): each supplier's latest
+ * invoices — three at most, four months back — that are not paired with an order, with their lines.
+ * Read only. An invoice paired with an order shows as that order instead. Amounts are the owner's.
+ */
+export async function recentInvoices(storeId: string, withPrices = false) {
+  await autoMatch(storeId); // pair first, so an order and its invoice never show twice
+  const rows: any[] = ((await db.execute(sql`
+    WITH t AS (
+      SELECT i.id, i.supplier_id, s.name AS supplier_name, i.invoice_number, i.invoice_date, i.amount,
+             row_number() OVER (PARTITION BY i.supplier_id ORDER BY i.invoice_date DESC, i.created_at DESC) AS rn
+      FROM supplier_invoices i JOIN suppliers s ON s.id = i.supplier_id
+      WHERE i.store_id = ${storeId} AND i.status <> 'DELETED' AND i.invoice_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+        AND i.invoice_date::date > current_date - 120
+        AND EXISTS (SELECT 1 FROM product_prices pp JOIN supplier_products p ON p.id = pp.product_id WHERE pp.invoice_id = i.id AND p.kind = 'goods') -- stock we order, not services
+        AND NOT EXISTS (SELECT 1 FROM purchase_orders o WHERE o.invoice_id = i.id))
+    SELECT t.*, (SELECT json_agg(json_build_object('name', x.name, 'unit', x.unit, 'qty', x.qty) ORDER BY x.name)
+                 FROM (SELECT coalesce(nullif(p.nickname, ''), p.name) AS name, pp.unit, sum(pp.qty) AS qty
+                       FROM product_prices pp JOIN supplier_products p ON p.id = pp.product_id
+                       WHERE pp.invoice_id = t.id AND p.kind = 'goods' GROUP BY 1, 2) x) AS lines
+    FROM t WHERE t.rn <= 3 ORDER BY t.invoice_date DESC, t.supplier_name`)) as any).rows;
+  return rows.map(r => ({ id: r.id as string, supplierId: r.supplier_id as string, supplierName: r.supplier_name as string, number: r.invoice_number as string, date: r.invoice_date as string,
+    ...(withPrices ? { amount: r.amount == null ? null : Number(r.amount) } : {}),
+    lines: ((r.lines ?? []) as any[]).map(l => ({ name: l.name as string, unit: (l.unit as string | null) ?? null, qty: l.qty == null ? null : Number(l.qty) })) }));
+}
+
 /** Invoices an order could be paired with (same supplier and store, two weeks either side). */
 export async function matchCandidates(storeId: string, orderId: string): Promise<Array<{ id: string; number: string; date: string; takenBy: string | null; likely: boolean }>> {
   const [o] = ((await db.execute(sql`SELECT id, invoice_id, supplier_id, (created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Australia/Sydney')::date::text AS day FROM purchase_orders WHERE id = ${orderId} AND store_id = ${storeId}`)) as any).rows;
