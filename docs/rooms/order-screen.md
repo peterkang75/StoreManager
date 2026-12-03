@@ -107,6 +107,14 @@
 
 32. **아이폰 아래쪽 홈 막대 자리** (12-03): `client/index.html`의 viewport에 `viewport-fit=cover`가 있어야 `env(safe-area-inset-bottom)`이 0이 아니다. 빠져 있어서 홈 화면 앱(standalone)에서 Send order 고정 줄과 포털 하단 메뉴가 화면 끝에 붙어 보였다(여백 코드는 원래 있었음). 고정 줄은 목록과 같은 스크롤 안의 sticky라 마지막 물품을 가리지 않는다. 실제 아이폰 확인은 사장님 몫.
 
+33. **모바일 주문 기록 모양** (12-03, 사장님 "오더 기록도 너무 지저분해"): Last order 카드와 첫 화면 Recent orders에서 펼치는 기록은 `OrderRecord`. PC는 예전 `OrderCheckDetail` 그대로.
+    - "수량(굵게) + 우리 이름" 한 줄씩, 표·회색 상자 없음. 우리 이름(nickname)이 없는 물품만 거래처 이름. 서버가 줄마다 `nick`을 같이 내려 준다.
+    - 받은 수량은 청구서가 온 뒤, 주문과 다른 줄에만 오른쪽 빨간 "Got N". 청구서에만 있는 물품은 목록 아래 "Not ordered: …".
+    - 머리줄: 점 + 요일·날짜·시간 + 상태 한 줄(짝지어졌으면 "Invoice 번호 · Matches/Differences") + 금액(사장님만).
+    - Note는 말풍선 한 줄. 기록 안의 Contact supplier 버튼·"No contact yet" 문구·"Pairs automatically…" 문장은 뺐다(모바일만).
+    - "More"(사장님 계정에만 보임): 장바구니 캡처, 주문 완료 화면, 청구서 짝짓기 선택 상자(`InvoicePick`, 기능 그대로).
+    - 숨기지 않는 것: 실패 사유(빨간 글씨), 로봇 주문의 Ordered on site / Try robot again / Cancel 버튼, 취소 실패 때 Cart is empty 버튼, "품목을 읽지 못함" 안내.
+
 ## 진행 중 · 미결
 - Yangzi 문자 번호 임시 변경은 끝남 (12-03 저녁): 사장님 시험 두 번(6:09, 6:22) 뒤 원래 번호(끝 373)로 되돌렸고, 시험 주문은 사본(`data/deleted-test-orders-2026-12-03*.json`)을 뜬 뒤 지움. 지금 Sushi 최근 주문은 Nippon 537641 하나.
 - **거래처 답장이 갈 곳** — 사장님 결정 대기. 지금은 보내는 메일함으로 감(Reply-To 설정 안 함). 문자 답장은 Crew가 못 읽음.

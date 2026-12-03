@@ -25,7 +25,7 @@ type Item = {
 };
 type SupplierBlock = { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; prevOrderDate: string | null; items: Item[] };
 type Check = "pending" | "match" | "diff" | "no_items" | "unmatched";
-type CheckLine = { name: string; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null };
+type CheckLine = { name: string; nick?: string | null; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null };
 type SentOrder = { id: string; supplierId: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "placing" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot" | "sms"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null; supplierOrderNo: string | null; supplierDelivery: string | null; supplierTotal?: number | null; crewEstimate?: number | null; placedShot: string | null;
   sentAt: string | null; createdAt: string; sentByName: string | null; check: Check; lines: CheckLine[];
   invoice: { id: string; number: string; date: string; amount?: number; mode: "auto" | "manual" } | null };
@@ -162,9 +162,9 @@ const usd = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
 // The phone (staff portal) screen's own words.
 const M = {
   ko: { everyDay: "매일 주문", others: "다른 거래처", seeAll: "모두 보기", less: "접기", items: (n: number) => `${n}개 품목`, sameAgain: "지난번과 같게", lastOrder: "지난 주문", idle: (n: number) => `요즘 주문 안 한 물품 (${n})`, settings: "설정",
-    daysTitle: "주문 · 배달 요일", moneyTitle: "최소 주문 · 배송비", howTitle: "주문 방법", robotTitle: "로봇", usageLine: "비워 두면 회색 숫자(인보이스 평균)를 씁니다.", saved: "저장됨", invoice: "인보이스" },
+    daysTitle: "주문 · 배달 요일", moneyTitle: "최소 주문 · 배송비", howTitle: "주문 방법", robotTitle: "로봇", usageLine: "비워 두면 회색 숫자(인보이스 평균)를 씁니다.", saved: "저장됨", invoice: "인보이스", more: "더 보기", fewer: "접기", got: (n: number) => `${n} 받음`, notOrdered: "주문 안 한 물품" },
   en: { everyDay: "Every day", others: "Other suppliers", seeAll: "See all", less: "Show less", items: (n: number) => `${n} item${n === 1 ? "" : "s"}`, sameAgain: "Same again", lastOrder: "Last order", idle: (n: number) => `Not ordered lately (${n})`, settings: "Settings",
-    daysTitle: "Order & delivery days", moneyTitle: "Minimum order & freight", howTitle: "How to order", robotTitle: "Robot", usageLine: "Blank = the grey number (invoice average) is used.", saved: "Saved", invoice: "Invoice" },
+    daysTitle: "Order & delivery days", moneyTitle: "Minimum order & freight", howTitle: "How to order", robotTitle: "Robot", usageLine: "Blank = the grey number (invoice average) is used.", saved: "Saved", invoice: "Invoice", more: "More", fewer: "Less", got: (n: number) => `Got ${n}`, notOrdered: "Not ordered" },
 };
 const CARD_SHADOW = "rgba(0,0,0,0.02) 0px 0px 0px 1px, rgba(0,0,0,0.04) 0px 2px 6px, rgba(0,0,0,0.1) 0px 4px 8px"; // DESIGN.md card
 const minOf = (b: SupplierBlock, lines: { it: Item; q: string | number }[]) =>
@@ -607,7 +607,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet }
             );
           })}
         </div>
-        <LastOrderCard storeId={storeId} lang={lang} b={b} fmtDay={fmtDay}
+        <LastOrderCard storeId={storeId} lang={lang} isAdmin={isAdmin} b={b} fmtDay={fmtDay}
           onSameAgain={() => setOrderQty(o => ({ ...o, ...Object.fromEntries(b.items.filter(i => i.prevQty).map(i => [i.productId, String(i.prevQty)])) }))} />
         {idle.length > 0 && (<>
           {/* folded by default. Nothing in here can carry an amount: an item with one (typed, Suggest, Same again) is on the list above */}
@@ -809,7 +809,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet }
                 </section>
               ))}
           </div>
-          {storeId && perms.canOrder && <RecentStrip storeId={storeId} lang={lang} />}
+          {storeId && perms.canOrder && <RecentStrip storeId={storeId} lang={lang} isAdmin={isAdmin} />}
         </>) : (<>
           <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-black/[0.06] bg-white/95 px-4 py-3 backdrop-blur">
             <button type="button" className={round} aria-label={t.backToSuppliers} onClick={() => setSupplierPick(null)} data-testid="button-ordering-suppliers"><ArrowLeft className="h-5 w-5" /></button>
@@ -1159,7 +1159,7 @@ function HistRow({ dot, title, sub, amount, onClick, testId }: { dot: string; ti
       <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: dot }} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[14px] font-medium text-[#222222]">{title}</span>
-        <span className="block truncate text-[12px] text-[#6a6a6a]">{sub}</span>
+        <span className="block text-[12px] text-[#6a6a6a]">{sub}</span>
       </span>
       {amount != null && <span className="shrink-0 text-[14px] font-semibold tabular-nums text-[#222222]">${amount.toFixed(2)}</span>}
     </button>
@@ -1180,16 +1180,17 @@ function usePast(storeId: string, follow = false): Past[] {
   ].sort((a, b) => b.at - a.at), [orders, invoices]);
 }
 /** One row and, when open, what is behind it: the order's record, or the invoice's lines. */
-function PastRow({ p, storeId, lang, withSupplier, open, onToggle, tint }: { p: Past; storeId: string; lang: Lang; withSupplier?: boolean; open: boolean; onToggle: () => void; tint: string }) {
+function PastRow({ p, storeId, lang, isAdmin, withSupplier, open, onToggle, tint }: { p: Past; storeId: string; lang: Lang; isAdmin: boolean; withSupplier?: boolean; open: boolean; onToggle: () => void; tint: string }) {
   const t = T[lang], m = M[lang];
   const loc = lang === "ko" ? "ko-KR" : "en-AU";
   if (p.order) {
     const o = p.order;
-    const when = new Date(p.at).toLocaleString(loc, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
-    const state = o.status === "sent" ? `${t.st[o.channel]} · ${t.chk[o.check].replace(/^\S+\s/, "")}` : t.st[o.status];
+    const when = new Date(p.at).toLocaleString(loc, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    const chk = t.chk[o.check].replace(/^\S+\s/, "");
+    const state = o.status !== "sent" ? t.st[o.status] : o.invoice ? `${m.invoice} ${o.invoice.number} · ${chk}` : `${t.st[o.channel]} · ${chk}`;
     return (<div>
       <HistRow dot={orderDot(o)} title={withSupplier ? o.supplierName : when} sub={`${withSupplier ? `${when} · ` : ""}${state}`} amount={orderAmount(o)} onClick={onToggle} testId={`order-row-${o.id}`} />
-      {open && <div className={`mb-3 overflow-hidden rounded-2xl text-sm ${tint}`}><OrderCheckDetail storeId={storeId} order={o} lang={lang} /></div>}
+      {open && <OrderRecord storeId={storeId} order={o} lang={lang} isAdmin={isAdmin} tint={tint} />}
     </div>);
   }
   const v = p.invoice!;
@@ -1199,15 +1200,16 @@ function PastRow({ p, storeId, lang, withSupplier, open, onToggle, tint }: { p: 
     {/* an invoice = it arrived: green, like an order paired with its invoice */}
     <HistRow dot="#16a34a" title={withSupplier ? v.supplierName : day} sub={withSupplier ? `${day} · ${what}` : what} amount={v.amount} onClick={onToggle} testId={`invoice-row-${v.id}`} />
     {open && (
-      <ul className={`mb-3 divide-y divide-black/[0.06] rounded-2xl px-3 text-[14px] ${tint}`} data-testid={`invoice-lines-${v.id}`}>
-        {v.lines.map((l, i) => <li key={i} className="flex items-baseline justify-between gap-3 py-2"><span className="min-w-0">{l.name}</span><span className="shrink-0 font-semibold tabular-nums">{l.qty ?? "—"} <span className="text-[12px] font-normal text-[#6a6a6a]">{(l.unit ?? "").toLowerCase()}</span></span></li>)}
+      <ul className="mb-3 space-y-1.5 pl-5 text-[15px] text-[#222222]" data-testid={`invoice-lines-${v.id}`}>
+        {/* same look as an order's record: amount, then our name */}
+        {v.lines.map((l, i) => <li key={i} className="flex items-baseline gap-2"><span className="w-7 shrink-0 text-right font-bold tabular-nums">{l.qty ?? "—"}</span><span className="min-w-0 flex-1">{l.name}</span><span className="shrink-0 text-[12px] text-[#6a6a6a]">{(l.unit ?? "").toLowerCase()}</span></li>)}
       </ul>
     )}
   </div>);
 }
 
 /** Phone, foot of the supplier list: the last three on a grey band, set apart from the supplier cards. */
-function RecentStrip({ storeId, lang }: { storeId: string; lang: Lang }) {
+function RecentStrip({ storeId, lang, isAdmin }: { storeId: string; lang: Lang; isAdmin: boolean }) {
   const t = T[lang], m = M[lang];
   const past = usePast(storeId, true);
   const [all, setAll] = useState(false);
@@ -1220,14 +1222,14 @@ function RecentStrip({ storeId, lang }: { storeId: string; lang: Lang }) {
         {past.length > 3 && <button type="button" className="-my-2 py-2 text-[13px] font-semibold text-[#222222] underline underline-offset-2" onClick={() => setAll(!all)} data-testid="button-recent-all">{all ? m.less : m.seeAll}</button>}
       </div>
       <div className="mt-1 divide-y divide-black/[0.07]">
-        {(all ? past : past.slice(0, 3)).map(p => <PastRow key={p.id} p={p} storeId={storeId} lang={lang} withSupplier open={open === p.id} onToggle={() => setOpen(open === p.id ? null : p.id)} tint="bg-white" />)}
+        {(all ? past : past.slice(0, 3)).map(p => <PastRow key={p.id} p={p} storeId={storeId} lang={lang} isAdmin={isAdmin} withSupplier open={open === p.id} onToggle={() => setOpen(open === p.id ? null : p.id)} tint="bg-white" />)}
       </div>
     </div>
   );
 }
 
 /** Phone, inside a supplier's sheet: the latest order folded; open → this supplier's last three (orders and invoices), each opening its record. Same again fills the sheet, sends nothing. */
-function LastOrderCard({ storeId, lang, b, fmtDay, onSameAgain }: { storeId: string; lang: Lang; b: SupplierBlock; fmtDay: (d: string) => string; onSameAgain: () => void }) {
+function LastOrderCard({ storeId, lang, isAdmin, b, fmtDay, onSameAgain }: { storeId: string; lang: Lang; isAdmin: boolean; b: SupplierBlock; fmtDay: (d: string) => string; onSameAgain: () => void }) {
   const m = M[lang];
   const mine = usePast(storeId).filter(p => p.supplierId === b.supplierId).slice(0, 3);
   const [open, setOpen] = useState(false);
@@ -1250,7 +1252,7 @@ function LastOrderCard({ storeId, lang, b, fmtDay, onSameAgain }: { storeId: str
       </div>
       {open && (
         <div className="mt-2 divide-y divide-black/[0.07] border-t border-black/[0.07]">
-          {mine.map(p => <PastRow key={p.id} p={p} storeId={storeId} lang={lang} open={detail === p.id} onToggle={() => setDetail(detail === p.id ? null : p.id)} tint="bg-[#f7f7f7]" />)}
+          {mine.map(p => <PastRow key={p.id} p={p} storeId={storeId} lang={lang} isAdmin={isAdmin} open={detail === p.id} onToggle={() => setDetail(detail === p.id ? null : p.id)} tint="bg-[#f7f7f7]" />)}
         </div>
       )}
     </div>
@@ -1301,13 +1303,7 @@ function OrderCheckDetail({ storeId, order: o, lang }: { storeId: string; order:
   const t = T[lang];
   const { toast } = useToast();
   const showPrices = o.lines.some(l => l.price !== undefined);
-  const { data: cands = [] } = useQuery<Array<{ id: string; number: string; date: string; takenBy: string | null; likely?: boolean }>>({ queryKey: [`/api/ordering/${storeId}/orders/${o.id}/candidates`], enabled: o.status === "sent" });
   const { data: sheet } = useQuery<Sheet>({ queryKey: [`/api/ordering/${storeId}`] }); // already loaded by the page: for the supplier's contact
-  const placed = () => resolveOrder(storeId, o.id, "placed", t, toast);
-  const pick = async (v: string) => {
-    try { await apiRequest("PUT", `/api/ordering/${storeId}/orders/${o.id}/invoice`, { invoiceId: v === "none" ? null : v }); queryClient.invalidateQueries({ queryKey: [`/api/ordering/${storeId}/orders`] }); }
-    catch (e: any) { toast({ title: t.saveFail, description: e?.message, variant: "destructive" }); }
-  };
   return (
     <div className="px-3 pb-3 space-y-2">
       {o.note && <p className="text-xs"><span className="text-muted-foreground">{t.noteLbl}:</span> {o.note}</p>}
@@ -1336,16 +1332,67 @@ function OrderCheckDetail({ storeId, order: o, lang }: { storeId: string; order:
           </tbody>
         </table>
       </div>
-      {o.status === "sent" && (
-        <label className="flex flex-wrap items-center gap-2 text-xs">{t.changeInv}
-          <Select value={o.invoice?.id ?? (o.check === "unmatched" ? "none" : "")} onValueChange={pick}>
-            <SelectTrigger className="h-8 w-60" data-testid={`select-order-invoice-${o.id}`}><SelectValue placeholder="—" /></SelectTrigger>
-            <SelectContent>
-              {cands.map(c => <SelectItem key={c.id} value={c.id} disabled={!!c.takenBy}>{c.number} · {c.date}{c.takenBy ? " (used)" : c.likely ? " (likely this one)" : ""}</SelectItem>)}
-              <SelectItem value="none">{t.noInv}</SelectItem>
-            </SelectContent>
-          </Select>
-        </label>
+      {o.status === "sent" && <InvoicePick storeId={storeId} order={o} lang={lang} />}
+    </div>
+  );
+}
+
+/** Which invoice belongs to this order: the pairing Crew made, or the one a person picks. */
+function InvoicePick({ storeId, order: o, lang }: { storeId: string; order: SentOrder; lang: Lang }) {
+  const t = T[lang];
+  const { toast } = useToast();
+  const { data: cands = [] } = useQuery<Array<{ id: string; number: string; date: string; takenBy: string | null; likely?: boolean }>>({ queryKey: [`/api/ordering/${storeId}/orders/${o.id}/candidates`] });
+  const pick = async (v: string) => {
+    try { await apiRequest("PUT", `/api/ordering/${storeId}/orders/${o.id}/invoice`, { invoiceId: v === "none" ? null : v }); queryClient.invalidateQueries({ queryKey: [`/api/ordering/${storeId}/orders`] }); }
+    catch (e: any) { toast({ title: t.saveFail, description: e?.message, variant: "destructive" }); }
+  };
+  return (
+    <label className="flex flex-wrap items-center gap-2 text-xs">{t.changeInv}
+      <Select value={o.invoice?.id ?? (o.check === "unmatched" ? "none" : "")} onValueChange={pick}>
+        <SelectTrigger className="h-8 w-60" data-testid={`select-order-invoice-${o.id}`}><SelectValue placeholder="—" /></SelectTrigger>
+        <SelectContent>
+          {cands.map(c => <SelectItem key={c.id} value={c.id} disabled={!!c.takenBy}>{c.number} · {c.date}{c.takenBy ? " (used)" : c.likely ? " (likely this one)" : ""}</SelectItem>)}
+          <SelectItem value="none">{t.noInv}</SelectItem>
+        </SelectContent>
+      </Select>
+    </label>
+  );
+}
+
+/** Phone: one order's record, kept to what staff read — the note, anything that needs a hand, and "qty × our name" a line.
+ *  What came is said only where it differs from what was ordered. Screenshots and invoice pairing sit behind "More", the owner's only. */
+function OrderRecord({ storeId, order: o, lang, isAdmin, tint }: { storeId: string; order: SentOrder; lang: Lang; isAdmin: boolean; tint: string }) {
+  const t = T[lang], m = M[lang];
+  const [more, setMore] = useState(false);
+  const ordered = o.lines.filter(l => !l.flags.includes("extra")), extra = o.lines.filter(l => l.flags.includes("extra"));
+  const off = (l: CheckLine) => l.received != null && l.flags.some(f => f === "missing" || f === "short" || f === "more");
+  const hasMore = isAdmin && (!!o.robotShot || !!o.placedShot || o.status === "sent");
+  return (
+    <div className="mb-3 space-y-2.5 pl-5" data-testid={`order-record-${o.id}`}>
+      {o.note && <p className={`inline-block rounded-2xl px-3 py-1.5 text-[14px] text-[#222222] ${tint}`}>{o.note}</p>}
+      {/* an order that did not go through keeps its reason and its buttons in plain sight */}
+      {(o.status === "cancel_failed" ? o.robotNote : o.error) && <p className="text-[13px] text-[#c13515]">{o.status === "cancel_failed" ? o.robotNote : o.error}</p>}
+      {o.channel === "robot" && (o.status === "in_cart" || o.status === "failed" || o.status === "cancel_failed") && <ResolveButtons storeId={storeId} order={o} lang={lang} />}
+      {o.check === "no_items" && <p className="text-[12px] text-[#6a6a6a]">{t.noItemsHelp}</p>}
+      <ul className="space-y-1.5 text-[15px] text-[#222222]">
+        {ordered.map((l, i) => (
+          <li key={i} className="flex items-baseline gap-2">
+            <span className="w-7 shrink-0 text-right font-bold tabular-nums">{l.ordered}</span>
+            <span className="min-w-0 flex-1">{l.nick || l.name}</span>
+            {off(l) && <span className="shrink-0 text-[12px] font-semibold text-[#c13515]">{m.got(l.received!)}</span>}
+          </li>
+        ))}
+      </ul>
+      {extra.length > 0 && <p className="text-[13px] text-[#c13515]">{m.notOrdered}: {extra.map(l => `${l.received} × ${l.nick || l.name}`).join(", ")}</p>}
+      {hasMore && <button type="button" className="-my-1.5 py-1.5 text-[13px] font-semibold text-[#6a6a6a] underline underline-offset-2" aria-expanded={more} onClick={() => setMore(!more)} data-testid={`button-order-more-${o.id}`}>{more ? m.fewer : m.more}</button>}
+      {hasMore && more && (
+        <div className="space-y-2 text-[13px]">
+          {(o.robotShot || o.placedShot) && <p className="flex flex-wrap gap-x-4 gap-y-1">
+            {o.robotShot && <a href={o.robotShot} target="_blank" rel="noreferrer" className="underline">{t.cartShot}</a>}
+            {o.placedShot && <a href={o.placedShot} target="_blank" rel="noreferrer" className="underline">{t.proofShot}</a>}
+          </p>}
+          {o.status === "sent" && <InvoicePick storeId={storeId} order={o} lang={lang} />}
+        </div>
       )}
     </div>
   );

@@ -592,16 +592,16 @@ export type OrderCheck = "pending" | "match" | "diff" | "no_items" | "unmatched"
 
 /** Ordered vs invoiced per product; prices (the owner's) only when withPrices. */
 async function compareOrder(o: any, withPrices: boolean) {
-  const lines: any[] = ((await db.execute(sql`SELECT l.product_id, l.name, l.unit, l.qty, coalesce(sp.weighed, false) AS weighed FROM purchase_order_lines l LEFT JOIN supplier_products sp ON sp.id = l.product_id WHERE l.order_id = ${o.id} ORDER BY l.name`)) as any).rows;
-  if (!o.invoice_id) return { check: (o.match_mode === "manual" ? "unmatched" : "pending") as OrderCheck, lines: lines.map(l => ({ name: l.name, unit: l.unit, ordered: Number(l.qty), received: null, flags: [] })) };
+  const lines: any[] = ((await db.execute(sql`SELECT l.product_id, l.name, nullif(sp.nickname, '') AS nick, l.unit, l.qty, coalesce(sp.weighed, false) AS weighed FROM purchase_order_lines l LEFT JOIN supplier_products sp ON sp.id = l.product_id WHERE l.order_id = ${o.id} ORDER BY l.name`)) as any).rows;
+  if (!o.invoice_id) return { check: (o.match_mode === "manual" ? "unmatched" : "pending") as OrderCheck, lines: lines.map(l => ({ name: l.name, nick: l.nick, unit: l.unit, ordered: Number(l.qty), received: null, flags: [] })) };
   const got: any[] = ((await db.execute(sql`
-    SELECT pp.product_id, p.name, pp.unit, sum(pp.qty) AS qty, max(pp.unit_price) AS price,
+    SELECT pp.product_id, p.name, nullif(p.nickname, '') AS nick, pp.unit, sum(pp.qty) AS qty, max(pp.unit_price) AS price,
            (SELECT x.unit_price FROM product_prices x WHERE x.product_id = pp.product_id AND (x.invoice_id IS DISTINCT FROM ${o.invoice_id})
               AND x.price_date <= max(pp.price_date) AND x.unit_price IS NOT NULL ORDER BY x.price_date DESC, x.created_at DESC LIMIT 1) AS prev
     FROM product_prices pp JOIN supplier_products p ON p.id = pp.product_id
     WHERE pp.invoice_id = ${o.invoice_id} AND p.kind = 'goods'
-    GROUP BY pp.product_id, p.name, pp.unit`)) as any).rows;
-  if (!got.length) return { check: "no_items" as OrderCheck, lines: lines.map(l => ({ name: l.name, unit: l.unit, ordered: Number(l.qty), received: null, flags: [] })) };
+    GROUP BY pp.product_id, p.name, p.nickname, pp.unit`)) as any).rows;
+  if (!got.length) return { check: "no_items" as OrderCheck, lines: lines.map(l => ({ name: l.name, nick: l.nick, unit: l.unit, ordered: Number(l.qty), received: null, flags: [] })) };
   const byProduct = new Map(got.map(g => [g.product_id, g]));
   const out: any[] = [];
   for (const l of lines) {
@@ -611,10 +611,10 @@ async function compareOrder(o: any, withPrices: boolean) {
     const price = g?.price == null ? null : Number(g.price), prev = g?.prev == null ? null : Number(g.prev);
     // weighed (e.g. 2 fish → 9.2 kg): the amounts are in different units, so only "missing" can be told
     const flags = [...(l.weighed ? (received === 0 ? ["missing"] : []) : received < ordered ? [received === 0 ? "missing" : "short"] : []), ...(!l.weighed && received > ordered ? ["more"] : []), ...(price != null && prev != null && price > prev + 0.004 ? ["price_up"] : [])];
-    out.push({ name: l.name, unit: l.unit, ordered, received, flags, ...(withPrices ? { price, prev } : {}) });
+    out.push({ name: l.name, nick: l.nick, unit: l.unit, ordered, received, flags, ...(withPrices ? { price, prev } : {}) });
   }
   for (const g of Array.from(byProduct.values())) // came without being ordered
-    out.push({ name: g.name, unit: g.unit, ordered: 0, received: Number(g.qty ?? 0), flags: ["extra"], ...(withPrices ? { price: g.price == null ? null : Number(g.price), prev: g.prev == null ? null : Number(g.prev) } : {}) });
+    out.push({ name: g.name, nick: g.nick, unit: g.unit, ordered: 0, received: Number(g.qty ?? 0), flags: ["extra"], ...(withPrices ? { price: g.price == null ? null : Number(g.price), prev: g.prev == null ? null : Number(g.prev) } : {}) });
   // a price rise alone is the owner's business: staff see a match unless quantities differ
   const differs = out.some(r => r.flags.some((f: string) => f !== "price_up" || withPrices));
   return { check: (differs ? "diff" : "match") as OrderCheck, lines: out };
