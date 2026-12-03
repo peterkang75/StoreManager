@@ -64,8 +64,9 @@ export function parsePack(name: string, unit?: string | null): Pack | null {
   } else if (!isEgg) {
     // counts only: "x1000", "(Box 1000)", "100pk", "36P", "300'S", "100S/48", "500 PIECES"
     // an x right after a digit is a dimension ("200X200"), not a count
-    const c = text.match(/(?:(?<!\d)[xX]\s?(\d{2,})\b|Box\s+(\d+)|\b(\d+)\s*(?:pk|P|PC|PCS|PIECES?|SHEETS?|'S)\b|\b(\d+)S(?=\/))/i);
-    const n = c ? Number(c[1] ?? c[2] ?? c[3] ?? c[4]) : NaN;
+    // also "(1000/CTN)", "(100/PCK)", "(90/Roll)"
+    const c = text.match(/(?:(?<!\d)[xX]\s?(\d{2,})\b|Box\s+(\d+)|\b(\d+)\s*(?:pk|P|PC|PCS|PIECES?|SHEETS?|'S)\b|\b(\d+)S(?=\/)|\((\d+)\s*\/\s*(?:CTN|CARTON|PCK|PACK|PK|ROLL|BOX)\))/i);
+    const n = c ? Number(c[1] ?? c[2] ?? c[3] ?? c[4] ?? c[5]) : NaN;
     if (n > 1) pack = { qty: n, unit: "ea" };
   }
   if (pack && ctnN) pack = { qty: pack.qty * Number(ctnN[1]), unit: pack.unit };
@@ -77,4 +78,12 @@ export function formatPack(p: Pack | null): string {
   if (p.unit === "kg" && p.qty < 1) return `${round(p.qty * 1000)}g`;
   if (p.unit === "L" && p.qty < 1) return `${round(p.qty * 1000)}ml`;
   return `${p.qty}${p.unit === "ea" ? "개" : p.unit}`;
+}
+
+/** Price per 100 g / 100 ml / each, the same yardstick for every product: "$4.56/100g". */
+export function unitPriceLabel(price: number | null | undefined, pack: Pack | null | undefined, each = "개"): string | null {
+  if (price == null || !pack || !(pack.qty > 0)) return null;
+  const v = pack.unit === "ea" ? price / pack.qty : price / pack.qty / 10;
+  const per = pack.unit === "kg" ? "100g" : pack.unit === "L" ? "100ml" : each;
+  return `$${v < 0.1 ? v.toFixed(3) : v.toFixed(2)}/${per}`;
 }

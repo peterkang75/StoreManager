@@ -13,7 +13,7 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { Loader2, Plus, Search, TrendingDown, TrendingUp } from "lucide-react";
 import type { Store, Supplier } from "@shared/schema";
-import { formatPack, type Pack, type PackUnit } from "@shared/packSize";
+import { formatPack, unitPriceLabel, type Pack, type PackUnit } from "@shared/packSize";
 import { Checkbox } from "@/components/ui/checkbox";
 
 type ProductRow = {
@@ -26,8 +26,18 @@ type ProductRow = {
 type Group = { id: string; name: string; items: ProductRow[] };
 type Suggestion = { word: string; suppliers: number; items: ProductRow[] };
 
-const UNIT_KO: Record<PackUnit, string> = { kg: "kg", L: "L", ea: "개" };
-const perUnit = (p: ProductRow) => (p.perUnitPrice == null || !p.pack ? "—" : `${aud(p.perUnitPrice)}/${UNIT_KO[p.pack.unit]}`);
+const perUnit = (p: ProductRow) => unitPriceLabel(p.lastPrice, p.pack) ?? "—";
+// the size box takes g / ml too; stored as kg / L / each
+type SizeUnit = "g" | "kg" | "ml" | "L" | "ea";
+const toBox = (p: Pack | null): { qty: string; unit: SizeUnit } | null => !p ? null
+  : p.unit === "kg" && p.qty < 1 ? { qty: String(+(p.qty * 1000).toFixed(2)), unit: "g" }
+  : p.unit === "L" && p.qty < 1 ? { qty: String(+(p.qty * 1000).toFixed(2)), unit: "ml" }
+  : { qty: String(p.qty), unit: p.unit };
+const fromBox = (qty: string, unit: SizeUnit): Pack => {
+  const n = Number(qty);
+  return unit === "g" ? { qty: n / 1000, unit: "kg" } : unit === "ml" ? { qty: n / 1000, unit: "L" } : { qty: n, unit };
+};
+const SIZE_UNITS: Array<[SizeUnit, string]> = [["g", "g"], ["kg", "kg"], ["ml", "ml"], ["L", "L"], ["ea", "개"]];
 type PriceRow = {
   id: string; date: string; unitPrice: number | null; qty: number | null; unit: string | null; lineTotal: number | null;
   source: "invoice" | "manual"; note: string | null; invoiceNumber: string | null; store: string | null;
@@ -121,7 +131,7 @@ export function AdminProducts() {
               <tr className="text-left">
                 <th className="py-2 px-3">상품</th><th className="py-2 px-3">공급처</th><th className="py-2 px-3">단위</th>
                 <th className="py-2 px-3">포장</th>
-                <th className="py-2 px-3 text-right">최근 단가 <span className="font-normal">(GST 포함)</span></th><th className="py-2 px-3 text-right">단위당</th><th className="py-2 px-3">이전 대비</th>
+                <th className="py-2 px-3 text-right">최근 단가 <span className="font-normal">(GST 포함)</span></th><th className="py-2 px-3 text-right">100g·100ml·개당</th><th className="py-2 px-3">이전 대비</th>
                 <th className="py-2 px-3">최근 구매</th><th className="py-2 px-3 text-right">구매 횟수</th>
               </tr>
             </thead>
@@ -234,8 +244,9 @@ function ProductDialog({ id, row, storeId, storeName, onClose }: { id: string; r
   const [groupId, setGroupId] = useState<string>(row?.groupId ?? "none");
   const [newGroup, setNewGroup] = useState("");
   // pack: blank = keep the size read from the name; filled = the owner's size
-  const [packQty, setPackQty] = useState(row && !row.packAuto && row.pack ? String(row.pack.qty) : "");
-  const [packUnit, setPackUnit] = useState<PackUnit>(row?.pack?.unit ?? "ea");
+  const box0 = toBox(row?.pack ?? null);
+  const [packQty, setPackQty] = useState(box0?.qty ?? "");
+  const [packUnit, setPackUnit] = useState<SizeUnit>(box0?.unit ?? "g");
   const [price, setPrice] = useState(""); const [date, setDate] = useState(""); const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   // staff unit ≠ supplier unit ≠ invoice unit (e.g. salmon: Fillet / Fish / kg)
@@ -255,7 +266,9 @@ function ProductDialog({ id, row, storeId, storeName, onClose }: { id: string; r
         if (!newGroup.trim()) { toast({ title: "새 묶음 이름을 넣어 주세요", variant: "destructive" }); setBusy(false); return; }
         gid = (await (await apiRequest("POST", "/api/product-groups", { name: newGroup.trim(), productIds: [] })).json()).id;
       }
-      const pack = packQty.trim() === "" ? null : { qty: Number(packQty), unit: packUnit };
+      // unchanged size read from the name stays automatic (null); anything typed is the owner's
+      const same = row?.packAuto && box0 && packQty.trim() === box0.qty && packUnit === box0.unit;
+      const pack = packQty.trim() === "" || same ? null : fromBox(packQty, packUnit);
       if (pack && !(pack.qty > 0)) { toast({ title: "포장 수량을 0보다 큰 숫자로 넣어 주세요", variant: "destructive" }); setBusy(false); return; }
       await apiRequest("PATCH", `/api/products/${id}`, { name: name.trim() !== (row?.name ?? "") ? name : undefined, nickname, brand, unit, hidden, kind: fee ? "fee" : "goods", groupId: gid, pack,
         sku, conv: { staffUnit, staffPer: staffPer.trim() || null, orderUnit, weighed, unitKg: unitKg.trim() || null } });
@@ -282,7 +295,7 @@ function ProductDialog({ id, row, storeId, storeName, onClose }: { id: string; r
           : row && <p className="text-xs text-muted-foreground">사진 없음 — 주문 화면에서 물품 왼쪽 카메라 칸을 눌러 올릴 수 있습니다.</p>}
 
         <div className="space-y-1">
-          <p className="text-sm font-medium">단가 변화{row?.unit ? ` (${row.unit}당)` : ""}</p>
+          <p className="text-sm font-medium">단가 변화{row?.unit ? ` (${row.unit}당)` : ""}{row && unitPriceLabel(row.lastPrice, row.pack) && <span className="ml-2 font-normal text-muted-foreground">최근 {aud(row.lastPrice)} · {unitPriceLabel(row.lastPrice, row.pack)}</span>}</p>
           {isLoading ? <p className="text-sm text-muted-foreground">불러오는 중…</p>
             : points.length < 2 ? <p className="text-sm text-muted-foreground">가격 기록이 {points.length}건이라 그래프를 그릴 수 없습니다.</p>
             : (
@@ -331,14 +344,14 @@ function ProductDialog({ id, row, storeId, storeName, onClose }: { id: string; r
             <Label>포장 크기 (1{unit || "개"}에 들어 있는 양)</Label>
             <div className="flex gap-2">
               <Input className="w-28" inputMode="decimal" value={packQty} onChange={e => setPackQty(e.target.value)}
-                placeholder={row?.packAuto && row.pack ? `자동 ${row.pack.qty}` : "예: 10"} />
-              <Select value={packUnit} onValueChange={v => setPackUnit(v as PackUnit)}>
+                placeholder="예: 400" />
+              <Select value={packUnit} onValueChange={v => setPackUnit(v as SizeUnit)}>
                 <SelectTrigger className="w-24"><SelectValue /></SelectTrigger>
-                <SelectContent><SelectItem value="kg">kg</SelectItem><SelectItem value="L">L</SelectItem><SelectItem value="ea">개</SelectItem></SelectContent>
+                <SelectContent>{SIZE_UNITS.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent>
               </Select>
             </div>
             <p className="text-[11px] text-muted-foreground mt-1">
-              {row?.packAuto && row.pack ? `상품명에서 ${formatPack(row.pack)}(으)로 읽었습니다. 틀리면 직접 넣으세요.` : packQty ? "직접 넣은 값입니다. 비우면 상품명에서 읽은 값으로 돌아갑니다." : "상품명에서 크기를 읽지 못했습니다. 단위당 가격을 보려면 넣어 주세요."}
+              {row?.packAuto ? "인보이스 상품명에서 읽은 값입니다. 틀리면 고치세요." : packQty ? "직접 넣은 값입니다. 비우면 상품명에서 읽은 값으로 돌아갑니다." : "인보이스에 크기가 없습니다. 넣으면 100g당 가격으로 비교됩니다."}
             </p>
           </div>
           <div className="flex items-end gap-4 text-sm">
@@ -384,6 +397,29 @@ function ProductDialog({ id, row, storeId, storeName, onClose }: { id: string; r
   );
 }
 
+/** One-line size entry for a product whose invoice has no size. */
+function SizeEntry({ productId, onSaved }: { productId: string; onSaved: () => void }) {
+  const { toast } = useToast();
+  const [qty, setQty] = useState(""); const [unit, setUnit] = useState<SizeUnit>("g"); const [busy, setBusy] = useState(false);
+  const save = async () => {
+    if (!(Number(qty) > 0)) { toast({ title: "크기를 숫자로 넣어 주세요", variant: "destructive" }); return; }
+    setBusy(true);
+    try { await apiRequest("PATCH", `/api/products/${productId}`, { pack: fromBox(qty, unit) }); invalidateProducts(); onSaved(); }
+    catch (e: any) { toast({ title: "저장에 실패했습니다", description: e?.message, variant: "destructive" }); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="mt-1 flex items-center gap-1.5">
+      <span className="text-xs text-amber-700 dark:text-amber-300">크기</span>
+      <Input className="h-8 w-20" inputMode="decimal" value={qty} onChange={e => setQty(e.target.value)} placeholder="예: 400" aria-label="포장 크기" />
+      <select className="h-8 rounded-md border bg-background px-1.5 text-sm" value={unit} onChange={e => setUnit(e.target.value as SizeUnit)} aria-label="크기 단위">
+        {SIZE_UNITS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+      </select>
+      <Button size="sm" variant="outline" className="h-8" disabled={busy || !qty} onClick={save}>{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "저장"}</Button>
+    </div>
+  );
+}
+
 type Siblings = { groupId: string; groupName: string; pickId: string | null; items: ProductRow[] } | null;
 
 /** Same-group goods side by side; the owner stars the one this store should order. */
@@ -415,9 +451,10 @@ function GroupPick({ productId, storeId, storeName }: { productId: string; store
               <p className="truncate">{p.nickname || p.name}{p.id === productId && <span className="text-xs text-muted-foreground"> (이 상품)</span>}</p>
               <p className="text-xs text-muted-foreground">
                 {p.supplierName}{p.pack ? ` · ${formatPack(p.pack)}` : ""} · {aud(p.lastPrice)}{p.unit ? `/${p.unit}` : ""}
-                {p.perUnitPrice != null && ` · ${perUnit(p)}`}
+                {p.pack && p.lastPrice != null && <b className="font-medium text-foreground"> · {perUnit(p)}</b>}
                 {cheapest != null && p.perUnitPrice === cheapest && <span className="text-emerald-700 dark:text-emerald-300"> · 최저가</span>}
               </p>
+              {!p.pack && <SizeEntry productId={p.id} onSaved={() => queryClient.invalidateQueries({ queryKey: [key] })} />}
             </div>
             <Button size="sm" variant={on ? "default" : "outline"} className="shrink-0" disabled={saving !== null}
               onClick={() => pick(on ? null : p.id)} data-testid={`button-pick-${p.id}`}>
@@ -565,7 +602,7 @@ function GroupsView({ storeId, onOpen }: { storeId?: string; onOpen: (id: string
               {units.size > 1 && <p className="px-3 pt-2 text-xs text-amber-700 dark:text-amber-300">단위가 섞여 있습니다(kg·L·개). 같은 단위끼리만 비교하세요 — 상품 창에서 포장 크기를 맞추면 됩니다.</p>}
               <table className="w-full text-sm">
                 <thead className="text-xs text-muted-foreground">
-                  <tr className="text-left"><th className="py-1.5 px-3">상품</th><th className="py-1.5 px-3">공급처</th><th className="py-1.5 px-3">포장</th><th className="py-1.5 px-3 text-right">최근 단가 <span className="font-normal">(GST 포함)</span></th><th className="py-1.5 px-3 text-right">단위당</th><th className="py-1.5 px-3">최근 구매</th></tr>
+                  <tr className="text-left"><th className="py-1.5 px-3">상품</th><th className="py-1.5 px-3">공급처</th><th className="py-1.5 px-3">포장</th><th className="py-1.5 px-3 text-right">최근 단가 <span className="font-normal">(GST 포함)</span></th><th className="py-1.5 px-3 text-right">100g·100ml·개당</th><th className="py-1.5 px-3">최근 구매</th></tr>
                 </thead>
                 <tbody>
                   {g.items.map(i => (
