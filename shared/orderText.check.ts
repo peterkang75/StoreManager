@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { orderText, whatsappLink } from "./orderText";
+import { contactHref, orderText, whatsappLink } from "./orderText";
 
 const items = [{ qty: 2, unit: null, name: "SUSHI RICE 20KG", sku: "AE10260" }, { qty: 10, unit: "CTN", name: "NORI 100S", sku: null }];
 assert.equal(orderText({ store: "Sushime Kogarah", acc: "00040", items, note: null }),
@@ -8,11 +8,16 @@ assert.equal(orderText({ store: "Sushime Kogarah", acc: "00040", items, note: nu
 assert.equal(orderText({ store: "Sushime Kogarah", acc: " ", items: items.slice(0, 1), note: " before 10am " }),
   "Sushime Kogarah\n\n2 x SUSHI RICE 20KG (code AE10260)\n\nNote: before 10am\n\nNo need to reply. If there is any problem with this order, please reply to this email.");
 assert.equal(orderText({ store: "Sushime Kogarah", acc: "SUIME", items, note: "thanks", sms: true }),
-  "Sushime Kogarah (Acc SUIME)\n2 x SUSHI RICE 20KG (AE10260)\n10 x CTN NORI 100S\nNote: thanks\nNo need to reply. If there is any problem with this order, please reply here.");
+  "Sushime Kogarah (Acc SUIME)\n2 x SUSHI RICE 20KG (AE10260)\n10 x CTN NORI 100S\nNote: thanks\nThis number cannot receive replies. If there is any problem with this order, please contact Sushime Kogarah directly.");
 const wa = "https://chat.whatsapp.com/AbC123";
 assert.ok(orderText({ store: "S", acc: null, items, note: null, whatsapp: wa }).endsWith("\n\nNo need to reply. If you have any question about this order, please message us on WhatsApp: https://chat.whatsapp.com/AbC123"));
-assert.ok(orderText({ store: "S", acc: null, items, note: null, sms: true, whatsapp: wa }).endsWith("please message us on WhatsApp: https://chat.whatsapp.com/AbC123"));
+assert.ok(orderText({ store: "S", acc: null, items, note: null, sms: true, whatsapp: wa }).endsWith("\nThis number cannot receive replies. Questions about this order: WhatsApp https://chat.whatsapp.com/AbC123"));
+assert.ok(!/reply here|reply to this number/i.test(orderText({ store: "S", acc: null, items, note: null, sms: true }))); // a text never invites a reply
 assert.equal(whatsappLink(" https://chat.whatsapp.com/AbC123 "), wa);
 assert.equal(whatsappLink("https://wa.me/61400000000"), "https://wa.me/61400000000");
 for (const bad of ["http://wa.me/61400000000", "https://wa.me/", "https://evil.com/chat.whatsapp.com/x", "https://chat.whatsapp.com.evil.com/x", "wa.me/614", ""]) assert.equal(whatsappLink(bad), null, bad);
+assert.equal(contactHref({ whatsapp: wa, phone: "0406 262 343", email: "a@b.com" }), wa);
+assert.equal(contactHref({ whatsapp: null, phone: "0406 262 343", email: "a@b.com" }), "tel:0406262343");
+assert.equal(contactHref({ whatsapp: "https://evil.com/x", phone: null, email: "order@maru-food.com" }), "mailto:order@maru-food.com");
+assert.equal(contactHref({ whatsapp: null, phone: "", email: null }), null);
 console.log("orderText ok");

@@ -16,8 +16,17 @@ export function orderText(o: { store: string; acc: string | null; items: OrderTe
     orderHead(o.store, o.acc), ...gap,
     ...o.items.map(i => `${i.qty} x ${i.unit ? `${i.unit} ` : ""}${i.name}${i.sku ? (o.sms ? ` (${i.sku})` : ` (code ${i.sku})`) : ""}`),
     ...(o.note?.trim() ? [...gap, `Note: ${o.note.trim()}`] : []), ...gap,
-    // questions go to WhatsApp when the owner gave a link for this supplier; the link ends the text so it stays clickable
-    o.whatsapp?.trim() ? `No need to reply. If you have any question about this order, please message us on WhatsApp: ${o.whatsapp.trim()}`
-      : `No need to reply. If there is any problem with this order, please reply ${o.sms ? "here" : "to this email"}.`,
+    // Questions go to WhatsApp when the owner gave a link for this supplier; the link ends the text so it stays clickable.
+    // A text never invites a reply: Crew's number cannot receive one (replies only land on the SMS provider's site).
+    o.sms ? (o.whatsapp?.trim() ? `This number cannot receive replies. Questions about this order: WhatsApp ${o.whatsapp.trim()}`
+        : `This number cannot receive replies. If there is any problem with this order, please contact ${o.store} directly.`)
+      : o.whatsapp?.trim() ? `No need to reply. If you have any question about this order, please message us on WhatsApp: ${o.whatsapp.trim()}`
+      : `No need to reply. If there is any problem with this order, please reply to this email.`,
   ].join("\n");
+}
+
+/** Where "Contact supplier" goes: the WhatsApp link, else the phone we text orders to, else the order email. Opens an app; Crew sends nothing. */
+export function contactHref(c: { whatsapp: string | null; phone: string | null; email: string | null }): string | null {
+  const phone = (c.phone ?? "").replace(/[^\d+]/g, "");
+  return (c.whatsapp && whatsappLink(c.whatsapp)) || (phone.length >= 8 ? `tel:${phone}` : null) || (c.email?.includes("@") ? `mailto:${c.email.trim()}` : null);
 }

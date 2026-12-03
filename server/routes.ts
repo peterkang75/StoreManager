@@ -4747,7 +4747,7 @@ export async function registerRoutes(
     if (req.user?.role !== "ADMIN") return res.status(403).json({ error: "FORBIDDEN_ADMIN_ONLY" });
     const [me] = ((await db.execute(sql`SELECT phone FROM employees WHERE id = ${req.user.id}`)) as any).rows;
     if (!me?.phone) return res.status(400).json({ error: "No phone on your employee record" });
-    res.json(await sendSms(me.phone, "[Crew] Test text from Crew's own number. Replies to this number will come back to Crew.", "test", null));
+    res.json(await sendSms(me.phone, "[Crew] Test text from Crew's own number. This number cannot receive replies.", "test", null));
   });
   // the robot itself (no login: ORDER_ROBOT_TOKEN in the Authorization header)
   const robotOk = (req: Request) => {

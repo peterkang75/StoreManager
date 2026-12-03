@@ -13,6 +13,7 @@ import { ROBOT_PLACE, robotSiteOf } from "@shared/orderRobot";
 import { useAuth } from "@/contexts/AuthContext";
 import type { Store } from "@shared/schema";
 import { formatPack, unitPriceLabel, type Pack } from "@shared/packSize";
+import { contactHref } from "@shared/orderText";
 import { minOrderCheck, onOrderList, pickNote, suggestQty, muchMore, cheaperMate, type MinOrder } from "@shared/orderQty";
 
 type Item = {
@@ -23,7 +24,7 @@ type Item = {
 type SupplierBlock = { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; prevOrderDate: string | null; items: Item[] };
 type Check = "pending" | "match" | "diff" | "no_items" | "unmatched";
 type CheckLine = { name: string; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null };
-type SentOrder = { id: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "placing" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot" | "sms"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null; supplierOrderNo: string | null; supplierDelivery: string | null; supplierTotal?: number | null; crewEstimate?: number | null; placedShot: string | null;
+type SentOrder = { id: string; supplierId: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "placing" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot" | "sms"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null; supplierOrderNo: string | null; supplierDelivery: string | null; supplierTotal?: number | null; crewEstimate?: number | null; placedShot: string | null;
   sentAt: string | null; createdAt: string; sentByName: string | null; check: Check; lines: CheckLine[];
   invoice: { id: string; number: string; date: string; amount?: number; mode: "auto" | "manual" } | null };
 type Sheet = { season: "TERM" | "HOLIDAY"; weekStart: string; today: string; orderName: string | null; suppliers: SupplierBlock[]; robotSeenAt: string | null; perms: { canOrder: boolean; canSetUsage: boolean } };
@@ -81,7 +82,7 @@ const T = {
     recorded: "주문을 기록했습니다", copyFail: "복사하지 못했습니다", buildFail: "주문서를 만들지 못했습니다",
     recent: "최근 보낸 주문", st: { email: "메일 보냄", manual: "직접 보냄", sms: "문자 보냄", robot: "주문 완료", failed: "보내기 실패", sending: "보내는 중", queued: "로봇 대기 중", working: "로봇이 담는 중", placing: "로봇이 주문 넣는 중", in_cart: "장바구니에 담김 — 주문 버튼 필요", cancelled: "취소됨", cancelling: "취소 — 로봇이 장바구니 비우는 중", clearing: "취소 — 로봇이 장바구니 비우는 중", cancel_failed: "취소했지만 장바구니에 남음 — 직접 빼 주세요" },
     cleared: "장바구니 직접 비웠어요",
-    smsBtn: "문자로 보내기", smsSent: "주문 문자를 보냈습니다", smsTo: "받는 번호", smsNote: "Crew 전용 번호로 보내고, 공급처 답장도 그 번호로 옵니다.",
+    smsBtn: "문자로 보내기", smsSent: "주문 문자를 보냈습니다", smsTo: "받는 번호", smsNote: "Crew 전용 번호로 보냅니다. 이 번호로 온 답장은 Crew에서 볼 수 없습니다 — 문의는 연락 버튼으로.", contact: "거래처에 연락", contactNone: "연락처 없음 — 사장님이 Settings에 WhatsApp 링크를 넣어 주세요",
     robotBtn: "공급처 장바구니에 담기", robotQueued: "로봇에게 맡겼습니다. 몇 분 안에 장바구니에 담깁니다.", robotOff: "주문 로봇이 꺼져 있는 것 같습니다 — 맡겨 두면 켜질 때 담습니다. 급하면 직접 주문하세요.",
     robotPlaceBtn: "로봇으로 주문하기", robotPlaceHelp: "이 버튼을 누르면 로봇이 위 물건·수량·메모 그대로 공급처 사이트에서 주문까지 넣습니다. 더 묻지 않습니다. 배달일은 공급처 사이트가 정해 주는 가장 빠른 날입니다. 사이트에서 따로 주문하지 마세요. 문제가 생기면 위쪽 빨간 띠에 안내가 뜹니다.",
     placingHelp: "로봇이 지금 공급처 사이트에서 주문을 넣고 있습니다. 사이트에서 따로 주문하지 마세요.",
@@ -127,7 +128,7 @@ const T = {
     recorded: "Order recorded", copyFail: "Couldn't copy", buildFail: "Couldn't build the order",
     recent: "Recent orders", st: { email: "Emailed", manual: "Sent manually", sms: "Texted", robot: "Ordered", failed: "Failed", sending: "Sending", queued: "Waiting for robot", working: "Robot adding", placing: "Robot ordering", in_cart: "In cart — press order", cancelled: "Cancelled", cancelling: "Cancelled — robot emptying the cart", clearing: "Cancelled — robot emptying the cart", cancel_failed: "Cancelled, still in the cart — remove it by hand" },
     cleared: "Cart emptied",
-    smsBtn: "Send SMS", smsSent: "Order texted", smsTo: "To", smsNote: "Sent from Crew's own number; the supplier's reply comes back to it.",
+    smsBtn: "Send SMS", smsSent: "Order texted", smsTo: "To", smsNote: "Sent from Crew's own number. Replies to it cannot be read in Crew — use Contact supplier for questions.", contact: "Contact supplier", contactNone: "No contact yet — owner: add a WhatsApp link in Settings",
     robotBtn: "Add to supplier cart", robotQueued: "Handed to the robot. It will be in the cart in a few minutes.", robotOff: "The order robot seems to be off — it will add it when it is back. If urgent, order by hand.",
     robotPlaceBtn: "Order with the robot", robotPlaceHelp: "Pressing this makes the robot place the order on the supplier's site with exactly the items, amounts and note above — it does not ask again. Delivery is the earliest day their site offers. Do not order on the site yourself. If something goes wrong, the red band at the top will say what to do.",
     placingHelp: "The robot is placing this order on the supplier's site now. Do not order on the site yourself.",
@@ -159,6 +160,13 @@ const usd = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
 const minOf = (b: SupplierBlock, lines: { it: Item; q: string | number }[]) =>
   minOrderCheck(lines.filter(l => Number(l.q) > 0).map(l => ({ amount: l.it.price == null ? null : l.it.price * effQty(l.it, l.q), exRatio: l.it.exRatio, gstRate: l.it.gstRate })), b.minOrder, b.freightBelow);
 /** Small lines under a total: the same order ex GST, how far from the minimum, and from free delivery. Nothing without a minimum. */
+/** Opens the supplier's WhatsApp chat (or phone / mail app). Crew itself sends nothing. */
+function ContactButton({ b, t }: { b: SupplierBlock | undefined; t: (typeof T)[Lang] }) {
+  const href = b ? contactHref({ whatsapp: b.whatsappLink, phone: b.orderMethod === "sms" ? b.orderTarget : null, email: b.orderEmail }) : null;
+  if (href) return <Button asChild size="sm" variant="outline"><a href={href} {...(href.startsWith("https:") ? { target: "_blank", rel: "noreferrer" } : {})} data-testid={`button-contact-${b!.supplierId}`}>{t.contact}</a></Button>;
+  return <span className="flex flex-wrap items-center gap-1.5"><Button size="sm" variant="outline" disabled data-testid="button-contact-none">{t.contact}</Button><span className="text-[11px] text-muted-foreground">{t.contactNone}</span></span>;
+}
+
 function MinOrderNote({ t, b, mo }: { t: (typeof T)[Lang]; b: SupplierBlock; mo: MinOrder }) {
   if (mo.state === "none" || !b.minOrder) return null;
   const min = usd(b.minOrder), m2 = (n: number) => `$${n.toFixed(2)}`;
@@ -372,6 +380,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                 <p className="text-sm font-medium">{b.supplierName}
                   {mode === "order" && perms.canOrder && <span className="text-muted-foreground font-normal"> · {t.toOrder(lines.filter(l => Number(l.q) > 0).length)}</span>}
                 </p>
+                {mode === "order" && <ContactButton b={b} t={t} />}
                 {mode === "usage" && (
                   <div className="grid w-full max-w-xl grid-cols-[6.5rem_1fr] items-center gap-x-2 gap-y-2 text-xs">
                     {/* phones: label above, seven buttons across the full width */}
@@ -863,6 +872,7 @@ function OrderCheckDetail({ storeId, order: o, lang }: { storeId: string; order:
   const { toast } = useToast();
   const showPrices = o.lines.some(l => l.price !== undefined);
   const { data: cands = [] } = useQuery<Array<{ id: string; number: string; date: string; takenBy: string | null }>>({ queryKey: [`/api/ordering/${storeId}/orders/${o.id}/candidates`], enabled: o.status === "sent" });
+  const { data: sheet } = useQuery<Sheet>({ queryKey: [`/api/ordering/${storeId}`] }); // already loaded by the page: for the supplier's contact
   const placed = () => resolveOrder(storeId, o.id, "placed", t, toast);
   const pick = async (v: string) => {
     try { await apiRequest("PUT", `/api/ordering/${storeId}/orders/${o.id}/invoice`, { invoiceId: v === "none" ? null : v }); queryClient.invalidateQueries({ queryKey: [`/api/ordering/${storeId}/orders`] }); }
@@ -871,6 +881,7 @@ function OrderCheckDetail({ storeId, order: o, lang }: { storeId: string; order:
   return (
     <div className="px-3 pb-3 space-y-2">
       {o.note && <p className="text-xs"><span className="text-muted-foreground">{t.noteLbl}:</span> {o.note}</p>}
+      <ContactButton b={sheet?.suppliers.find(b => b.supplierId === o.supplierId)} t={t} />
       {o.robotShot && <a href={o.robotShot} target="_blank" rel="noreferrer" className="text-xs underline">{t.cartShot}</a>}
       {o.placedShot && <a href={o.placedShot} target="_blank" rel="noreferrer" className="ml-3 text-xs underline">{t.proofShot}</a>}
       {o.channel === "robot" && (o.status === "in_cart" || o.status === "failed" || o.status === "cancel_failed") && <ResolveButtons storeId={storeId} order={o} lang={lang} />}

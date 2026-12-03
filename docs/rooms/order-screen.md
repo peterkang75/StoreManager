@@ -62,6 +62,7 @@
 19. **Maru는 메일 주문** (12-03): `order@maru-food.com`. 일상 문의는 Crew 밖 WhatsApp 단톡방. Green Star는 문자(0406262343) 그대로.
 20. **메일 주문 화면**: 웹사이트 주문과 같은 확인 목록 → Send email. 사장님만 "Send a test email to me"(주문 기록 없이 회사 메일함으로). 실패한 메일·문자 주문은 맨 위 빨간 띠에 "Send again / Dismiss".
 21. **주문 문의는 WhatsApp으로** (12-03): Settings의 '문의용 WhatsApp 링크'가 있으면 주문 글 마지막 줄이 "…please message us on WhatsApp: <링크>"가 된다. 링크는 사장님이 직접 붙여 넣는다(Maru 단톡방을 만든 뒤). 비어 있으면 기본 문구.
+22. **주문은 버튼 하나, 대화는 WhatsApp** (12-03 사장님 원칙): 직원이 거래처별 차이를 외우지 않게 한다. 문자 주문 글은 답장을 청하지 않고("This number cannot receive replies. …") WhatsApp 링크나 매장 이름을 댄다. "Contact supplier" 버튼(거래처 화면 머리 + 보낸 주문 상세)은 WhatsApp 링크 → 문자 주문 번호 → 주문 메일 순으로 앱을 열 뿐, Crew는 아무것도 보내지 않는다. Guni 기본 발신 번호·웹훅은 DSMall 것이라 손대지 않는다(Crew 번호 61485834235).
 
 ## 진행 중 · 미결
 - **거래처 답장이 갈 곳** — 사장님 결정 대기. 지금은 보내는 메일함으로 감(Reply-To 설정 안 함). 문자 답장은 Crew가 못 읽음.
