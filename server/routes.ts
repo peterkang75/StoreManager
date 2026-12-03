@@ -4803,7 +4803,7 @@ export async function registerRoutes(
   });
   app.get("/api/ordering/:storeId/orders/:orderId/candidates", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
-    try { res.json(await matchCandidates(req.params.storeId, req.params.orderId)); } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
+    try { res.json(await matchCandidates(req.params.storeId, req.params.orderId, req.user?.role === "ADMIN")); } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });
   app.put("/api/ordering/:storeId/orders/:orderId/invoice", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });

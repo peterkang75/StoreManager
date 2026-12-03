@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { ArrowLeft, Calculator, Camera, ChevronDown, ChevronRight, Loader2, Mail, Minus, Phone, Plus, Send, Settings as SettingsIcon } from "lucide-react";
+import { ArrowLeft, Calculator, Camera, ChevronDown, ChevronRight, Loader2, Mail, Minus, Phone, Plus, Receipt, Send, Settings as SettingsIcon, ShoppingCart } from "lucide-react";
 import { SiWhatsapp } from "react-icons/si";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
@@ -162,10 +162,10 @@ const usd = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
 // The phone (staff portal) screen's own words.
 const M = {
   ko: { everyDay: "매일 주문", others: "다른 거래처", seeAll: "모두 보기", less: "접기", items: (n: number) => `${n}개 품목`, sameAgain: "지난번과 같게", lastOrder: "지난 주문", idle: (n: number) => `요즘 주문 안 한 물품 (${n})`, settings: "설정",
-    daysTitle: "주문 · 배달 요일", moneyTitle: "최소 주문 · 배송비", howTitle: "주문 방법", robotTitle: "로봇", usageLine: "비워 두면 회색 숫자(인보이스 평균)를 씁니다.", saved: "저장됨", invoice: "인보이스", more: "더 보기", fewer: "접기", got: (n: number) => `${n} 받음`, notOrdered: "주문 안 한 물품",
+    daysTitle: "주문 · 배달 요일", moneyTitle: "최소 주문 · 배송비", howTitle: "주문 방법", robotTitle: "로봇", usageLine: "비워 두면 회색 숫자(인보이스 평균)를 씁니다.", saved: "저장됨", invoice: "인보이스", cart: "장바구니", proof: "주문 완료", isThis: "이 청구서가 맞나요?", yes: "맞아요", got: (n: number) => `${n} 받음`, notOrdered: "주문 안 한 물품",
     showTitle: "이 화면에 보이는 모습", shortLabel: "짧은 이름", aboutLabel: "취급 품목", aboutHint: "예: Vegetables", showNote: "주문 화면에만 쓰입니다. 주문·청구서에는 정식 이름이 그대로 나갑니다." },
   en: { everyDay: "Every day", others: "Other suppliers", seeAll: "See all", less: "Show less", items: (n: number) => `${n} item${n === 1 ? "" : "s"}`, sameAgain: "Same again", lastOrder: "Last order", idle: (n: number) => `Not ordered lately (${n})`, settings: "Settings",
-    daysTitle: "Order & delivery days", moneyTitle: "Minimum order & freight", howTitle: "How to order", robotTitle: "Robot", usageLine: "Blank = the grey number (invoice average) is used.", saved: "Saved", invoice: "Invoice", more: "More", fewer: "Less", got: (n: number) => `Got ${n}`, notOrdered: "Not ordered",
+    daysTitle: "Order & delivery days", moneyTitle: "Minimum order & freight", howTitle: "How to order", robotTitle: "Robot", usageLine: "Blank = the grey number (invoice average) is used.", saved: "Saved", invoice: "Invoice", cart: "Cart", proof: "Confirmation", isThis: "is this the one?", yes: "Yes", got: (n: number) => `Got ${n}`, notOrdered: "Not ordered",
     showTitle: "How it shows here", shortLabel: "Short name", aboutLabel: "What they supply", aboutHint: "e.g. Vegetables", showNote: "Only on the order screen. Orders and invoices keep the full name." },
 };
 const CARD_SHADOW = "rgba(0,0,0,0.02) 0px 0px 0px 1px, rgba(0,0,0,0.04) 0px 2px 6px, rgba(0,0,0,0.1) 0px 4px 8px"; // DESIGN.md card
@@ -1388,13 +1388,20 @@ function InvoicePick({ storeId, order: o, lang }: { storeId: string; order: Sent
 }
 
 /** Phone: one order's record, kept to what staff read — the note, anything that needs a hand, and "qty × our name" a line.
- *  What came is said only where it differs from what was ordered. Screenshots and invoice pairing sit behind "More", the owner's only. */
+ *  What came is said only where it differs from what was ordered. The owner also gets the robot's two screenshots as buttons, and —
+ *  only when Crew found a likely invoice but would not pair it on its own — one line to confirm it. Picking any other invoice is the computer's. */
 function OrderRecord({ storeId, order: o, lang, isAdmin, tint }: { storeId: string; order: SentOrder; lang: Lang; isAdmin: boolean; tint: string }) {
   const t = T[lang], m = M[lang];
-  const [more, setMore] = useState(false);
+  const { toast } = useToast();
   const ordered = o.lines.filter(l => !l.flags.includes("extra")), extra = o.lines.filter(l => l.flags.includes("extra"));
   const off = (l: CheckLine) => l.received != null && l.flags.some(f => f === "missing" || f === "short" || f === "more");
-  const hasMore = isAdmin && (!!o.robotShot || !!o.placedShot || o.status === "sent");
+  const { data: cands = [] } = useQuery<Array<{ id: string; number: string; amount?: number | null; takenBy: string | null; likely?: boolean }>>({ queryKey: [`/api/ordering/${storeId}/orders/${o.id}/candidates`], enabled: isAdmin && o.status === "sent" && !o.invoice });
+  const likely = isAdmin && o.status === "sent" && !o.invoice ? cands.find(c => c.likely && !c.takenBy) : undefined;
+  const pair = async (id: string) => { // the same pairing by hand the computer's picker does
+    try { await apiRequest("PUT", `/api/ordering/${storeId}/orders/${o.id}/invoice`, { invoiceId: id }); queryClient.invalidateQueries({ queryKey: [`/api/ordering/${storeId}/orders`] }); }
+    catch (e: any) { toast({ title: t.saveFail, description: e?.message, variant: "destructive" }); }
+  };
+  const pill = "inline-flex h-9 items-center gap-1.5 rounded-full border border-[#dddddd] bg-white px-3 text-[13px] font-semibold text-[#222222]";
   return (
     <div className="mb-3 space-y-2.5 pl-5" data-testid={`order-record-${o.id}`}>
       {o.note && <p className={`inline-block rounded-2xl px-3 py-1.5 text-[14px] text-[#222222] ${tint}`}>{o.note}</p>}
@@ -1412,15 +1419,17 @@ function OrderRecord({ storeId, order: o, lang, isAdmin, tint }: { storeId: stri
         ))}
       </ul>
       {extra.length > 0 && <p className="text-[13px] text-[#c13515]">{m.notOrdered}: {extra.map(l => `${l.received} × ${l.nick || l.name}`).join(", ")}</p>}
-      {hasMore && <button type="button" className="-my-1.5 py-1.5 text-[13px] font-semibold text-[#6a6a6a] underline underline-offset-2" aria-expanded={more} onClick={() => setMore(!more)} data-testid={`button-order-more-${o.id}`}>{more ? m.fewer : m.more}</button>}
-      {hasMore && more && (
-        <div className="space-y-2 text-[13px]">
-          {(o.robotShot || o.placedShot) && <p className="flex flex-wrap gap-x-4 gap-y-1">
-            {o.robotShot && <a href={o.robotShot} target="_blank" rel="noreferrer" className="underline">{t.cartShot}</a>}
-            {o.placedShot && <a href={o.placedShot} target="_blank" rel="noreferrer" className="underline">{t.proofShot}</a>}
-          </p>}
-          {o.status === "sent" && <InvoicePick storeId={storeId} order={o} lang={lang} />}
-        </div>
+      {likely && (
+        <p className="flex items-center justify-between gap-3 text-[13px] text-[#222222]" data-testid={`text-likely-invoice-${o.id}`}>
+          <span className="min-w-0">{m.invoice} {likely.number}{likely.amount != null ? ` · $${likely.amount.toFixed(2)}` : ""} — {m.isThis}</span>
+          <button type="button" className={`${pill} shrink-0`} onClick={() => pair(likely.id)} data-testid={`button-likely-yes-${o.id}`}>{m.yes}</button>
+        </p>
+      )}
+      {isAdmin && (o.robotShot || o.placedShot) && (
+        <p className="flex flex-wrap gap-2">
+          {o.robotShot && <a href={o.robotShot} target="_blank" rel="noreferrer" className={pill} aria-label={t.cartShot} data-testid={`link-cart-shot-${o.id}`}><ShoppingCart className="h-4 w-4" />{m.cart}</a>}
+          {o.placedShot && <a href={o.placedShot} target="_blank" rel="noreferrer" className={pill} aria-label={t.proofShot} data-testid={`link-proof-shot-${o.id}`}><Receipt className="h-4 w-4" />{m.proof}</a>}
+        </p>
       )}
     </div>
   );

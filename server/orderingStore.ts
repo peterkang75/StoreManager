@@ -676,17 +676,17 @@ export async function recentInvoices(storeId: string, withPrices = false) {
 }
 
 /** Invoices an order could be paired with (same supplier and store, two weeks either side). */
-export async function matchCandidates(storeId: string, orderId: string): Promise<Array<{ id: string; number: string; date: string; takenBy: string | null; likely: boolean }>> {
+export async function matchCandidates(storeId: string, orderId: string, withPrices = false): Promise<Array<{ id: string; number: string; date: string; takenBy: string | null; likely: boolean; amount?: number | null }>> {
   const [o] = ((await db.execute(sql`SELECT id, invoice_id, supplier_id, (created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Australia/Sydney')::date::text AS day FROM purchase_orders WHERE id = ${orderId} AND store_id = ${storeId}`)) as any).rows;
   if (!o) throw new Error("Order not found");
   const likely = o.invoice_id ? null : (await invoiceChoice(storeId, o)).suggest; // not paired on its own (amount far off): point at it, a person confirms
   return ((await db.execute(sql`
-    SELECT i.id, i.invoice_number AS number, i.invoice_date AS date,
+    SELECT i.id, i.invoice_number AS number, i.invoice_date AS date, i.amount,
            (SELECT x.id FROM purchase_orders x WHERE x.invoice_id = i.id AND x.id <> ${orderId} LIMIT 1) AS taken_by
     FROM supplier_invoices i
     WHERE i.supplier_id = ${o.supplier_id} AND i.store_id = ${storeId} AND i.status <> 'DELETED'
       AND i.invoice_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND i.invoice_date::date BETWEEN ${o.day}::date - 14 AND ${o.day}::date + 14
-    ORDER BY i.invoice_date`)) as any).rows.map((r: any) => ({ id: r.id, number: r.number, date: r.date, takenBy: r.taken_by ?? null, likely: r.id === likely }));
+    ORDER BY i.invoice_date`)) as any).rows.map((r: any) => ({ id: r.id, number: r.number, date: r.date, takenBy: r.taken_by ?? null, likely: r.id === likely, ...(withPrices ? { amount: r.amount == null || isNaN(Number(r.amount)) ? null : Number(r.amount) } : {}) }));
 }
 
 /** Pair by hand (or say "no invoice for this one" with null); auto-matching leaves it alone afterwards. */
