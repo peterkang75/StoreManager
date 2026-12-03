@@ -20,13 +20,13 @@ type Item = {
   termWeekly: number | null; holidayWeekly: number | null; hintTerm: number | null; hintHoliday: number | null;
   stock: number | null; stockAt: string | null; stockBy: string | null;
 };
-type SupplierBlock = { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; prevOrderDate: string | null; items: Item[] };
+type SupplierBlock = { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; prevOrderDate: string | null; items: Item[] };
 type Check = "pending" | "match" | "diff" | "no_items" | "unmatched";
 type CheckLine = { name: string; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null };
 type SentOrder = { id: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "placing" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot" | "sms"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null; supplierOrderNo: string | null; supplierDelivery: string | null; placedShot: string | null; step: { text: string; shot: string | null } | null;
   sentAt: string | null; createdAt: string; sentByName: string | null; check: Check; lines: CheckLine[];
   invoice: { id: string; number: string; date: string; amount?: number; mode: "auto" | "manual" } | null };
-type Sheet = { season: "TERM" | "HOLIDAY"; weekStart: string; today: string; suppliers: SupplierBlock[]; robotSeenAt: string | null; perms: { canOrder: boolean; canSetUsage: boolean } };
+type Sheet = { season: "TERM" | "HOLIDAY"; weekStart: string; today: string; orderName: string | null; suppliers: SupplierBlock[]; robotSeenAt: string | null; perms: { canOrder: boolean; canSetUsage: boolean } };
 type Mode = "order" | "usage"; // inside one supplier: the order list (stock only without order permission), or its settings
 type Lang = "ko" | "en";
 
@@ -74,7 +74,7 @@ const T = {
     minBlock: (sup: string, min: string, incl: string, ex: string, short: string) => `${incl}(GST 포함)은 GST를 빼면 ${ex}입니다 — ${sup}의 최소 주문 금액 ${min}(GST 제외)에 ${short} 모자랍니다. 이대로는 공급처가 주문을 받지 않습니다. 물품을 더 담거나, 다음 주문 때 같이 주문하세요.`, coverAutoNote: "인보이스로 본 평소 간격", orderDays: "배달 요일", dows: ["일", "월", "화", "수", "목", "금", "토"], orderDaysHelp: "배달이 가능한 요일입니다. 추천 수량은 다음 배달까지 남은 날 + 주문 간격만큼 버틸 양입니다.", placeDays: "주문 요일", how: "주문 방식", methods: { "": "정하지 않음", sms: "문자", website: "웹사이트", email: "이메일", ordermentum: "Ordermentum" } as Record<string, string>, phone: "전화번호", site: "웹사이트 주소", mail: "메일 주소", login: "아이디", password: "비밀번호", pwSaved: "저장됨 · 바꾸려면 새로 입력", savedHow: "주문 방식을 저장했습니다", orderEmail: "주문 메일", noEmail: "주문 메일 없음 (사장님께 요청)", makeOrder: "주문 보내기",
     savedEmail: "주문 메일 주소를 저장했습니다", saveFail: "저장하지 못했습니다", badNum: "0 이상의 숫자로 넣어 주세요", badCover: "주문 간격은 1~84일로 넣어 주세요",
     dlgTitle: (s: string) => `${s} 주문서`, dlgHelp: "추천 주문량이 채워져 있습니다. 필요하면 고치세요. 비우거나 0이면 빠집니다.", note: "메모 (선택)",
-    to: "받는 곳", subject: "제목", noTo: "주문 메일 주소 없음 — 메일로는 못 보냅니다. 복사해서 Ordermentum이나 문자로 보내세요.",
+    acctLabel: "우리 고객번호", nameLabel: "거래처에 보일 매장 이름", nameNote: "모든 거래처 공통", emailTo: (to: string) => `${to} 로 메일을 보냅니다.`, testMail: "나에게 시험 메일 보내기", testSent: (to: string) => `시험 메일을 ${to} 로 보냈습니다`, again: "다시 보내기", drop: "지우기", dropAsk: "이 실패한 주문을 목록에서 지울까요? (거래처에는 아무것도 가지 않았습니다)", againOk: "주문을 보냈습니다", to: "받는 곳", subject: "제목", noTo: "주문 메일 주소 없음 — 메일로는 못 보냅니다. 복사해서 Ordermentum이나 문자로 보내세요.",
     fromNote: "회사 메일 계정에서 나가고, 공급처 답장도 그 메일함으로 옵니다.", cancel: "취소", preview: (n: number) => `주문서 미리보기 (${n})`,
     back: "고치기", copy: "복사해서 직접 보내기", send: "메일 보내기", sent: "주문 메일을 보냈습니다", sendFail: "메일을 보내지 못했습니다 — 주문은 기록해 두었습니다",
     copyAsk: "복사했습니다. Ordermentum이나 문자로 이 주문을 넣으시나요?\n'확인'을 누르면 보낸 주문으로 기록해서 나중에 인보이스와 맞춰 봅니다.",
@@ -120,7 +120,7 @@ const T = {
     minBlock: (sup: string, min: string, incl: string, ex: string, short: string) => `${incl} incl. GST is only ${ex} ex GST — ${short} short of ${sup}'s ${min} minimum (ex GST). The supplier will not take this order. Add more items, or order these with the next order.`, coverAutoNote: "usual gap from invoices", orderDays: "Delivery days", dows: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] /* two letters fit seven buttons on a phone */, orderDaysHelp: "Days the supplier can deliver. The suggestion lasts the days to the next delivery plus the order gap.", placeDays: "Order days", how: "Order by", methods: { "": "Not set", sms: "Text", website: "Website", email: "Email", ordermentum: "Ordermentum" } as Record<string, string>, phone: "Phone number", site: "Website address", mail: "Email address", login: "Login ID", password: "Password", pwSaved: "Saved · type a new one to change", savedHow: "Order method saved", orderEmail: "Order email", noEmail: "No order email (ask the owner)", makeOrder: "Send order",
     savedEmail: "Order email saved", saveFail: "Couldn't save", badNum: "Enter a number of 0 or more", badCover: "Order gap must be 1 to 84 days",
     dlgTitle: (s: string) => `Order: ${s}`, dlgHelp: "Suggested quantities are filled in — change them if needed. Blank or 0 is left out.", note: "Note (optional)",
-    to: "To", subject: "Subject", noTo: "No order email — can't send by email. Copy it into Ordermentum or a text message.",
+    acctLabel: "Our customer no.", nameLabel: "Store name shown to suppliers", nameNote: "same for every supplier", emailTo: (to: string) => `Goes by email to ${to}.`, testMail: "Send a test email to me", testSent: (to: string) => `Test email sent to ${to}`, again: "Send again", drop: "Dismiss", dropAsk: "Remove this failed order from the list? (Nothing reached the supplier.)", againOk: "Order sent", to: "To", subject: "Subject", noTo: "No order email — can't send by email. Copy it into Ordermentum or a text message.",
     fromNote: "Sent from the company mailbox; supplier replies come back there.", cancel: "Cancel", preview: (n: number) => `Preview order (${n})`,
     back: "Edit", copy: "Copy & send myself", send: "Send email", sent: "Order emailed", sendFail: "Email failed — the order is kept",
     copyAsk: "Copied. Are you placing this order in Ordermentum or by text?\nOK records it as sent so it can be checked against the invoice.",
@@ -232,6 +232,11 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
     if (next.minOrder === b.minOrder && next.freightBelow === b.freightBelow && next.freightFee === b.freightFee) return;
     if (Object.values(next).some(v => v != null && !(v >= 0))) { toast({ title: t.badNum, variant: "destructive" }); return; }
     try { await apiRequest("PUT", `${key}/order-min`, { supplierId: b.supplierId, ...next }); refresh(); } catch (e) { fail(e); }
+  };
+  // who we are to suppliers: our customer number at this supplier, or (no supplier) the store's name on orders
+  const saveIdent = async (supplierId: string | null, value: string, was: string | null) => {
+    if (value.trim() === (was ?? "")) return;
+    try { await apiRequest("PUT", `${key}/order-ident`, { supplierId, value }); refresh(); } catch (e) { fail(e); }
   };
   const toggleOrderDay = async (b: SupplierBlock, d: number, kind: "delivery" | "order" = "delivery") => {
     const cur = kind === "order" ? b.placeDays : b.orderDays;
@@ -389,6 +394,15 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                         onBlur={e => saveMin(b, { freightFee: num(e.target.value) })} data-testid={`input-freight-fee-${b.supplierId}`} />{t.freightUnder} $
                       <Input key={`${b.supplierId}-below-${b.freightBelow}`} className="h-8 w-20 text-center" inputMode="decimal" aria-label={`${t.freightLabel} ${t.freightUnder}`} defaultValue={b.freightBelow ?? ""}
                         onBlur={e => saveMin(b, { freightBelow: num(e.target.value) })} data-testid={`input-freight-below-${b.supplierId}`} />{t.exGst}
+                    </label>
+                    <span>{t.acctLabel}</span>
+                    <Input key={`${b.supplierId}-acct-${b.accountNo}`} className="h-8 w-32" aria-label={t.acctLabel} defaultValue={b.accountNo ?? ""}
+                      onBlur={e => saveIdent(b.supplierId, e.target.value, b.accountNo)} data-testid={`input-account-no-${b.supplierId}`} />
+                    <span>{t.nameLabel}</span>
+                    <label className="flex flex-wrap items-center gap-1.5">
+                      <Input key={`name-${sheet?.orderName}`} className="h-8 w-44" aria-label={t.nameLabel} defaultValue={sheet?.orderName ?? ""}
+                        onBlur={e => saveIdent(null, e.target.value, sheet?.orderName ?? null)} data-testid={`input-order-name-${b.supplierId}`} />
+                      <span className="text-[11px] text-muted-foreground">{t.nameNote}</span>
                     </label>
                     <span>{t.how}</span>
                     <Select value={b.orderMethod ?? ""} onValueChange={v => saveHow(b, { method: v || null })}>
@@ -568,7 +582,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
         );
       })()}
       {draft && sheet && (
-        <OrderDialog storeId={storeId} block={{ ...draft.block, robot: draft.block.robot || (isAdmin && draft.block.robotTest) }} lang={lang} initial={draft.qty} mates={sheet.suppliers.flatMap(b => b.items.filter(i => i.groupName).map(i => ({ ...i, supplier: b.supplierName })))} robotOnline={!!sheet.robotSeenAt && Date.now() - Date.parse(sheet.robotSeenAt) < 5 * 60_000}
+        <OrderDialog isAdmin={isAdmin} storeId={storeId} block={{ ...draft.block, robot: draft.block.robot || (isAdmin && draft.block.robotTest) }} lang={lang} initial={draft.qty} mates={sheet.suppliers.flatMap(b => b.items.filter(i => i.groupName).map(i => ({ ...i, supplier: b.supplierName })))} robotOnline={!!sheet.robotSeenAt && Date.now() - Date.parse(sheet.robotSeenAt) < 5 * 60_000}
           onClose={sent => { setDraft(null); if (sent) { setOrderQty(o => { const n = { ...o }; draft.block.items.forEach(i => delete n[i.productId]); return n; }); } }} />
       )}
     </div>
@@ -594,7 +608,7 @@ function UsageInput({ label, value, hint, active, onSave, testId }: {
   );
 }
 
-function OrderDialog({ storeId, block, lang, initial, robotOnline, mates, onClose }: { storeId: string; block: SupplierBlock; lang: Lang; initial: Record<string, string>; robotOnline: boolean; mates: (Item & { supplier: string })[]; onClose: (sent?: boolean) => void }) {
+function OrderDialog({ storeId, block, lang, initial, robotOnline, isAdmin, mates, onClose }: { storeId: string; block: SupplierBlock; lang: Lang; initial: Record<string, string>; robotOnline: boolean; isAdmin: boolean; mates: (Item & { supplier: string })[]; onClose: (sent?: boolean) => void }) {
   // auto-order is on and the script can press the order button: ordering here is the last step for staff
   const robotPlaces = block.robot && block.autoPlace && ROBOT_PLACE.has(robotSiteOf(block.orderTarget) ?? "");
   const t = T[lang];
@@ -605,6 +619,7 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, mates, onClos
   const [busy, setBusy] = useState(false);
   const isSms = !block.robot && block.orderMethod === "sms" && !!block.orderTarget; // order by text from Crew's number
   const isWeb = block.robot || block.orderMethod === "website"; // ordered on the supplier's site: a check list, not an email
+  const isEmail = !isWeb && block.orderMethod === "email"; // emailed: the same check list, then Send (the email text itself is not shown)
   const payload = () => ({
     supplierId: block.supplierId, note,
     lines: block.items.map(i => ({ productId: i.productId, qty: Number(qty[i.productId] || 0), stock: i.stock })).filter(l => l.qty > 0),
@@ -635,6 +650,12 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, mates, onClos
       if (r.status === "sent") { toast({ title: t.sent, description: `${block.supplierName} · ${preview.to}` }); onClose(true); }
       else toast({ title: t.sendFail, description: r.error, variant: "destructive" });
     } catch (e: any) { toast({ title: t.sendFail, description: e?.message, variant: "destructive" }); }
+    finally { setBusy(false); }
+  };
+  const doTest = async () => {
+    setBusy(true);
+    try { const r = await (await apiRequest("POST", `/api/ordering/${storeId}/test-email`, payload())).json(); toast({ title: t.testSent(r.to) }); }
+    catch (e: any) { toast({ title: t.sendFail, description: e?.message, variant: "destructive" }); }
     finally { setBusy(false); }
   };
   const doSms = async () => {
@@ -691,7 +712,7 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, mates, onClos
               <Textarea rows={2} value={note} onChange={e => { setNote(e.target.value); setPreview(null); }} placeholder="e.g. Please deliver before 10am Friday" />
             </div>
           </div>
-        ) : isWeb ? (() => {
+        ) : isWeb || isEmail ? (() => {
           const lines = block.items.map(i => ({ i, q: effQty(i, qty[i.productId] || 0) })).filter(l => l.q > 0);
           const noPrice = lines.filter(l => l.i.price == null).length;
           return (
@@ -730,9 +751,11 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, mates, onClos
                 <p className="text-xs mb-1">{t.note}</p>
                 <Textarea rows={2} value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. Please deliver before 10am Friday" data-testid="input-order-note" />
               </div>
-              <p className="text-[11px] text-muted-foreground">{robotPlaces ? t.robotPlaceHelp : block.robot ? t.robotHelp : t.siteHelp}</p>
+              {isEmail ? <p className="text-[11px] text-muted-foreground" data-testid="text-order-email-to">{preview.to ? t.emailTo(preview.to) : <span className="text-destructive">{t.noTo}</span>}</p>
+                : <p className="text-[11px] text-muted-foreground">{robotPlaces ? t.robotPlaceHelp : block.robot ? t.robotHelp : t.siteHelp}</p>}
               {block.robot && !robotOnline && <p className="text-[11px] text-amber-700 dark:text-amber-300">{t.robotOff}</p>}
-              <button type="button" className="text-[11px] text-muted-foreground underline" disabled={busy} onClick={copy} data-testid="button-order-copy">{t.copy}</button>
+              {isEmail ? isAdmin && <button type="button" className="text-[11px] text-muted-foreground underline" disabled={busy} onClick={doTest} data-testid="button-order-test-email">{t.testMail}</button>
+                : <button type="button" className="text-[11px] text-muted-foreground underline" disabled={busy} onClick={copy} data-testid="button-order-copy">{t.copy}</button>}
             </div>
           );
         })() : (
@@ -847,7 +870,7 @@ function OrderCheckDetail({ storeId, order: o, lang }: { storeId: string; order:
       {o.note && <p className="text-xs"><span className="text-muted-foreground">{t.noteLbl}:</span> {o.note}</p>}
       {o.robotShot && <a href={o.robotShot} target="_blank" rel="noreferrer" className="text-xs underline">{t.cartShot}</a>}
       {o.placedShot && <a href={o.placedShot} target="_blank" rel="noreferrer" className="ml-3 text-xs underline">{t.proofShot}</a>}
-      {(o.status === "in_cart" || o.status === "failed" || o.status === "cancel_failed") && <ResolveButtons storeId={storeId} order={o} lang={lang} />}
+      {o.channel === "robot" && (o.status === "in_cart" || o.status === "failed" || o.status === "cancel_failed") && <ResolveButtons storeId={storeId} order={o} lang={lang} />}
       {o.status === "sent" && o.check === "pending" && <p className="text-xs text-muted-foreground">{t.pendingHelp}</p>}
       {o.check === "no_items" && <p className="text-xs text-muted-foreground">{t.noItemsHelp}</p>}
       <div className="overflow-x-auto">
@@ -916,7 +939,17 @@ function NeedsAction({ storeId, lang, robotSeenAt, isAdmin }: { storeId: string;
     catch (e: any) { toast({ title: t.saveFail, description: e?.message, variant: "destructive" }); }
   };
   const down = !robotSeenAt || Date.now() - Date.parse(robotSeenAt) > 10 * 60_000;
-  const open = orders.filter(o => o.channel === "robot" && (["failed", "in_cart", "cancel_failed", "placing"].includes(o.status) || !!o.step || (down && ["queued", "working", "cancelling", "clearing"].includes(o.status))));
+  const again = async (o: SentOrder, drop: boolean) => {
+    if (drop && !window.confirm(t.dropAsk)) return;
+    try {
+      const r = await (await apiRequest("POST", `/api/ordering/${storeId}/orders/${o.id}/again`, { drop })).json();
+      queryClient.invalidateQueries({ queryKey: [`/api/ordering/${storeId}/orders`] });
+      if (r.status === "sent") toast({ title: t.againOk, description: o.supplierName });
+      else if (r.status === "failed") toast({ title: t.sendFail, description: r.error, variant: "destructive" });
+    } catch (e: any) { toast({ title: t.sendFail, description: e?.message, variant: "destructive" }); }
+  };
+  const unsent = (o: SentOrder) => (o.channel === "email" || o.channel === "sms") && o.status === "failed"; // an email / text that did not go out
+  const open = orders.filter(o => unsent(o) || o.channel === "robot" && (["failed", "in_cart", "cancel_failed", "placing"].includes(o.status) || !!o.step || (down && ["queued", "working", "cancelling", "clearing"].includes(o.status))));
   if (!open.length) return null;
   return (
     <div className="rounded-md border-2 border-red-500 bg-red-50 p-3 space-y-3 dark:bg-red-950/30" data-testid="banner-needs-action">
@@ -946,7 +979,12 @@ function NeedsAction({ storeId, lang, robotSeenAt, isAdmin }: { storeId: string;
           <ul className="text-xs text-muted-foreground">{o.lines.map((l, i) => <li key={i}>{l.ordered} × {l.name}</li>)}</ul>
           {o.note && <p className="text-xs"><span className="text-muted-foreground">{t.noteLbl}:</span> {o.note}</p>}
           {o.robotShot && <a href={o.robotShot} target="_blank" rel="noreferrer" className="block text-xs underline">{t.cartShot}</a>}
-          {!["cancelling", "clearing"].includes(o.status) && !o.step && !(o.status === "placing" && !o.error) && <ResolveButtons storeId={storeId} order={o} lang={lang} />}
+          {unsent(o) ? (
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" onClick={() => again(o, false)} data-testid={`button-order-again-${o.id}`}>{t.again}</Button>
+              <Button size="sm" variant="outline" onClick={() => again(o, true)} data-testid={`button-order-drop-${o.id}`}>{t.drop}</Button>
+            </div>
+          ) : !["cancelling", "clearing"].includes(o.status) && !o.step && !(o.status === "placing" && !o.error) && <ResolveButtons storeId={storeId} order={o} lang={lang} />}
         </div>
       ))}
     </div>

@@ -58,7 +58,13 @@
 16. **Sushi 요일** (12-03 사장님 지시, 운영 Settings 화면에서 바꿈): Yangzi River 주문 화 / 배달 수(전: 설정 없음). NIPPON 주문 목·금 / 배달 월·금(전: 주문 요일 없음, 배달 월·화·수·금). Sushi의 다른 거래처는 주문 요일 없음 유지. **Sandwich 요일은 사장님이 나중에 한 번에 정함 — 손대지 않는다.**
 17. **아침 알림 첫 적용은 Sushi만** (12-03). 계산은 매장별로 되지만 견본·첫 글은 Sushi만.
 
+18. **주문 글 형식** (12-03 사장님 지정, 메일·문자 공통): 첫 줄 "Sushime Kogarah (Acc 00040)"(고객번호는 있을 때만) → 주문 줄 → "Note: …"(있을 때만) → "No need to reply. If there is any problem with this order, please reply to this email."(문자는 "reply here"). 인사말·서명 없음. 규칙 `shared/orderText.ts`.
+19. **Maru는 메일 주문** (12-03): `order@maru-food.com`. 일상 문의는 Crew 밖 WhatsApp 단톡방. Green Star는 문자(0406262343) 그대로.
+20. **메일 주문 화면**: 웹사이트 주문과 같은 확인 목록 → Send email. 사장님만 "Send a test email to me"(주문 기록 없이 회사 메일함으로). 실패한 메일·문자 주문은 맨 위 빨간 띠에 "Send again / Dismiss".
+
 ## 진행 중 · 미결
+- **거래처 답장이 갈 곳** — 사장님 결정 대기. 지금은 보내는 메일함으로 감(Reply-To 설정 안 함). 문자 답장은 Crew가 못 읽음.
+- **Sandwich의 '거래처에 보일 매장 이름'** — 비어 있음(사장님이 입력). 비어 있으면 예전처럼 "Sandwich (별칭)"으로 나감.
 
 - **휴대폰에서 수량 칸 키보드가 안 뜸** (사장님 제보 12-02). 어느 칸인지(목록 Order 칸 / 주문서 Edit 수량 칸 / Suggest 창 재고 칸), 아이폰인지 물었으나 **답 없음**. 원인 미확인 — 추측으로 고치지 않음. 의심: Suggest 창의 자동 커서(아이폰은 자동으로 커서가 들어간 칸에 키보드를 안 띄울 때가 있음).
 - **사장님 확인 대기**: 배달 요일 처음 값(PLAN 365줄). Nippon은 월요일 추가됨(11-30), 나머지 공급처는 확인 안 받음.

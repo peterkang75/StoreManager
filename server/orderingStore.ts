@@ -6,6 +6,7 @@ import { parsePack } from "@shared/packSize";
 import { INCLUSIVE_FAMILIES } from "./lineItemParser";
 import { coverDays } from "@shared/orderQty";
 import { buildReminders, reminderSql } from "@shared/orderReminder";
+import { orderText } from "@shared/orderText";
 import { seal, unseal } from "./gmailInbox";
 import { robotSiteFor, robotSite, robotSiteOf } from "@shared/orderRobot";
 import { staffToOrder, orderToStaff, invoiceToStaff, priceToStaff, type UnitConv } from "@shared/orderUnits";
@@ -101,7 +102,7 @@ export async function orderingSheet(storeId: string) {
   };
 
   const settings: any[] = ((await db.execute(sql`
-    SELECT supplier_id, cover_weeks, order_days, place_days, order_method, order_target, order_login, order_password IS NOT NULL AS has_password, robot_auto_place, robot_staff, min_order, freight_below, freight_fee FROM ordering_supplier_settings WHERE store_id = ${storeId}`)) as any).rows;
+    SELECT supplier_id, cover_weeks, order_days, place_days, order_method, order_target, order_login, order_password IS NOT NULL AS has_password, robot_auto_place, robot_staff, min_order, freight_below, freight_fee, account_no FROM ordering_supplier_settings WHERE store_id = ${storeId}`)) as any).rows;
   const cover = new Map<string, number>(settings.filter(r => r.cover_weeks != null).map(r => [r.supplier_id, Number(r.cover_weeks)]));
   const orderDays = new Map<string, number[]>(settings.filter(r => r.order_days?.length).map(r => [r.supplier_id, r.order_days.map(Number)]));
   const how = new Map<string, any>(settings.map(r => [r.supplier_id, r]));
@@ -158,7 +159,7 @@ export async function orderingSheet(storeId: string) {
     return b && (!a || b.day >= a.day) ? b : a;
   };
 
-  const suppliers = new Map<string, { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; prevOrderDate: string | null; items: any[] }>();
+  const suppliers = new Map<string, { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; prevOrderDate: string | null; items: any[] }>();
   for (const r of rows) {
     const sup = suppliers.get(r.supplier_id) ?? suppliers.set(r.supplier_id, { supplierId: r.supplier_id, supplierName: r.supplier_name, orderEmail: (how.get(r.supplier_id)?.order_method === "email" && how.get(r.supplier_id)?.order_target) || r.order_email || null, coverWeeks: coverFor(r.supplier_id), gapDays: gapFor(r.supplier_id), coverAuto: !cover.has(r.supplier_id) && autoCover.has(r.supplier_id),
       orderDays: orderDays.get(r.supplier_id) ?? [], placeDays: (how.get(r.supplier_id)?.place_days ?? []).map(Number),
@@ -166,7 +167,7 @@ export async function orderingSheet(storeId: string) {
       robot: how.get(r.supplier_id)?.order_method === "website" && !!robotSiteFor(how.get(r.supplier_id)?.order_target, !!how.get(r.supplier_id)?.robot_staff),
       // script written but not switched on for staff yet: the owner can try it
       robotTest: how.get(r.supplier_id)?.order_method === "website" && !robotSiteFor(how.get(r.supplier_id)?.order_target, !!how.get(r.supplier_id)?.robot_staff) && !!robotSiteOf(how.get(r.supplier_id)?.order_target), autoPlace: !!how.get(r.supplier_id)?.robot_auto_place, robotStaff: !!how.get(r.supplier_id)?.robot_staff,
-      minOrder: numOrNull(how.get(r.supplier_id)?.min_order), freightBelow: numOrNull(how.get(r.supplier_id)?.freight_below), freightFee: numOrNull(how.get(r.supplier_id)?.freight_fee),
+      minOrder: numOrNull(how.get(r.supplier_id)?.min_order), freightBelow: numOrNull(how.get(r.supplier_id)?.freight_below), freightFee: numOrNull(how.get(r.supplier_id)?.freight_fee), accountNo: how.get(r.supplier_id)?.account_no ?? null,
       prevOrderDate: prevOf(r.supplier_id)?.day ?? null, items: [] }).get(r.supplier_id)!;
     const conv = convOf(r);
     const staff = !!conv.staffPer; // staff count in their own unit (e.g. fillets); invoices are converted to it
@@ -189,7 +190,8 @@ export async function orderingSheet(storeId: string) {
     });
   }
   const [hb] = ((await db.execute(sql`SELECT seen_at FROM order_robot_heartbeat WHERE id = 'mac'`)) as any).rows;
-  return { season, weekStart: thisWeek, today: sydneyToday(), suppliers: Array.from(suppliers.values()), robotSeenAt: hb?.seen_at ?? null };
+  const [me] = ((await db.execute(sql`SELECT order_name FROM stores WHERE id = ${storeId}`)) as any).rows;
+  return { season, weekStart: thisWeek, today: sydneyToday(), orderName: (me?.order_name as string | null) ?? null, suppliers: Array.from(suppliers.values()), robotSeenAt: hb?.seen_at ?? null };
 }
 
 export async function setPhoto(productId: string, url: string) {
@@ -222,6 +224,14 @@ export async function setOrderDays(storeId: string, supplierId: string, days: nu
     INSERT INTO ordering_supplier_settings (store_id, supplier_id, cover_weeks, ${col})
     VALUES (${storeId}, ${supplierId}, NULL, ${days.length ? sql`ARRAY[${sql.join(days.map(d => sql`${d}`), sql`, `)}]::int[]` : sql`NULL`})
     ON CONFLICT (store_id, supplier_id) DO UPDATE SET ${col} = EXCLUDED.${col}`);
+}
+
+/** Who we are to suppliers: the store's name on orders (no supplierId), or our customer number at one supplier. Empty clears. */
+export async function setOrderIdent(storeId: string, supplierId: string | null, value: string | null) {
+  if (!supplierId) await db.execute(sql`UPDATE stores SET order_name = ${value} WHERE id = ${storeId}`);
+  else await db.execute(sql`
+    INSERT INTO ordering_supplier_settings (store_id, supplier_id, cover_weeks, account_no) VALUES (${storeId}, ${supplierId}, NULL, ${value})
+    ON CONFLICT (store_id, supplier_id) DO UPDATE SET account_no = EXCLUDED.account_no`);
 }
 
 export const ORDER_METHODS = ["sms", "website", "email", "ordermentum"] as const;
@@ -263,10 +273,10 @@ export async function setOrderEmail(supplierId: string, email: string | null) {
 
 /** The email a supplier would get. Products must belong to that supplier; zero-qty lines are dropped. */
 export async function buildOrderEmail(storeId: string, supplierId: string, lines: OrderLineInput[], note: string | null, senderId: string | null) {
-  const [store] = ((await db.execute(sql`SELECT name, address, body_aliases FROM stores WHERE id = ${storeId}`)) as any).rows;
+  const [store] = ((await db.execute(sql`SELECT name, order_name, body_aliases FROM stores WHERE id = ${storeId}`)) as any).rows;
   // the store's own email setting (Order by: Email) wins over the older supplier-wide order email
   const [sup] = ((await db.execute(sql`
-    SELECT s.name, coalesce(CASE WHEN o.order_method = 'email' THEN o.order_target END, s.order_email) AS order_email
+    SELECT s.name, o.account_no, coalesce(CASE WHEN o.order_method = 'email' THEN o.order_target END, s.order_email) AS order_email
     FROM suppliers s LEFT JOIN ordering_supplier_settings o ON o.supplier_id = s.id AND o.store_id = ${storeId} WHERE s.id = ${supplierId}`)) as any).rows;
   if (!store || !sup) throw new Error("Unknown store or supplier");
   const wanted = lines.filter(l => l.qty > 0);
@@ -278,10 +288,8 @@ export async function buildOrderEmail(storeId: string, supplierId: string, lines
     FROM supplier_products p WHERE p.supplier_id = ${supplierId} AND p.id IN (${sql.join(ids.map(id => sql`${id}`), sql`, `)})`)) as any).rows
     .map((r: any) => [r.id, r]));
   if (prods.size !== new Set(ids).size) throw new Error("A product does not belong to this supplier");
-  const [me] = senderId ? ((await db.execute(sql`SELECT first_name AS name FROM employees WHERE id = ${senderId}`)) as any).rows : [];
-
   const tradingAs = (store.body_aliases ?? [])[0];
-  const storeLabel = tradingAs ? `${store.name} (${tradingAs})` : store.name;
+  const storeLabel = store.order_name?.trim() || (tradingAs ? `${store.name} (${tradingAs})` : store.name); // the name suppliers know us by
   const today = new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Sydney", day: "numeric", month: "short", year: "numeric" }).format(new Date());
   const items = wanted.map(l => {
     const p = prods.get(l.productId);
@@ -289,21 +297,8 @@ export async function buildOrderEmail(storeId: string, supplierId: string, lines
     return { productId: l.productId, name: p.name as string, sku: (p.sku as string | null) ?? null, unit: (conv.staffPer ? conv.orderUnit ?? p.unit : p.last_unit ?? p.unit) as string | null,
       qty: staffToOrder(l.qty, conv), stock: l.stock ?? null };
   });
-  const body = [
-    `Hi ${sup.name},`,
-    ``,
-    `Please find our order for ${storeLabel} below.`,
-    ...(store.address ? [`Delivery address: ${store.address}`] : []),
-    ``,
-    ...items.map(i => `- ${i.qty} x ${i.unit ? `${i.unit} ` : ""}${i.name}${i.sku ? ` (code ${i.sku})` : ""}`),
-    ...(note?.trim() ? [``, `Notes: ${note.trim()}`] : []),
-    ``,
-    `Please reply to this email to confirm, or let us know if anything is unavailable.`,
-    ``,
-    `Thank you,`,
-    me?.name ? `${me.name}, ${storeLabel}` : storeLabel,
-  ].join("\n");
-  return { to: (sup.order_email as string | null) ?? null, subject: `Order - ${storeLabel} - ${today}`, body, items };
+  const body = orderText({ store: storeLabel, acc: sup.account_no ?? null, items, note });
+  return { to: (sup.order_email as string | null) ?? null, subject: `Order - ${storeLabel} - ${today}`, body, items, store: storeLabel as string, acc: (sup.account_no as string | null) ?? null };
 }
 
 /**
@@ -339,19 +334,34 @@ async function saveOrder(storeId: string, supplierId: string, mail: Awaited<Retu
   return o as { id: string };
 }
 
+/**
+ * A failed email / text order: send the saved text again, or drop it. The status is claimed first,
+ * so two taps can't send twice. Nothing is rebuilt: the supplier gets what staff saw.
+ */
+export async function retryOrder(storeId: string, id: string, drop: boolean,
+  mail: (m: { to: string; subject: string; text: string }) => Promise<void>,
+  text: (to: string, text: string, ref: string) => Promise<{ ok: true } | { ok: false; error: string }>) {
+  const [o] = ((await db.execute(sql`UPDATE purchase_orders SET status = ${drop ? "cancelled" : "sending"}
+    WHERE id = ${id} AND store_id = ${storeId} AND channel IN ('email', 'sms') AND status = 'failed'
+    RETURNING channel, to_email, to_phone, subject, body`)) as any).rows;
+  if (!o) return null;
+  if (drop) return { status: "cancelled" as const };
+  try {
+    if (o.channel === "sms") { const r = await text(o.to_phone, o.body, id); if (!r.ok) throw new Error(r.error); }
+    else await mail({ to: o.to_email, subject: o.subject, text: o.body });
+    await db.execute(sql`UPDATE purchase_orders SET status = 'sent', sent_at = now(), error = NULL WHERE id = ${id}`);
+    return { status: "sent" as const };
+  } catch (e: any) {
+    await db.execute(sql`UPDATE purchase_orders SET status = 'failed', error = ${String(e?.message ?? e).slice(0, 500)} WHERE id = ${id}`);
+    return { status: "failed" as const, error: String(e?.message ?? e) };
+  }
+}
+
 // ── Text-message orders (Crew's Guni number) ───────────────────────────────
 
 /** The order as a short text: the supplier's own wording and codes, the store, the note, who sent it. */
-export function orderSmsText(mail: Awaited<ReturnType<typeof buildOrderEmail>>, note: string | null) {
-  const [, store] = /^Order - (.*) - [^-]+$/.exec(mail.subject) ?? [, ""];
-  const who = mail.body.split("\n").pop() ?? store;
-  return [
-    `Order for ${store}:`,
-    ...mail.items.map(i => `${i.qty} x ${i.unit ? `${i.unit} ` : ""}${i.name}${i.sku ? ` (${i.sku})` : ""}`),
-    ...(note?.trim() ? [`Note: ${note.trim()}`] : []),
-    `Thanks, ${who}. Please reply here to confirm.`,
-  ].join("\n");
-}
+export const orderSmsText = (mail: Awaited<ReturnType<typeof buildOrderEmail>>, note: string | null) =>
+  orderText({ store: mail.store, acc: mail.acc, items: mail.items, note, sms: true });
 
 /** Where this store texts the supplier (Settings → order by SMS). */
 async function smsTarget(storeId: string, supplierId: string) {

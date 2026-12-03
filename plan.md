@@ -399,6 +399,13 @@ All tables use `varchar` UUID primary keys (`gen_random_uuid()`).
       - 자료 현황(12-03 운영): 손으로 넣은 주당 사용량 0건, 재고 센 기록 11건(최근 7일 2건, 마지막 11-29) → 지금은 **인보이스만으로** 어림해야 함('이 물품은 보통 N일마다 사는데 N일이 지났다' 수준). 재고를 세지 않으면 실제 남은 양은 모름.
       - 꾸준히 사는 물품(최근 26주 중 8주 이상 구매)은 282개 중 98개. Yangzi(인보이스 7장뿐)·Pomona·Cn Paultry·Green Star 대부분은 자료가 얇아 권하기 어려움.
       - 제안한 조건: 하루 한 번 아침, '꾸준히 사는 물품'이 다음 배달 가능일 전에 떨어질 것으로 보이는 거래처만, 같은 거래처는 주문(Crew 주문 또는 새 인보이스)이 들어올 때까지 3일에 한 번, 해당 없으면 아무것도 안 보냄. 거의 매일 오는 거래처(Bakery·Green Star·Pearl·Riverina·Maru)는 제외.
+  - [x] 주문 글·메일 주문 흐름 (2026-12-03 사장님 지시): 사장님이 Maru와 통화 후 Maru 정식 주문은 메일로 받기로 함(일상 문의는 Crew 밖 WhatsApp 단톡방).
+    - 설정 바로잡음(운영 Settings 화면): 메일 설정이 실수로 Green Star 칸에 들어가 있었음 → Sushi–Maru = email `order@maru-food.com`(전: sms 0407 084 763), Sushi–Green Star = sms 0406262343(전: email order@maru-food.com). Maru 요일(주문 월·수/배달 화·목) 그대로.
+    - 주문 글 형식(메일·문자 공통, `shared/orderText.ts`, 검사 `shared/orderText.check.ts`): 첫 줄 "매장 표시 이름 (Acc 고객번호)"(번호 있을 때만 괄호) → 주문 줄 → "Note: …"(있을 때만) → "No need to reply. If there is any problem with this order, please reply to this email."(문자는 "…reply here."). 인사말·서명 없음. 메일 제목 "Order - 매장 표시 이름 - 날짜".
+    - 설정 칸 2개(Settings): 매장의 '거래처에 보일 이름'(`stores.order_name`, 매장 공통), 매장·거래처별 '우리 고객번호'(`ordering_supplier_settings.account_no`). 값: Sushi = Sushime Kogarah, Sushi–Maru 00040, Sushi–Green Star SUIME. Sandwich는 비워 둠(사장님이 입력), Pomona는 넣지 않음.
+    - 메일 주문도 웹사이트 주문과 같은 확인 목록 → Send email 화면(옛 To/Subject/본문 창 없음). 메모 칸은 확인 화면에 있음. 사장님만 보이는 "Send a test email to me"(회사 메일함으로 같은 메일, 주문 기록 없음).
+    - 실패한 메일·문자 주문은 맨 위 빨간 띠에 뜨고 "Send again"(저장된 글 그대로 다시 보냄) / "Dismiss". 
+    - [ ] 미정(사장님 결정 대기): 거래처 답장이 어디로 갈지(지금은 보내는 메일함 `SMTP_USER`으로 감, Reply-To 안 건드림) / 문자 답장은 Crew가 아직 못 읽음 — 문자 글에도 "reply here"가 들어가므로 주의.
   - [x] 아침 주문 알림 계산 (2026-12-03, 사장님 승인·기획방 전달. **아직 아무 데도 올리지 않음 — 견본 승인 대기**): 인보이스 이력만으로 '보통 이맘때 주문하던 물품'을 매장별 영어 글 한 통으로 만든다(재고·사용량 설정 안 씀. 주문 화면의 추천 수량과는 별개). 규칙(`shared/orderReminder.ts`, 검사 `shared/orderReminder.check.ts`): 꾸준한 물품 = 최근 26주 중 8주 이상 구매 / 보통 간격·수량 = 가운데 값 / 알림 날 = 마지막 인보이스 날 + 간격 − 1, 하루만 / 주문 요일이 정해진 거래처는 가장 가까운 주문 요일 / 4일보다 자주 오는 물품·이미 Crew 주문에 든 물품·숨긴 물품·사장님이 고르지 않은 묶음 상품 제외 / 거래처당 5개 + '+N more' / 해당 없으면 글 없음. 받는 주소 `GET /api/robot/order-reminder`(로봇 열쇠, 읽기만) — 보내기는 [문자·알림] 방. 지난 7일 견본 `data/order-reminder-sample-2026-12-03.md`.
     - [x] Sushi 요일 설정 (2026-12-03 사장님 지시, 운영 Settings 화면에서 변경): Yangzi River 주문 화 / 배달 수 (전에는 설정 없음). NIPPON 주문 목·금 / 배달 월·금 (전에는 주문 요일 없음, 배달 월·화·수·금) — 목 주문→금 배달, 금 주문→월 배달. 방법·최소 금액·로그인은 그대로. Sushi의 나머지 거래처는 '주문 요일 없음(필요할 때 주문)' 유지. Sandwich 요일은 사장님이 나중에 한 번에 정함 — 그때까지 손대지 않음.
     - 아침 알림 첫 적용은 **Sushi만**: 주소에 `?store=Sushi`. 견본도 Sushi만으로 다시 만듦(새 요일 반영).

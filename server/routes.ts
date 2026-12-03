@@ -24,7 +24,7 @@ import { fetchLinkedPdfs, backfillLinkedPdfs } from "./linkedPdf";
 import { gmailConfigured, gmailAuthUrl, gmailCallback, gmailDisconnect, gmailStatus, pollGmail, startGmailPoll, backfillGmail, claimMessageId } from "./gmailInbox";
 import { registerRobotWatch, claimCheck, siteLocked, siteOfOrder, cartNotes, resumeLogin } from "./robotWatch";
 import { robotSiteOf } from "@shared/orderRobot";
-import { orderingSheet, orderingPerms, pinItem, setPhoto, queueRobotOrder, previewOrderSms, sendOrderSms, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, setAutoPlace, setRobotStaff, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, setOrderMin, orderReminder, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
+import { orderingSheet, orderingPerms, pinItem, setPhoto, queueRobotOrder, previewOrderSms, sendOrderSms, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, setAutoPlace, setRobotStaff, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, setOrderMin, setOrderIdent, retryOrder, orderReminder, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
 import { sendPlainEmail } from "./mailer";
 import {
   insertStoreSchema,
@@ -4599,6 +4599,13 @@ export async function registerRoutes(
       return res.status(400).json({ error: "supplierId and days (weekday numbers 0-6) are required" });
     try { await setOrderDays(req.params.storeId, req.body.supplierId, Array.from(new Set<number>(days)).sort(), req.body?.kind === "order" ? "order" : "delivery"); res.json({ ok: true }); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
+  // the store's name on orders (no supplierId) or our customer number at a supplier; empty clears
+  app.put("/api/ordering/:storeId/order-ident", async (req: Request, res: Response) => {
+    const deny = await orderGate(req, "usage"); if (deny) return res.status(403).json({ error: deny });
+    const b = req.body ?? {}, v = typeof b.value === "string" ? b.value.trim().slice(0, 80) : "";
+    if (b.supplierId != null && typeof b.supplierId !== "string") return res.status(400).json({ error: "supplierId must be text" });
+    try { await setOrderIdent(req.params.storeId, b.supplierId ?? null, v || null); res.json({ ok: true }); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
+  });
   // how this store orders from a supplier; the password is write-only
   app.put("/api/ordering/:storeId/order-method", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "usage"); if (deny) return res.status(403).json({ error: deny });
@@ -4656,6 +4663,24 @@ export async function registerRoutes(
     const input = orderInput(req.body); if (!input) return res.status(400).json({ error: "supplierId and lines [{productId, qty ≥ 0}] are required" });
     try { res.json(await sendOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, sendPlainEmail)); }
     catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
+  });
+  // owner only: the same email, to the company mailbox instead of the supplier; no order is recorded
+  app.post("/api/ordering/:storeId/test-email", async (req: Request, res: Response) => {
+    if (req.user?.role !== "ADMIN") return res.status(403).json({ error: "FORBIDDEN_ADMIN_ONLY" });
+    const input = orderInput(req.body); if (!input) return res.status(400).json({ error: "supplierId and lines [{productId, qty ≥ 0}] are required" });
+    try {
+      const m = await buildOrderEmail(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null), to = process.env.SMTP_USER;
+      if (!to) throw new Error("SMTP_USER is not configured");
+      await sendPlainEmail({ to, subject: `[TEST] ${m.subject}`, text: m.body }); res.json({ to });
+    } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
+  });
+  // a failed email / text order: send the same text again, or drop it
+  app.post("/api/ordering/:storeId/orders/:orderId/again", async (req: Request, res: Response) => {
+    const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
+    try {
+      const r = await retryOrder(req.params.storeId, req.params.orderId, req.body?.drop === true, sendPlainEmail, (to, text, ref) => sendSms(to, text, "order", ref));
+      r ? res.json(r) : res.status(409).json({ error: "This order can't be sent again now" });
+    } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
   // text-message orders from Crew's own number
   app.post("/api/ordering/:storeId/preview-sms", async (req: Request, res: Response) => {

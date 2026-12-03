@@ -432,6 +432,9 @@ const STATEMENTS: string[] = [
   `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS min_order real`,
   `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS freight_below real`,
   `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS freight_fee real`,
+  // who we are to suppliers: the store's name on orders, and our customer number at each supplier
+  `ALTER TABLE stores ADD COLUMN IF NOT EXISTS order_name text`,
+  `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS account_no text`,
   `CREATE TABLE IF NOT EXISTS order_robot_heartbeat (id text PRIMARY KEY, seen_at timestamptz NOT NULL DEFAULT now(), info text)`,
   // the supplier's order button: pressed once per order (place_pressed_at), and the proof it went through
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS place_pressed_at timestamptz`,
