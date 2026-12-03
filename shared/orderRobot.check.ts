@@ -19,12 +19,12 @@ const kg = (productId: string, price: number | null, qty: number, groupName: str
 assert.equal(cheaperMate(kg("a", 10, 1), [kg("a", 10, 1), kg("b", 18, 2), kg("c", 9.8, 1)])?.productId, "b"); // $9/kg beats $10/kg; 2% cheaper is ignored
 assert.equal(cheaperMate(kg("a", 10, 1), [kg("b", 1, 1, "other"), kg("c", 1, 1, "g", "L"), kg("d", null, 1)]), null);
 assert.equal(cheaperMate(kg("a", 10, 1, null), [kg("b", 1, 1, null)]), null); // no group, nothing to compare
-// staff get the robot on a site that can order by itself only once the owner's auto-order switch is on
+// staff get the robot for a supplier only once the owner opened it to them
 {
   const { robotSiteFor } = await import("./orderRobot");
   ROBOT_READY.clear(); // (the lines above marked every site ready)
   assert.equal(robotSiteFor("https://orders.pearlseafoods.au/Main/Cart", false), null);
   assert.equal(robotSiteFor("https://orders.pearlseafoods.au/Main/Cart", true), "pearl");
-  assert.equal(robotSiteFor("https://www.nipponfoodsupplies.com.au", true), null); // no order-button script there yet
+  assert.equal(robotSiteFor("https://example.com", true), null); // no robot script for that site at all
 }
 console.log("orderRobot ok");

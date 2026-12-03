@@ -20,7 +20,7 @@ type Item = {
   termWeekly: number | null; holidayWeekly: number | null; hintTerm: number | null; hintHoliday: number | null;
   stock: number | null; stockAt: string | null; stockBy: string | null;
 };
-type SupplierBlock = { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; robot: boolean; robotTest: boolean; autoPlace: boolean; prevOrderDate: string | null; items: Item[] };
+type SupplierBlock = { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; prevOrderDate: string | null; items: Item[] };
 type Check = "pending" | "match" | "diff" | "no_items" | "unmatched";
 type CheckLine = { name: string; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null };
 type SentOrder = { id: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "placing" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot" | "sms"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null; supplierOrderNo: string | null; supplierDelivery: string | null; placedShot: string | null; step: { text: string; shot: string | null } | null;
@@ -91,7 +91,8 @@ const T = {
     flagCheaper: (name: string, sup: string, per: string) => `같은 묶음에 더 싼 것: ${name} (${sup}) ${per}`, siteDone: "사이트에서 주문했어요", siteHelp: "공급처 사이트에서 직접 주문한 뒤 버튼을 눌러 기록하세요.",
     cartShot: "로봇이 찍은 장바구니 화면", placed: "사이트에서 주문 완료했어요", placedOk: "주문 완료로 기록했습니다", noteLbl: "메모",
     needTitle: (n: number) => `조치 필요 — 아직 주문 안 된 것 ${n}건`, needHelp: "해결될 때까지 이 띠가 남습니다.", retry: "다시 로봇에게", cancelBtn: "취소", cancelAsk: "왜 취소하나요? (꼭 적어 주세요)", openSite: "공급처 사이트 열기", robotDown: "주문 로봇이 응답하지 않습니다 — 직접 주문하세요.",
-    autoPlace: "자동 주문 (로봇이 공급처 주문 버튼까지 누름)", autoPlaceHelp: "켜면 직원이 Crew에서 주문하면 그걸로 끝납니다. 이 공급처 대본이 여러 번 문제없이 담은 뒤에 켜세요.",
+    autoPlace: "자동 주문 (로봇이 공급처 주문 버튼까지 누름)", autoPlaceHelp: "켜면 Crew에서 주문하면 로봇이 공급처 주문 버튼까지 누릅니다. 이 공급처 대본이 여러 번 문제없이 담은 뒤에 켜세요.",
+    robotStaff: "직원에게 로봇 버튼 열기", robotStaffHelp: "꺼져 있으면 로봇 버튼은 사장님에게만 보입니다. 이 공급처의 첫 실제 주문 시험이 통과한 뒤에 켜세요.",
     chk: { pending: "⏳ 인보이스 대기", match: "✅ 일치", diff: "⚠️ 차이 있음", no_items: "❔ 품목 정보 없음", unmatched: "인보이스 없음" } as Record<Check, string>,
     fl: { missing: "안 옴", short: "덜 옴", more: "더 옴", extra: "주문 안 함", price_up: "가격 오름" } as Record<string, string>,
     cols: ["품목", "주문", "받음", "단가", "이전 단가"], invoiceLbl: "인보이스", changeInv: "다른 인보이스로", noInv: "이 주문은 인보이스 없음", autoLbl: "자동", manualLbl: "직접 지정",
@@ -137,6 +138,7 @@ const T = {
     cartShot: "Cart screenshot from the robot", placed: "Ordered on site", placedOk: "Marked as ordered", noteLbl: "Note",
     needTitle: (n: number) => `Action needed — ${n} not ordered yet`, needHelp: "This stays here until it is sorted.", retry: "Try robot again", cancelBtn: "Cancel", cancelAsk: "Why cancel? (required)", openSite: "Open supplier site", robotDown: "The order robot is not answering — order by hand.",
     autoPlace: "Auto-order (robot presses the supplier's order button)", autoPlaceHelp: "When on, ordering in Crew is the last step. Turn on once this supplier has gone into the cart right several times.",
+    robotStaff: "Open the robot button to staff", robotStaffHelp: "When off, only the owner sees the robot button. Turn on after this supplier's first real order went through.",
     chk: { pending: "⏳ Waiting for invoice", match: "✅ Matches", diff: "⚠️ Differences", no_items: "❔ No item details", unmatched: "No invoice" } as Record<Check, string>,
     fl: { missing: "not delivered", short: "short", more: "extra qty", extra: "not ordered", price_up: "price up" } as Record<string, string>,
     cols: ["Item", "Ordered", "Received", "Price", "Before"], invoiceLbl: "Invoice", changeInv: "Use another invoice", noInv: "No invoice for this order", autoLbl: "auto", manualLbl: "set by hand",
@@ -410,13 +412,18 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                         placeholder={b.hasPassword ? t.pwSaved : ""}
                         onBlur={e => { const v = e.target.value; if (v) { e.target.value = ""; saveHow(b, { password: v }); } }} data-testid={`input-order-password-${b.supplierId}`} />
                     </>)}
-                    {(b.robot || b.robotTest) && isAdmin && (
+                    {(b.robot || b.robotTest) && isAdmin && (<>
                       <label className="col-span-full flex items-start gap-2 pt-1">
                         <input type="checkbox" className="mt-0.5" checked={b.autoPlace} data-testid={`checkbox-auto-place-${b.supplierId}`}
                           onChange={async e => { try { await apiRequest("PUT", `${key}/auto-place`, { supplierId: b.supplierId, on: e.target.checked }); refresh(); } catch (err) { fail(err); } }} />
                         <span>{t.autoPlace}<span className="block text-[11px] text-muted-foreground">{t.autoPlaceHelp}</span></span>
                       </label>
-                    )}
+                      <label className="col-span-full flex items-start gap-2">
+                        <input type="checkbox" className="mt-0.5" checked={b.robotStaff} data-testid={`checkbox-robot-staff-${b.supplierId}`}
+                          onChange={async e => { try { await apiRequest("PUT", `${key}/robot-staff`, { supplierId: b.supplierId, on: e.target.checked }); refresh(); } catch (err) { fail(err); } }} />
+                        <span>{t.robotStaff}<span className="block text-[11px] text-muted-foreground">{t.robotStaffHelp}</span></span>
+                      </label>
+                    </>)}
                   </div>
                 )}
               </div>
