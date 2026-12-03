@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+import { MATCH_AFTER_DAYS, pickInvoice, type MatchCand } from "@shared/orderMatch";
 import { db } from "./db";
 import { storage } from "./storage";
 import { classifyWeekSeason, type Season } from "@shared/rosterCaps";
@@ -548,13 +549,32 @@ export async function alertRobotOrders(send: (to: string, text: string, ref: str
 
 // ── C-4: order vs invoice ──────────────────────────────────────────────────
 
-const MATCH_BEFORE_DAYS = 1, MATCH_AFTER_DAYS = 7; // an invoice dated the day before (cut-off) up to a week after the order
-
 /**
- * Pair each sent order (not yet paired, not set by hand) with an invoice from the same supplier and
- * store dated around it: the one sharing most products, then the closest date. An invoice whose items
- * could not be read pairs only when it is the sole candidate. One invoice serves one order.
+ * The invoice for a sent order, by the rule in shared/orderMatch.ts: same supplier and store, dated the order day
+ * up to a week after, not already another order's; most of the order's lines on it and the amount near
+ * what Crew expects. Far-off amount → only suggested, for a person to confirm.
  */
+async function invoiceChoice(storeId: string, o: { id: string; supplier_id: string; day: string }) {
+  // what Crew expects the order to cost (same basis as an invoice amount: latest invoice prices); unknown if a line has no price or is sold by weight
+  const [t] = ((await db.execute(sql`
+    SELECT count(*) AS lines, CASE WHEN bool_and(p.price IS NOT NULL AND NOT coalesce(sp.weighed, false)) THEN sum(l.qty * p.price) END AS estimate
+    FROM purchase_order_lines l LEFT JOIN supplier_products sp ON sp.id = l.product_id
+    LEFT JOIN LATERAL (SELECT x.unit_price AS price FROM product_prices x WHERE x.product_id = l.product_id AND x.store_id = ${storeId} AND x.unit_price IS NOT NULL ORDER BY x.price_date DESC LIMIT 1) p ON true
+    WHERE l.order_id = ${o.id} AND l.qty > 0`)) as any).rows;
+  const cands: MatchCand[] = ((await db.execute(sql`
+    SELECT i.id, i.invoice_date::date - ${o.day}::date AS gap, i.amount,
+           (SELECT count(DISTINCT pp.product_id) FROM product_prices pp WHERE pp.invoice_id = i.id AND pp.product_id IN (SELECT l.product_id FROM purchase_order_lines l WHERE l.order_id = ${o.id} AND l.qty > 0)) AS overlap,
+           EXISTS (SELECT 1 FROM product_prices pp WHERE pp.invoice_id = i.id) AS has_items
+    FROM supplier_invoices i
+    WHERE i.supplier_id = ${o.supplier_id} AND i.store_id = ${storeId} AND i.status <> 'DELETED'
+      AND i.invoice_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+      AND i.invoice_date::date BETWEEN ${o.day}::date AND ${o.day}::date + ${MATCH_AFTER_DAYS}::int
+      AND NOT EXISTS (SELECT 1 FROM purchase_orders x WHERE x.invoice_id = i.id AND x.id <> ${o.id})`)) as any).rows
+    .map((r: any) => ({ id: r.id, gap: Number(r.gap), overlap: Number(r.overlap), hasItems: !!r.has_items, amount: r.amount == null || isNaN(Number(r.amount)) ? null : Number(r.amount) }));
+  return pickInvoice({ lines: Number(t?.lines ?? 0), estimate: t?.estimate == null ? null : Number(t.estimate) }, cands);
+}
+
+/** Pair each sent order that is not yet paired and not set by hand. One invoice serves one order; a pairing made by hand is never touched. */
 async function autoMatch(storeId: string) {
   const open: any[] = ((await db.execute(sql`
     SELECT o.id, o.supplier_id, (o.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Australia/Sydney')::date::text AS day
@@ -563,18 +583,8 @@ async function autoMatch(storeId: string) {
       AND o.created_at > now() - interval '60 days'
     ORDER BY o.created_at`)) as any).rows;
   for (const o of open) {
-    const cands: any[] = ((await db.execute(sql`
-      SELECT i.id, i.invoice_date, abs(i.invoice_date::date - ${o.day}::date) AS gap,
-             (SELECT count(DISTINCT pp.product_id) FROM product_prices pp WHERE pp.invoice_id = i.id AND pp.product_id IN (SELECT l.product_id FROM purchase_order_lines l WHERE l.order_id = ${o.id})) AS overlap,
-             EXISTS (SELECT 1 FROM product_prices pp WHERE pp.invoice_id = i.id) AS has_items
-      FROM supplier_invoices i
-      WHERE i.supplier_id = ${o.supplier_id} AND i.store_id = ${storeId} AND i.status <> 'DELETED'
-        AND i.invoice_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
-        AND i.invoice_date::date BETWEEN ${o.day}::date - ${MATCH_BEFORE_DAYS}::int AND ${o.day}::date + ${MATCH_AFTER_DAYS}::int
-        AND NOT EXISTS (SELECT 1 FROM purchase_orders x WHERE x.invoice_id = i.id)
-      ORDER BY overlap DESC, gap ASC`)) as any).rows;
-    const best = cands.find(c => Number(c.overlap) > 0) ?? (cands.length === 1 && !cands[0].has_items ? cands[0] : null);
-    if (best) await db.execute(sql`UPDATE purchase_orders SET invoice_id = ${best.id}, match_mode = 'auto' WHERE id = ${o.id} AND invoice_id IS NULL`);
+    const { auto } = await invoiceChoice(storeId, o);
+    if (auto) await db.execute(sql`UPDATE purchase_orders SET invoice_id = ${auto}, match_mode = 'auto' WHERE id = ${o.id} AND invoice_id IS NULL`);
   }
 }
 
@@ -638,16 +648,17 @@ export async function recentOrders(storeId: string, withPrices = false, limit = 
 }
 
 /** Invoices an order could be paired with (same supplier and store, two weeks either side). */
-export async function matchCandidates(storeId: string, orderId: string): Promise<Array<{ id: string; number: string; date: string; takenBy: string | null }>> {
-  const [o] = ((await db.execute(sql`SELECT supplier_id, (created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Australia/Sydney')::date::text AS day FROM purchase_orders WHERE id = ${orderId} AND store_id = ${storeId}`)) as any).rows;
+export async function matchCandidates(storeId: string, orderId: string): Promise<Array<{ id: string; number: string; date: string; takenBy: string | null; likely: boolean }>> {
+  const [o] = ((await db.execute(sql`SELECT id, invoice_id, supplier_id, (created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Australia/Sydney')::date::text AS day FROM purchase_orders WHERE id = ${orderId} AND store_id = ${storeId}`)) as any).rows;
   if (!o) throw new Error("Order not found");
+  const likely = o.invoice_id ? null : (await invoiceChoice(storeId, o)).suggest; // not paired on its own (amount far off): point at it, a person confirms
   return ((await db.execute(sql`
     SELECT i.id, i.invoice_number AS number, i.invoice_date AS date,
            (SELECT x.id FROM purchase_orders x WHERE x.invoice_id = i.id AND x.id <> ${orderId} LIMIT 1) AS taken_by
     FROM supplier_invoices i
     WHERE i.supplier_id = ${o.supplier_id} AND i.store_id = ${storeId} AND i.status <> 'DELETED'
       AND i.invoice_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND i.invoice_date::date BETWEEN ${o.day}::date - 14 AND ${o.day}::date + 14
-    ORDER BY i.invoice_date`)) as any).rows.map((r: any) => ({ id: r.id, number: r.number, date: r.date, takenBy: r.taken_by ?? null }));
+    ORDER BY i.invoice_date`)) as any).rows.map((r: any) => ({ id: r.id, number: r.number, date: r.date, takenBy: r.taken_by ?? null, likely: r.id === likely }));
 }
 
 /** Pair by hand (or say "no invoice for this one" with null); auto-matching leaves it alone afterwards. */

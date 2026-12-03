@@ -871,7 +871,7 @@ function OrderCheckDetail({ storeId, order: o, lang }: { storeId: string; order:
   const t = T[lang];
   const { toast } = useToast();
   const showPrices = o.lines.some(l => l.price !== undefined);
-  const { data: cands = [] } = useQuery<Array<{ id: string; number: string; date: string; takenBy: string | null }>>({ queryKey: [`/api/ordering/${storeId}/orders/${o.id}/candidates`], enabled: o.status === "sent" });
+  const { data: cands = [] } = useQuery<Array<{ id: string; number: string; date: string; takenBy: string | null; likely?: boolean }>>({ queryKey: [`/api/ordering/${storeId}/orders/${o.id}/candidates`], enabled: o.status === "sent" });
   const { data: sheet } = useQuery<Sheet>({ queryKey: [`/api/ordering/${storeId}`] }); // already loaded by the page: for the supplier's contact
   const placed = () => resolveOrder(storeId, o.id, "placed", t, toast);
   const pick = async (v: string) => {
@@ -911,7 +911,7 @@ function OrderCheckDetail({ storeId, order: o, lang }: { storeId: string; order:
           <Select value={o.invoice?.id ?? (o.check === "unmatched" ? "none" : "")} onValueChange={pick}>
             <SelectTrigger className="h-8 w-60" data-testid={`select-order-invoice-${o.id}`}><SelectValue placeholder="—" /></SelectTrigger>
             <SelectContent>
-              {cands.map(c => <SelectItem key={c.id} value={c.id} disabled={!!c.takenBy}>{c.number} · {c.date}{c.takenBy ? " (used)" : ""}</SelectItem>)}
+              {cands.map(c => <SelectItem key={c.id} value={c.id} disabled={!!c.takenBy}>{c.number} · {c.date}{c.takenBy ? " (used)" : c.likely ? " (likely this one)" : ""}</SelectItem>)}
               <SelectItem value="none">{t.noInv}</SelectItem>
             </SelectContent>
           </Select>
