@@ -162,7 +162,7 @@ export function AdminProducts() {
         </div>
         </>}
       </div>
-      {openId && <ProductDialog id={openId} row={products.find(p => p.id === openId) ?? null} onClose={() => setOpenId(null)} />}
+      {openId && <ProductDialog id={openId} row={products.find(p => p.id === openId) ?? null} storeId={storeId} storeName={productStores.find(s => s.id === storeId)?.name ?? ""} onClose={() => setOpenId(null)} />}
       {adding && <AddProductDialog suppliers={suppliers.filter(s => s.active).sort((a, b) => a.name.localeCompare(b.name))} onClose={() => setAdding(false)} />}
     </AdminLayout>
   );
@@ -221,7 +221,7 @@ function FirstFillPanel() {
 
 const chartConfig = { unitPrice: { label: "단가", color: "hsl(var(--chart-2))" } } satisfies ChartConfig;
 
-function ProductDialog({ id, row, onClose }: { id: string; row: ProductRow | null; onClose: () => void }) {
+function ProductDialog({ id, row, storeId, storeName, onClose }: { id: string; row: ProductRow | null; storeId: string; storeName: string; onClose: () => void }) {
   const { toast } = useToast();
   const { data: history = [], isLoading } = useQuery<PriceRow[]>({ queryKey: [`/api/products/${id}/prices`] });
   const [name, setName] = useState(row?.name ?? "");
@@ -373,12 +373,60 @@ function ProductDialog({ id, row, onClose }: { id: string; row: ProductRow | nul
           <Button variant="outline" disabled={busy} onClick={addPrice}>기록 추가</Button>
         </div>
 
+        {storeId && <GroupPick productId={id} storeId={storeId} storeName={storeName} />}
+
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={onClose}>닫기</Button>
           <Button disabled={busy} onClick={save} data-testid="button-product-save">{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : null}저장</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+type Siblings = { groupId: string; groupName: string; pickId: string | null; items: ProductRow[] } | null;
+
+/** Same-group goods side by side; the owner stars the one this store should order. */
+function GroupPick({ productId, storeId, storeName }: { productId: string; storeId: string; storeName: string }) {
+  const { toast } = useToast();
+  const key = `/api/products/${productId}/group?storeId=${storeId}`;
+  const { data } = useQuery<Siblings>({ queryKey: [key] });
+  const [saving, setSaving] = useState<string | null>(null);
+  if (!data) return null;
+  const prices = data.items.map(p => p.perUnitPrice).filter((v): v is number => v != null);
+  const units = new Set(data.items.filter(p => p.perUnitPrice != null).map(p => p.pack?.unit));
+  const cheapest = prices.length >= 2 && units.size === 1 ? Math.min(...prices) : null;
+  const pick = async (pid: string | null) => {
+    setSaving(pid ?? data.pickId);
+    try {
+      await apiRequest("PUT", `/api/product-groups/${data.groupId}/pick`, { storeId, productId: pid });
+      await queryClient.invalidateQueries({ queryKey: [key] });
+    } catch (e: any) { toast({ title: "저장에 실패했습니다", description: e?.message, variant: "destructive" }); }
+    finally { setSaving(null); }
+  };
+  return (
+    <div className="space-y-1.5" data-testid="group-pick">
+      <p className="text-sm font-medium">같은 묶음 · {data.groupName} <span className="text-xs font-normal text-muted-foreground">— {storeName} 추천</span></p>
+      {data.items.map(p => {
+        const on = data.pickId === p.id;
+        return (
+          <div key={p.id} className={`flex items-center gap-2 rounded-md border p-2 text-sm ${on ? "border-primary bg-primary/5" : ""}`}>
+            <div className="min-w-0 flex-1">
+              <p className="truncate">{p.nickname || p.name}{p.id === productId && <span className="text-xs text-muted-foreground"> (이 상품)</span>}</p>
+              <p className="text-xs text-muted-foreground">
+                {p.supplierName}{p.pack ? ` · ${formatPack(p.pack)}` : ""} · {aud(p.lastPrice)}{p.unit ? `/${p.unit}` : ""}
+                {p.perUnitPrice != null && ` · ${perUnit(p)}`}
+                {cheapest != null && p.perUnitPrice === cheapest && <span className="text-emerald-700 dark:text-emerald-300"> · 최저가</span>}
+              </p>
+            </div>
+            <Button size="sm" variant={on ? "default" : "outline"} className="shrink-0" disabled={saving !== null}
+              onClick={() => pick(on ? null : p.id)} data-testid={`button-pick-${p.id}`}>
+              {saving === p.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : on ? "★ 추천" : "추천"}
+            </Button>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 

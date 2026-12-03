@@ -15,7 +15,7 @@ import { formatPack, type Pack } from "@shared/packSize";
 import { suggestQty } from "@shared/orderQty";
 
 type Item = {
-  productId: string; photoUrl: string | null; price: number | null; orderUnit: string | null; staffPer: number | null; prevQty: number | null; name: string; officialName: string | null; unit: string | null; groupName: string | null; lastDate: string | null; lastOrdered: string | null; pinnedOn: string | null; pack: Pack | null;
+  productId: string; photoUrl: string | null; price: number | null; orderUnit: string | null; staffPer: number | null; prevQty: number | null; name: string; officialName: string | null; unit: string | null; groupName: string | null; lastDate: string | null; lastOrdered: string | null; pinnedOn: string | null; pack: Pack | null; pickedOther: { name: string; supplier: string } | null;
   termWeekly: number | null; holidayWeekly: number | null; hintTerm: number | null; hintHoliday: number | null;
   stock: number | null; stockAt: string | null; stockBy: string | null;
 };
@@ -59,7 +59,7 @@ const T = {
     counted: (when: string, who: string | null) => `${when}${who ? ` · ${who}` : ""} 셈`, notCounted: "아직 안 셈",
     orderHelp: "주문 칸엔 바로 전 주문 수량이 들어 있습니다. 추천을 눌러 재고를 넣으면 추천 수량이 들어갑니다. 가격은 최근 인보이스 기준입니다. 비우거나 0이면 주문하지 않습니다.",
     suggestBtn: "추천", askStock: (u: string) => `지금 재고가 몇 ${u} 있나요?`, askUse: (w: number, u: string, d: number) => `한 주에 약 ${w} ${u} 씁니다. 이번 주문은 ${d}일을 버텨야 합니다.`,
-    askResult: (n: number, u: string) => `추천 주문: ${n} ${u}`, noUsage: "아직 사용량 숫자가 없습니다. 주문 수량을 직접 넣어 주세요.", useIt: (n: number) => `${n} 넣기`, saveStockOnly: "재고만 저장", addPhoto: "사진 올리기", replacePhoto: "사진 바꾸기", photoSaved: "사진을 올렸습니다", close: "닫기",
+    askResult: (n: number, u: string) => `추천 주문: ${n} ${u}`, noUsage: "아직 사용량 숫자가 없습니다. 주문 수량을 직접 넣어 주세요.", useIt: (n: number) => `${n} 넣기`, saveStockOnly: "재고만 저장", addPhoto: "사진 올리기", pickedOther: (sup: string, name: string) => `추천: ${sup}의 ${name}`, replacePhoto: "사진 바꾸기", photoSaved: "사진을 올렸습니다", close: "닫기",
     estTotal: "예상 합계", noPrice: (n: number) => `가격 없는 품목 ${n}개`, qty: "주문",
     pickSupplier: "주문할 공급처를 고르세요.", backToSuppliers: "← 공급처 목록", lastOrder: (d: string) => `지난 주문 ${d}`, noOrderYet: "주문 기록 없음",
     idleTitle: (n: number) => `한 달 넘게 주문 안 한 물품 · ${n}`, idleHelp: "+를 누르면 한 달 동안 위 목록으로 올라갑니다.", bringUp: "주문 목록으로 올리기",
@@ -94,7 +94,7 @@ const T = {
     counted: (when: string, who: string | null) => `Counted ${when}${who ? ` by ${who}` : ""}`, notCounted: "Not counted yet",
     orderHelp: "Order shows the previous order. Tap Suggest, enter the stock, and it fills in a suggested amount. Prices are from the latest invoice. Blank or 0 = not ordered.",
     suggestBtn: "Suggest", askStock: (u: string) => `How many ${u} are in stock now?`, askUse: (w: number, u: string, d: number) => `Uses about ${w} ${u} a week. This order should last ${d} days.`,
-    askResult: (n: number, u: string) => `Suggested order: ${n} ${u}`, noUsage: "No usage figure yet — enter the order yourself.", useIt: (n: number) => `Use ${n}`, saveStockOnly: "Save stock", addPhoto: "Add photo", replacePhoto: "Replace photo", photoSaved: "Photo saved", close: "Close",
+    askResult: (n: number, u: string) => `Suggested order: ${n} ${u}`, noUsage: "No usage figure yet — enter the order yourself.", useIt: (n: number) => `Use ${n}`, saveStockOnly: "Save stock", addPhoto: "Add photo", pickedOther: (sup: string, name: string) => `Owner prefers ${name} from ${sup}`, replacePhoto: "Replace photo", photoSaved: "Photo saved", close: "Close",
     estTotal: "Estimated total", noPrice: (n: number) => `${n} without a price`, qty: "Order",
     pickSupplier: "Pick a supplier to order from.", backToSuppliers: "← Suppliers", lastOrder: (d: string) => `Last order ${d}`, noOrderYet: "No orders yet",
     idleTitle: (n: number) => `Not ordered in a month · ${n}`, idleHelp: "Tap + to put an item back on the list above for a month.", bringUp: "Put back on the order list",
@@ -381,6 +381,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                     <div className={`min-w-0 flex-1 ${mode === "usage" ? "basis-48" : ""}`}>
                       <p className="leading-snug">{it.name}</p>
                       {it.officialName && <p className="text-[11px] leading-snug text-muted-foreground">{it.officialName}</p>}
+                      {mode === "order" && it.pickedOther && <p className="text-[11px] leading-snug text-amber-700 dark:text-amber-300" data-testid={`text-picked-other-${it.productId}`}>⚠ {t.pickedOther(it.pickedOther.supplier, it.pickedOther.name)}</p>}
                       <p className="text-[11px] text-muted-foreground">
                         {itemUnit(it).toUpperCase()}{it.pack ? ` · ${formatPack(it.pack)}` : ""}{it.staffPer ? ` · ${it.staffPer} = 1 ${it.orderUnit ?? ""}` : ""}
                         {mode === "order" && it.price != null && ` · ${it.staffPer ? "≈" : ""}${money(it.price)}/${itemUnit(it)}`}

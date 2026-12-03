@@ -39,7 +39,12 @@ export async function orderingSheet(storeId: string) {
                     (SELECT max(((coalesce(po.sent_at, po.created_at) AT TIME ZONE 'UTC') AT TIME ZONE 'Australia/Sydney')::date)
                        FROM purchase_order_lines pl JOIN purchase_orders po ON po.id = pl.order_id
                       WHERE pl.product_id = p.id AND po.store_id = ${storeId} AND po.status = 'sent' AND pl.qty > 0))::text AS last_ordered,
-           ((pin.pinned_at AT TIME ZONE 'UTC') AT TIME ZONE 'Australia/Sydney')::date::text AS pinned_on
+           ((pin.pinned_at AT TIME ZONE 'UTC') AT TIME ZONE 'Australia/Sydney')::date::text AS pinned_on,
+           -- the owner picked another member of this group for this store (still a member, not hidden)
+           (SELECT json_build_object('name', coalesce(nullif(pk.nickname, ''), pk.name), 'supplier', pks.name)
+              FROM group_picks gp JOIN supplier_products pk ON pk.id = gp.product_id AND pk.group_id = gp.group_id AND NOT pk.hidden
+              JOIN suppliers pks ON pks.id = pk.supplier_id
+             WHERE gp.group_id = p.group_id AND gp.store_id = ${storeId} AND gp.product_id <> p.id) AS picked_other
     FROM supplier_products p
     JOIN suppliers s ON s.id = p.supplier_id
     LEFT JOIN item_groups g ON g.id = p.group_id
@@ -156,6 +161,7 @@ export async function orderingSheet(storeId: string) {
       holidayWeekly: r.holiday_weekly == null ? null : Number(r.holiday_weekly),
       hintTerm: hintIn(h.TERM), hintHoliday: hintIn(h.HOLIDAY),
       stock: r.stock_qty == null ? null : Number(r.stock_qty), stockAt: r.stock_at, stockBy: r.stock_by,
+      pickedOther: (r.picked_other ?? null) as { name: string; supplier: string } | null,
     });
   }
   const [hb] = ((await db.execute(sql`SELECT seen_at FROM order_robot_heartbeat WHERE id = 'mac'`)) as any).rows;

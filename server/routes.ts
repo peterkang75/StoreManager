@@ -19,7 +19,7 @@ import { sweepLineItems, startLineItemSweep } from "./lineItemStore";
 import { reconcileStatements, fillMissingStatementDates } from "./statementRecon";
 import { resolveStoreFromAliases } from "./storeAliases";
 import { startAutoPaySweep } from "./autoPay";
-import { syncProducts, startProductSync, listProducts, productHistory, createManualProduct, addManualPrice, updateProduct, listGroups, createGroup, renameGroup, deleteGroup, suggestGroups, hiddenSuggestions, setSuggestionHidden } from "./productStore";
+import { syncProducts, startProductSync, listProducts, productHistory, createManualProduct, addManualPrice, updateProduct, listGroups, createGroup, renameGroup, deleteGroup, suggestGroups, hiddenSuggestions, setSuggestionHidden, groupSiblings, setGroupPick } from "./productStore";
 import { fetchLinkedPdfs, backfillLinkedPdfs } from "./linkedPdf";
 import { gmailConfigured, gmailAuthUrl, gmailCallback, gmailDisconnect, gmailStatus, pollGmail, startGmailPoll, backfillGmail, claimMessageId } from "./gmailInbox";
 import { orderingSheet, orderingPerms, pinItem, setPhoto, queueRobotOrder, previewOrderSms, sendOrderSms, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, setAutoPlace, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
@@ -4772,6 +4772,22 @@ export async function registerRoutes(
       const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
       if (!name) return res.status(400).json({ error: "name is required" });
       await renameGroup(req.params.id, name); res.json({ ok: true });
+    } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
+  });
+  // same-group goods + this store's pick, for the product dialog
+  app.get("/api/products/:id/group", async (req: Request, res: Response) => {
+    try {
+      const storeId = typeof req.query.storeId === "string" ? req.query.storeId : "";
+      if (!storeId) return res.status(400).json({ error: "storeId is required" });
+      res.json(await groupSiblings(req.params.id, storeId));
+    } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
+  });
+  app.put("/api/product-groups/:id/pick", async (req: Request, res: Response) => {
+    try {
+      const storeId = typeof req.body?.storeId === "string" ? req.body.storeId : "";
+      if (!storeId) return res.status(400).json({ error: "storeId is required" });
+      const productId = typeof req.body?.productId === "string" && req.body.productId ? req.body.productId : null;
+      await setGroupPick(req.params.id, storeId, productId); res.json({ ok: true });
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });
   app.delete("/api/product-groups/:id", async (req: Request, res: Response) => {

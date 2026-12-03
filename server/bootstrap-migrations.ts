@@ -293,6 +293,13 @@ const STATEMENTS: string[] = [
   `ALTER TABLE supplier_products ADD COLUMN IF NOT EXISTS nickname text`,
   // product photo any staff can add from the order screen; old files stay in uploads/
   `ALTER TABLE supplier_products ADD COLUMN IF NOT EXISTS photo_url text`,
+  // the owner's pick in a group, per store: staff ordering another member see a warning
+  `CREATE TABLE IF NOT EXISTS group_picks (
+     group_id varchar NOT NULL REFERENCES item_groups(id) ON DELETE CASCADE,
+     store_id varchar NOT NULL,
+     product_id varchar NOT NULL REFERENCES supplier_products(id) ON DELETE CASCADE,
+     PRIMARY KEY (group_id, store_id)
+   )`,
   // staff unit ≠ supplier unit ≠ invoice unit (Pearl salmon: fillet / whole fish / kg) — see shared/orderUnits.ts
   `ALTER TABLE supplier_products ADD COLUMN IF NOT EXISTS staff_unit text`,
   `ALTER TABLE supplier_products ADD COLUMN IF NOT EXISTS staff_per real`,

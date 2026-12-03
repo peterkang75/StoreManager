@@ -219,6 +219,24 @@ export async function listGroups(storeId?: string) {
   }).filter(g => !storeId || g.items.length > 0); // with a store picked, only groups that store buys from
 }
 
+/** The other goods in this product's group and the store's pick (null when there is nothing to compare). */
+export async function groupSiblings(productId: string, storeId: string) {
+  const [p] = ((await db.execute(sql`SELECT p.group_id, g.name FROM supplier_products p JOIN item_groups g ON g.id = p.group_id WHERE p.id = ${productId}`)) as any).rows;
+  if (!p) return null;
+  const items = await listProducts({ groupId: p.group_id });
+  if (items.length < 2) return null;
+  const [pk] = ((await db.execute(sql`SELECT product_id FROM group_picks WHERE group_id = ${p.group_id} AND store_id = ${storeId}`)) as any).rows;
+  return { groupId: p.group_id as string, groupName: p.name as string, pickId: (pk?.product_id as string) ?? null, items };
+}
+
+export async function setGroupPick(groupId: string, storeId: string, productId: string | null) {
+  if (!productId) { await db.execute(sql`DELETE FROM group_picks WHERE group_id = ${groupId} AND store_id = ${storeId}`); return; }
+  const [ok] = ((await db.execute(sql`SELECT 1 FROM supplier_products WHERE id = ${productId} AND group_id = ${groupId}`)) as any).rows;
+  if (!ok) throw new Error("That product is not in this group");
+  await db.execute(sql`INSERT INTO group_picks (group_id, store_id, product_id) VALUES (${groupId}, ${storeId}, ${productId})
+    ON CONFLICT (group_id, store_id) DO UPDATE SET product_id = EXCLUDED.product_id`);
+}
+
 export async function createGroup(name: string, productIds: string[]) {
   const [g] = ((await db.execute(sql`INSERT INTO item_groups (name) VALUES (${name}) ON CONFLICT (name) DO NOTHING RETURNING id`)) as any).rows;
   if (!g) throw new Error("A group with this name already exists");
