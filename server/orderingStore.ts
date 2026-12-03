@@ -659,7 +659,7 @@ export async function setStock(storeId: string, productId: string, qty: number |
 }
 
 /** The morning order reminder for one day (default: today in Sydney). Reads only; `text` is "" when nothing is due. */
-export async function orderReminder(day: string = sydneyToday()) {
-  const stores = buildReminders(((await db.execute(sql.raw(reminderSql(day)))) as any).rows, day);
+export async function orderReminder(day: string = sydneyToday(), store?: string) {
+  const stores = buildReminders(((await db.execute(sql.raw(reminderSql(day)))) as any).rows, day).filter(s => !store || s.store.toLowerCase() === store.toLowerCase());
   return { date: day, text: stores.map(s => s.text).join("\n\n"), stores };
 }

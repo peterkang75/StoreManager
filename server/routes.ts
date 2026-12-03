@@ -4733,10 +4733,10 @@ export async function registerRoutes(
     return `/uploads/${name}`;
   };
   registerRobotWatch(app, robotOk, saveRobotShot);
-  // the morning "[Order] usually ordered around now" text; reads only, "" when nothing is due (?date=YYYY-MM-DD for another day)
+  // the morning "[Order] usually ordered around now" text; reads only, "" when nothing is due (?date=YYYY-MM-DD for another day, ?store=Sushi for one store)
   app.get("/api/robot/order-reminder", async (req: Request, res: Response) => {
     if (!robotOk(req)) return res.status(401).json({ error: "Bad robot token" });
-    try { res.json(await orderReminder(typeof req.query.date === "string" ? req.query.date : undefined)); }
+    try { res.json(await orderReminder(typeof req.query.date === "string" ? req.query.date : undefined, typeof req.query.store === "string" ? req.query.store : undefined)); }
     catch (err: any) { res.status(/YYYY-MM-DD/.test(err?.message ?? "") ? 400 : 500).json({ error: err?.message ?? "Failed" }); }
   });
   app.post("/api/robot/next", async (req: Request, res: Response) => {
