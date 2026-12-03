@@ -186,3 +186,39 @@ node run.mjs try <site> CODE=QTY # Crew 없이 담아 보기
 - Pearl: 카드 결제 팝업·Order In 확인 팝업이 이 계정에 뜨는지.
 - 품절·금액 차이 처리: 실제로 그런 물건이 걸려야 확인됨(금액 비교 계산 자체는 점검 코드로 시험).
 - **실제 주문 버튼을 누르는 시험은 사장님이 진짜 주문을 넣을 때만 한다. 지금까지 한 번도 누르지 않았다.**
+
+## 14. 공통 준비 1~4 완료 (2026-12-03, 커밋 0f8a4c7 · 5e25ea8, 배포·운영 확인)
+
+**로그인 안전장치 변경**
+- 12-02의 '시간 창'(`ROBOT_SETUP_UNTIL`)은 로봇 토큰 파일이 새어 나가도 주문과 상관없이 로그인 정보를 꺼내 갈 수 없게 하려던 것(캡차·2단계 인증 때문이 아님).
+- 지금: 로봇은 **서버가 내준 일**(주문, 주문 내역 읽기)에 한해서만 그 일의 로그인 정보를 받는다(`/api/robot/orders/:id/login`, `/api/robot/checks/:id/login`). 아무 때나 꺼내는 길은 여전히 시간 창 뒤(`setup-login`, 사장님 CLI용)에 있다. → 토큰이 새도 위험은 전과 같다.
+- 한 사이트에서 로그인 **2번 연속 실패 → 그 사이트 로그인 정지**(`robot_sites.locked_at`). 성공하면 0으로. 풀기: `/admin/order-watch`의 "Resume login" 또는 Settings에서 비밀번호 새로 저장.
+- 남는 위험: Nippon은 자동화 감지가 있어 매일 로그인하는 것 자체가 눈에 띌 수 있다(약관 양해 메일 답 대기 중). 세션이 살아 있으면 로그인하지 않는다.
+
+**주문 내역 읽기 (`readOrders`, 읽기만)** — 서버가 하루 한 번 + 주문 5분 뒤 일을 내준다(사이트당 하루 최대 8번, 10분 간격). 화면은 매번 `robot/out/orders-<site>-list/detail.html`로 저장되고 `node sites/offline.test.mjs`가 그 저장본으로 읽기 규칙을 시험한다(사이트 접속 없음).
+- Escalate: 목록 한 장에서 번호·날짜·배달일·합계·상태·품목까지.
+- Nippon: 목록(번호·날짜·합계·상태) + 새 주문만 상세 화면을 열어 품목·요청 배달일. RE-ORDER는 건드리지 않는다.
+- Pearl: 목록만(번호·날짜·상태). 품목·합계 없음 — 청구된 주문의 상세는 주문 수량이 아니라 무게(kg)를 보여 줘서 대조에 못 쓴다. 같은 날 두 건을 가려야 하면 `Ordered` 상태 건만 상세를 여는 걸 추가.
+
+**Crew 쪽**
+- `purchase_orders`에 `place_pressed_at, supplier_order_no, supplier_total, supplier_delivery, placed_shot, watch_at, price_over`. 표 `robot_sites, robot_checks, supplier_site_orders`.
+- 한 번만 누름: 로봇이 누르기 직전 `/api/robot/orders/:id/pressing` — `working`이고 아직 누른 적 없을 때만 `placing`으로 바꾸고 허락. 그 뒤로는 절대 다시 허락하지 않는다. 불분명하면 다음 내역 읽기에서 품목까지 같은 주문이 사이트에 있으면 `sent`로 정리(`settle`).
+- 대조 규칙 `shared/orderWatch.ts`(검사 `shared/orderWatch.check.ts`): 맞음 / 다름 / Crew에만 / 사이트에만.
+- 사장님 화면 `/admin/order-watch`(관리자만): 거래처별 읽은 시각, 안 맞는 줄, "Check now". 메뉴 링크는 아직 없음.
+- 알림 연결점: `server/robotWatch.ts`의 `watchProblems()` — [문자·알림] 방이 불러 쓰면 된다(아직 아무 데서도 안 부름).
+- 10% 가격 차이·품절: 장바구니 결과가 올 때 `cartNotes`가 주문 메모에 적고 `price_over` 표시. 주문은 막지 않는다.
+
+**운영에서 직접 본 것 (12:57)**: 로봇이 세 곳 모두 스스로 로그인해 Nippon 5건, Escalate 3건, Pearl 26건을 읽음. 대조 화면은 최근 2주치가 전부 "사이트에만 있음"(Nippon 3, Escalate 2, Pearl 14) — 그동안 사이트 주문을 Crew에 '보냄'으로 남기지 않았기 때문으로 보이나 **운영 장부를 못 봐서 확인은 못 함**. 휴대폰 폭 문제 없음. 원문 `data/robot-research/watch-check.md`.
+
+**아직 안 한 것**
+- 주문 화면(`Ordering.tsx`, `server/orderingStore.ts`)에는 손대지 않음([주문 화면] 방 작업 중): `placing` 상태 글자·빨간 띠 포함, 주문번호·증거 표시, 주문 화면 안의 대조 패널, 가격 경고 표시. `place()`가 없어서 `placing`은 아직 실제로 생기지 않는다.
+- `setNote`·`place`·완료 화면 읽기(13장 뒷부분), 알림 발송 연결, 가격 차이·품절이 실제로 걸렸을 때의 모습.
+- '사이트에만 있음'은 대조 시작일 이전 주문까지 잡는다 — 알림을 붙일 때는 시작일 이후만 세야 한다.
+
+**사장님이 진짜 주문 넣는 날 시험할 것**
+1. (Escalate부터) 장바구니 → 최종 화면에서 메모·배달일 칸 저장.
+2. 주문 버튼 1회 → Crew가 `placing`으로 바뀌는지, 두 번째 허락이 거절되는지.
+3. 완료 화면에서 주문번호·합계·배달일 읽기 + 캡처 1장.
+4. 5분 뒤 내역 읽기에서 그 주문이 "맞음"으로 잡히고 `sent`가 되는지.
+5. 가격이 10% 넘게 다른 물건·품절 물건이 있으면 메모가 붙는지.
+6. Pearl: 팝업 순서(배송 선택 → 달력 → 품목 확인 → 카드)에서 어디서 확정되는지 한 단계씩 저장.
