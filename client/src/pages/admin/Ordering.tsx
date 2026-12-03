@@ -23,7 +23,7 @@ type Item = {
   termWeekly: number | null; holidayWeekly: number | null; hintTerm: number | null; hintHoliday: number | null;
   stock: number | null; stockAt: string | null; stockBy: string | null;
 };
-type SupplierBlock = { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; prevOrderDate: string | null; items: Item[] };
+type SupplierBlock = { supplierId: string; supplierName: string; shortName?: string | null; about?: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; prevOrderDate: string | null; items: Item[] };
 type Check = "pending" | "match" | "diff" | "no_items" | "unmatched";
 type CheckLine = { name: string; nick?: string | null; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null };
 type SentOrder = { id: string; supplierId: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "placing" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot" | "sms"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null; supplierOrderNo: string | null; supplierDelivery: string | null; supplierTotal?: number | null; crewEstimate?: number | null; placedShot: string | null;
@@ -162,9 +162,11 @@ const usd = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
 // The phone (staff portal) screen's own words.
 const M = {
   ko: { everyDay: "매일 주문", others: "다른 거래처", seeAll: "모두 보기", less: "접기", items: (n: number) => `${n}개 품목`, sameAgain: "지난번과 같게", lastOrder: "지난 주문", idle: (n: number) => `요즘 주문 안 한 물품 (${n})`, settings: "설정",
-    daysTitle: "주문 · 배달 요일", moneyTitle: "최소 주문 · 배송비", howTitle: "주문 방법", robotTitle: "로봇", usageLine: "비워 두면 회색 숫자(인보이스 평균)를 씁니다.", saved: "저장됨", invoice: "인보이스", more: "더 보기", fewer: "접기", got: (n: number) => `${n} 받음`, notOrdered: "주문 안 한 물품" },
+    daysTitle: "주문 · 배달 요일", moneyTitle: "최소 주문 · 배송비", howTitle: "주문 방법", robotTitle: "로봇", usageLine: "비워 두면 회색 숫자(인보이스 평균)를 씁니다.", saved: "저장됨", invoice: "인보이스", more: "더 보기", fewer: "접기", got: (n: number) => `${n} 받음`, notOrdered: "주문 안 한 물품",
+    showTitle: "이 화면에 보이는 모습", shortLabel: "짧은 이름", aboutLabel: "취급 품목", aboutHint: "예: Vegetables", showNote: "주문 화면에만 쓰입니다. 주문·청구서에는 정식 이름이 그대로 나갑니다." },
   en: { everyDay: "Every day", others: "Other suppliers", seeAll: "See all", less: "Show less", items: (n: number) => `${n} item${n === 1 ? "" : "s"}`, sameAgain: "Same again", lastOrder: "Last order", idle: (n: number) => `Not ordered lately (${n})`, settings: "Settings",
-    daysTitle: "Order & delivery days", moneyTitle: "Minimum order & freight", howTitle: "How to order", robotTitle: "Robot", usageLine: "Blank = the grey number (invoice average) is used.", saved: "Saved", invoice: "Invoice", more: "More", fewer: "Less", got: (n: number) => `Got ${n}`, notOrdered: "Not ordered" },
+    daysTitle: "Order & delivery days", moneyTitle: "Minimum order & freight", howTitle: "How to order", robotTitle: "Robot", usageLine: "Blank = the grey number (invoice average) is used.", saved: "Saved", invoice: "Invoice", more: "More", fewer: "Less", got: (n: number) => `Got ${n}`, notOrdered: "Not ordered",
+    showTitle: "How it shows here", shortLabel: "Short name", aboutLabel: "What they supply", aboutHint: "e.g. Vegetables", showNote: "Only on the order screen. Orders and invoices keep the full name." },
 };
 const CARD_SHADOW = "rgba(0,0,0,0.02) 0px 0px 0px 1px, rgba(0,0,0,0.04) 0px 2px 6px, rgba(0,0,0,0.1) 0px 4px 8px"; // DESIGN.md card
 const minOf = (b: SupplierBlock, lines: { it: Item; q: string | number }[]) =>
@@ -257,7 +259,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet }
     try { await apiRequest("PUT", `${key}/order-min`, { supplierId: b.supplierId, ...next }); refresh(); } catch (e) { fail(e); }
   };
   // who we are to suppliers: our customer number at this supplier, or (no supplier) the store's name on orders
-  const saveIdent = async (supplierId: string | null, value: string, was: string | null, field?: "whatsapp") => {
+  const saveIdent = async (supplierId: string | null, value: string, was: string | null | undefined, field?: "whatsapp" | "short" | "about") => {
     if (value.trim() === (was ?? "")) return;
     try { await apiRequest("PUT", `${key}/order-ident`, { supplierId, value, field }); refresh(); } catch (e) { fail(e); }
   };
@@ -666,6 +668,20 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet }
       return (
         <div className="flex flex-col gap-5 px-4 pb-10 pt-4" data-testid="sheet-settings">
           <section className="flex flex-col gap-2">
+            <p className={title}>{m.showTitle}</p>
+            <div className={card} style={{ boxShadow: CARD_SHADOW }}>
+              <label className={row}>{m.shortLabel}
+                <Input key={`${b.supplierId}-short-${b.shortName}`} className={`${box} w-44 font-normal`} maxLength={40} placeholder={b.supplierName} defaultValue={b.shortName ?? ""}
+                  onBlur={e => saveIdent(b.supplierId, e.target.value, b.shortName, "short")} data-testid={`input-short-name-${b.supplierId}`} />
+              </label>
+              <label className={`${row} ${line}`}>{m.aboutLabel}
+                <Input key={`${b.supplierId}-about-${b.about}`} className={`${box} w-44 font-normal`} maxLength={40} placeholder={m.aboutHint} defaultValue={b.about ?? ""}
+                  onBlur={e => saveIdent(b.supplierId, e.target.value, b.about, "about")} data-testid={`input-about-${b.supplierId}`} />
+              </label>
+              <p className={`${line} py-2.5 ${sub}`}>{m.showNote}</p>
+            </div>
+          </section>
+          <section className="flex flex-col gap-2">
             <p className={title}>{m.daysTitle}</p>
             <div className={card} style={{ boxShadow: CARD_SHADOW }}>
               <div className={stack}>{t.placeDays}{chips("order")}</div>
@@ -798,9 +814,10 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet }
                   {list.map(b => (
                     <button key={b.supplierId} type="button" onClick={() => { setSupplierPick(b.supplierId); setMode("order"); }} data-testid={`button-ordering-supplier-${b.supplierId}`}
                       className="flex items-center gap-3 rounded-[20px] bg-white px-4 py-3.5 text-left transition-transform active:scale-[0.98] motion-reduce:transition-none" style={{ boxShadow: CARD_SHADOW }}>
+                      <SupplierMark id={b.supplierId} name={shown(b)} />
                       <span className="min-w-0 flex-1">
-                        <span className="block text-[16px] font-semibold leading-snug">{b.supplierName}</span>
-                        <span className="block text-[13px] text-[#6a6a6a]">{b.prevOrderDate ? t.lastOrder(fmtDay(b.prevOrderDate)) : t.noOrderYet}</span>
+                        <span className="block text-[16px] font-semibold leading-snug">{shown(b)}</span>
+                        <span className="block text-[13px] text-[#6a6a6a]">{(last => (b.about ? `${b.about} · ${last[0].toLowerCase()}${last.slice(1)}` : last))(b.prevOrderDate ? t.lastOrder(fmtDay(b.prevOrderDate)) : t.noOrderYet)}</span>
                       </span>
                       {dueToday(b) && <span className="shrink-0 rounded-full bg-[#ef4444]/10 px-2.5 py-1 text-[12px] font-semibold text-[#ef4444]">{t.orderToday}</span>}
                       <ChevronRight className="h-5 w-5 shrink-0 text-[#b0b0b0]" />
@@ -809,12 +826,12 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet }
                 </section>
               ))}
           </div>
-          {storeId && perms.canOrder && <RecentStrip storeId={storeId} lang={lang} isAdmin={isAdmin} />}
+          {storeId && perms.canOrder && <RecentStrip storeId={storeId} lang={lang} isAdmin={isAdmin} nameOf={(id, name) => { const b = sheet?.suppliers.find(x => x.supplierId === id); return b ? shown(b) : name; }} />}
         </>) : (<>
           <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-black/[0.06] bg-white/95 px-4 py-3 backdrop-blur">
             <button type="button" className={round} aria-label={t.backToSuppliers} onClick={() => setSupplierPick(null)} data-testid="button-ordering-suppliers"><ArrowLeft className="h-5 w-5" /></button>
             <div className="min-w-0 flex-1">
-              <p className="line-clamp-2 break-words text-[17px] font-semibold leading-[1.15]">{picked.supplierName}</p>
+              <p className="line-clamp-2 break-words text-[17px] font-semibold leading-[1.15]">{shown(picked)}</p>
               <p className="truncate text-[12px] text-[#6a6a6a]">{[stores.find(x => x.id === storeId)?.name, mode === "usage" ? m.settings : season].filter(Boolean).join(" · ")}{mode === "usage" && savedAt ? <b className="font-semibold text-emerald-700" data-testid="text-saved"> · ✓ {m.saved}</b> : null}</p>
             </div>
             {contact
@@ -1149,6 +1166,17 @@ function Stepper({ value, name, id, onType }: { value: string; name: string; id:
   );
 }
 
+// Phone: suppliers told apart at a glance — the name the shop calls them, and a coloured mark with its initials.
+// No red in the palette (red is "Order today"). The colour comes from the supplier's id, so it never changes.
+const shown = (b: { shortName?: string | null; supplierName: string }) => b.shortName?.trim() || b.supplierName;
+const MARKS = [["#EAF3DE", "#27500A"], ["#E6F1FB", "#0C447C"], ["#EEEDFE", "#3C3489"], ["#FAEEDA", "#633806"], ["#FBEAF0", "#72243E"], ["#E1F5EE", "#085041"], ["#F1EFE8", "#444441"]];
+function SupplierMark({ id, name }: { id: string; name: string }) {
+  const w = name.replace(/[^A-Za-z0-9]+/g, " ").trim().split(" ");
+  let h = 0; for (const c of id) h = (h * 4897 + c.charCodeAt(0)) >>> 0; // 4897: with it the Sushi suppliers of Dec 2026 each get a colour of their own
+  const [bg, fg] = MARKS[h % MARKS.length];
+  return <span aria-hidden className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[15px] text-[16px] font-bold" style={{ background: bg, color: fg }}>{(w.length > 1 ? w[0][0] + w[1][0] : w[0].slice(0, 2)).toUpperCase()}</span>;
+}
+
 // Phone order rows — the dot says where an order stands: green = paired with its invoice, amber = sent or under way,
 // red = did not go through, grey = cancelled.
 const orderDot = (o: SentOrder) => (o.status === "failed" || o.status === "cancel_failed" ? "#ef4444" : o.status === "cancelled" ? "#b0b0b0" : o.status === "sent" && o.invoice ? "#16a34a" : "#f59e0b");
@@ -1180,7 +1208,7 @@ function usePast(storeId: string, follow = false): Past[] {
   ].sort((a, b) => b.at - a.at), [orders, invoices]);
 }
 /** One row and, when open, what is behind it: the order's record, or the invoice's lines. */
-function PastRow({ p, storeId, lang, isAdmin, withSupplier, open, onToggle, tint }: { p: Past; storeId: string; lang: Lang; isAdmin: boolean; withSupplier?: boolean; open: boolean; onToggle: () => void; tint: string }) {
+function PastRow({ p, storeId, lang, isAdmin, withSupplier, open, onToggle, tint }: { p: Past; storeId: string; lang: Lang; isAdmin: boolean; withSupplier?: string; open: boolean; onToggle: () => void; tint: string }) {
   const t = T[lang], m = M[lang];
   const loc = lang === "ko" ? "ko-KR" : "en-AU";
   if (p.order) {
@@ -1189,7 +1217,7 @@ function PastRow({ p, storeId, lang, isAdmin, withSupplier, open, onToggle, tint
     const chk = t.chk[o.check].replace(/^\S+\s/, "");
     const state = o.status !== "sent" ? t.st[o.status] : o.invoice ? `${m.invoice} ${o.invoice.number} · ${chk}` : `${t.st[o.channel]} · ${chk}`;
     return (<div>
-      <HistRow dot={orderDot(o)} title={withSupplier ? o.supplierName : when} sub={`${withSupplier ? `${when} · ` : ""}${state}`} amount={orderAmount(o)} onClick={onToggle} testId={`order-row-${o.id}`} />
+      <HistRow dot={orderDot(o)} title={withSupplier ?? when} sub={`${withSupplier ? `${when} · ` : ""}${state}`} amount={orderAmount(o)} onClick={onToggle} testId={`order-row-${o.id}`} />
       {open && <OrderRecord storeId={storeId} order={o} lang={lang} isAdmin={isAdmin} tint={tint} />}
     </div>);
   }
@@ -1198,7 +1226,7 @@ function PastRow({ p, storeId, lang, isAdmin, withSupplier, open, onToggle, tint
   const what = `${m.invoice} ${v.number} · ${m.items(v.lines.length)}`;
   return (<div>
     {/* an invoice = it arrived: green, like an order paired with its invoice */}
-    <HistRow dot="#16a34a" title={withSupplier ? v.supplierName : day} sub={withSupplier ? `${day} · ${what}` : what} amount={v.amount} onClick={onToggle} testId={`invoice-row-${v.id}`} />
+    <HistRow dot="#16a34a" title={withSupplier ?? day} sub={withSupplier ? `${day} · ${what}` : what} amount={v.amount} onClick={onToggle} testId={`invoice-row-${v.id}`} />
     {open && (
       <ul className="mb-3 space-y-1.5 pl-5 text-[15px] text-[#222222]" data-testid={`invoice-lines-${v.id}`}>
         {/* same look as an order's record: amount, then our name */}
@@ -1209,7 +1237,7 @@ function PastRow({ p, storeId, lang, isAdmin, withSupplier, open, onToggle, tint
 }
 
 /** Phone, foot of the supplier list: the last three on a grey band, set apart from the supplier cards. */
-function RecentStrip({ storeId, lang, isAdmin }: { storeId: string; lang: Lang; isAdmin: boolean }) {
+function RecentStrip({ storeId, lang, isAdmin, nameOf }: { storeId: string; lang: Lang; isAdmin: boolean; nameOf: (supplierId: string, name: string) => string }) {
   const t = T[lang], m = M[lang];
   const past = usePast(storeId, true);
   const [all, setAll] = useState(false);
@@ -1222,7 +1250,7 @@ function RecentStrip({ storeId, lang, isAdmin }: { storeId: string; lang: Lang; 
         {past.length > 3 && <button type="button" className="-my-2 py-2 text-[13px] font-semibold text-[#222222] underline underline-offset-2" onClick={() => setAll(!all)} data-testid="button-recent-all">{all ? m.less : m.seeAll}</button>}
       </div>
       <div className="mt-1 divide-y divide-black/[0.07]">
-        {(all ? past : past.slice(0, 3)).map(p => <PastRow key={p.id} p={p} storeId={storeId} lang={lang} isAdmin={isAdmin} withSupplier open={open === p.id} onToggle={() => setOpen(open === p.id ? null : p.id)} tint="bg-white" />)}
+        {(all ? past : past.slice(0, 3)).map(p => <PastRow key={p.id} p={p} storeId={storeId} lang={lang} isAdmin={isAdmin} withSupplier={nameOf(p.supplierId, (p.order ?? p.invoice!).supplierName)} open={open === p.id} onToggle={() => setOpen(open === p.id ? null : p.id)} tint="bg-white" />)}
       </div>
     </div>
   );

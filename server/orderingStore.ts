@@ -31,7 +31,7 @@ export async function orderingSheet(storeId: string) {
 
   // goods this store has bought, plus any it has usage set for
   const rows: any[] = ((await db.execute(sql`
-    SELECT p.id, p.supplier_id, s.name AS supplier_name, s.order_email, p.name, p.nickname, p.unit, p.raw_description, p.pack_qty, p.pack_unit, p.photo_url,
+    SELECT p.id, p.supplier_id, s.name AS supplier_name, s.short_name, s.tagline, s.order_email, p.name, p.nickname, p.unit, p.raw_description, p.pack_qty, p.pack_unit, p.photo_url,
            p.staff_unit, p.staff_per, p.order_unit, p.weighed, p.unit_kg,
            g.name AS group_name, u.term_weekly, u.holiday_weekly,
            st.qty AS stock_qty, st.counted_at::text AS stock_at, coalesce(nullif(ce.nickname, ''), ce.first_name) AS stock_by,
@@ -161,9 +161,9 @@ export async function orderingSheet(storeId: string) {
     return b && (!a || b.day >= a.day) ? b : a;
   };
 
-  const suppliers = new Map<string, { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; prevOrderDate: string | null; items: any[] }>();
+  const suppliers = new Map<string, { supplierId: string; supplierName: string; shortName: string | null; about: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; prevOrderDate: string | null; items: any[] }>();
   for (const r of rows) {
-    const sup = suppliers.get(r.supplier_id) ?? suppliers.set(r.supplier_id, { supplierId: r.supplier_id, supplierName: r.supplier_name, orderEmail: (how.get(r.supplier_id)?.order_method === "email" && how.get(r.supplier_id)?.order_target) || r.order_email || null, coverWeeks: coverFor(r.supplier_id), gapDays: gapFor(r.supplier_id), coverAuto: !cover.has(r.supplier_id) && autoCover.has(r.supplier_id),
+    const sup = suppliers.get(r.supplier_id) ?? suppliers.set(r.supplier_id, { supplierId: r.supplier_id, supplierName: r.supplier_name, shortName: r.short_name ?? null, about: r.tagline ?? null, orderEmail: (how.get(r.supplier_id)?.order_method === "email" && how.get(r.supplier_id)?.order_target) || r.order_email || null, coverWeeks: coverFor(r.supplier_id), gapDays: gapFor(r.supplier_id), coverAuto: !cover.has(r.supplier_id) && autoCover.has(r.supplier_id),
       orderDays: orderDays.get(r.supplier_id) ?? [], placeDays: (how.get(r.supplier_id)?.place_days ?? []).map(Number),
       orderMethod: how.get(r.supplier_id)?.order_method ?? null, orderTarget: how.get(r.supplier_id)?.order_target ?? null, orderLogin: how.get(r.supplier_id)?.order_login ?? null, hasPassword: !!how.get(r.supplier_id)?.has_password,
       robot: how.get(r.supplier_id)?.order_method === "website" && !!robotSiteFor(how.get(r.supplier_id)?.order_target, !!how.get(r.supplier_id)?.robot_staff),
@@ -231,10 +231,12 @@ export async function setOrderDays(storeId: string, supplierId: string, days: nu
 /**
  * Who we are to suppliers: the store's name on orders (no supplierId), or, at one supplier, our
  * customer number / the WhatsApp link for questions about an order. Empty clears.
+ * "short" / "about" are the supplier's own (every store): how the phone order screen shows it, nothing else.
  */
-export async function setOrderIdent(storeId: string, supplierId: string | null, value: string | null, whatsapp = false) {
-  const col = sql.raw(whatsapp ? "whatsapp_link" : "account_no");
+export async function setOrderIdent(storeId: string, supplierId: string | null, value: string | null, field: "account" | "whatsapp" | "short" | "about" = "account") {
+  const col = sql.raw(field === "whatsapp" ? "whatsapp_link" : "account_no");
   if (!supplierId) await db.execute(sql`UPDATE stores SET order_name = ${value} WHERE id = ${storeId}`);
+  else if (field === "short" || field === "about") await db.execute(sql`UPDATE suppliers SET ${sql.raw(field === "short" ? "short_name" : "tagline")} = ${value} WHERE id = ${supplierId}`);
   else await db.execute(sql`
     INSERT INTO ordering_supplier_settings (store_id, supplier_id, cover_weeks, ${col}) VALUES (${storeId}, ${supplierId}, NULL, ${value})
     ON CONFLICT (store_id, supplier_id) DO UPDATE SET ${col} = EXCLUDED.${col}`);

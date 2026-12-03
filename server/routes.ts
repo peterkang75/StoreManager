@@ -4607,7 +4607,9 @@ export async function registerRoutes(
     if (b.supplierId != null && typeof b.supplierId !== "string") return res.status(400).json({ error: "supplierId must be text" });
     const wa = b.field === "whatsapp", link = wa && v ? whatsappLink(v) : null;
     if (wa && (!b.supplierId || (v && !link))) return res.status(400).json({ error: "A WhatsApp link must start with https://chat.whatsapp.com/ or https://wa.me/" });
-    try { await setOrderIdent(req.params.storeId, b.supplierId ?? null, wa ? link : v || null, wa); res.json({ ok: true }); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
+    const show = b.field === "short" || b.field === "about"; // how the phone order screen shows this supplier
+    if (show && !b.supplierId) return res.status(400).json({ error: "supplierId is required" });
+    try { await setOrderIdent(req.params.storeId, b.supplierId ?? null, wa ? link : (show ? v.slice(0, 40) : v) || null, wa ? "whatsapp" : show ? b.field : "account"); res.json({ ok: true }); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
   // how this store orders from a supplier; the password is write-only
   app.put("/api/ordering/:storeId/order-method", async (req: Request, res: Response) => {
