@@ -3,6 +3,7 @@ import { db } from "./db";
 import { storage } from "./storage";
 import { classifyWeekSeason, type Season } from "@shared/rosterCaps";
 import { parsePack } from "@shared/packSize";
+import { INCLUSIVE_FAMILIES } from "./lineItemParser";
 import { coverDays } from "@shared/orderQty";
 import { seal, unseal } from "./gmailInbox";
 import { robotSite, robotSiteOf } from "@shared/orderRobot";
@@ -40,6 +41,15 @@ export async function orderingSheet(storeId: string) {
                        FROM purchase_order_lines pl JOIN purchase_orders po ON po.id = pl.order_id
                       WHERE pl.product_id = p.id AND po.store_id = ${storeId} AND po.status = 'sent' AND pl.qty > 0))::text AS last_ordered,
            ((pin.pinned_at AT TIME ZONE 'UTC') AT TIME ZONE 'Australia/Sydney')::date::text AS pinned_on,
+           -- ex-GST share of the shown price (1 = no GST in it, 0.909 = 10% in it), read off the invoice line the price came from:
+           -- its printed ex-GST unit price over the stored one. NULL = unknown (GST-inclusive invoice layouts, or no matching line).
+           (SELECT CASE WHEN r.family = ANY(${sql.raw(`ARRAY[${INCLUSIVE_FAMILIES.map(f => `'${f.replace(/'/g, "''")}'`).join(",") || "''"}]::text[]`)}) THEN NULL
+                        WHEN li.unit_price / x.unit_price BETWEEN 0.9 AND 1.001 THEN least(1, li.unit_price / x.unit_price) END
+              FROM product_prices x
+              JOIN invoice_line_item_runs r ON r.invoice_id = x.invoice_id AND r.status = 'OK'
+              JOIN invoice_line_items li ON li.invoice_id = x.invoice_id AND li.unit_price > 0
+                   AND (CASE WHEN coalesce(p.sku, '') <> '' THEN li.sku = p.sku ELSE li.description = p.raw_description END)
+             WHERE x.product_id = p.id AND x.store_id = ${storeId} AND x.unit_price > 0 ORDER BY x.price_date DESC LIMIT 1) AS ex_ratio,
            -- the owner picked another member of this group for this store (still a member, not hidden)
            (SELECT json_build_object('name', coalesce(nullif(pk.nickname, ''), pk.name), 'supplier', pks.name,
                      -- for the "order anyway?" comparison: its latest price (this store's first), size, and whether staff count it in their own unit
@@ -84,7 +94,7 @@ export async function orderingSheet(storeId: string) {
   };
 
   const settings: any[] = ((await db.execute(sql`
-    SELECT supplier_id, cover_weeks, order_days, place_days, order_method, order_target, order_login, order_password IS NOT NULL AS has_password, robot_auto_place FROM ordering_supplier_settings WHERE store_id = ${storeId}`)) as any).rows;
+    SELECT supplier_id, cover_weeks, order_days, place_days, order_method, order_target, order_login, order_password IS NOT NULL AS has_password, robot_auto_place, min_order, freight_below, freight_fee FROM ordering_supplier_settings WHERE store_id = ${storeId}`)) as any).rows;
   const cover = new Map<string, number>(settings.filter(r => r.cover_weeks != null).map(r => [r.supplier_id, Number(r.cover_weeks)]));
   const orderDays = new Map<string, number[]>(settings.filter(r => r.order_days?.length).map(r => [r.supplier_id, r.order_days.map(Number)]));
   const how = new Map<string, any>(settings.map(r => [r.supplier_id, r]));
@@ -141,7 +151,7 @@ export async function orderingSheet(storeId: string) {
     return b && (!a || b.day >= a.day) ? b : a;
   };
 
-  const suppliers = new Map<string, { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; robot: boolean; robotTest: boolean; autoPlace: boolean; prevOrderDate: string | null; items: any[] }>();
+  const suppliers = new Map<string, { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; robot: boolean; robotTest: boolean; autoPlace: boolean; prevOrderDate: string | null; items: any[] }>();
   for (const r of rows) {
     const sup = suppliers.get(r.supplier_id) ?? suppliers.set(r.supplier_id, { supplierId: r.supplier_id, supplierName: r.supplier_name, orderEmail: (how.get(r.supplier_id)?.order_method === "email" && how.get(r.supplier_id)?.order_target) || r.order_email || null, coverWeeks: coverFor(r.supplier_id), gapDays: gapFor(r.supplier_id), coverAuto: !cover.has(r.supplier_id) && autoCover.has(r.supplier_id),
       orderDays: orderDays.get(r.supplier_id) ?? [], placeDays: (how.get(r.supplier_id)?.place_days ?? []).map(Number),
@@ -149,6 +159,7 @@ export async function orderingSheet(storeId: string) {
       robot: how.get(r.supplier_id)?.order_method === "website" && !!robotSite(how.get(r.supplier_id)?.order_target),
       // script written but not switched on for staff yet: the owner can try it
       robotTest: how.get(r.supplier_id)?.order_method === "website" && !robotSite(how.get(r.supplier_id)?.order_target) && !!robotSiteOf(how.get(r.supplier_id)?.order_target), autoPlace: !!how.get(r.supplier_id)?.robot_auto_place,
+      minOrder: numOrNull(how.get(r.supplier_id)?.min_order), freightBelow: numOrNull(how.get(r.supplier_id)?.freight_below), freightFee: numOrNull(how.get(r.supplier_id)?.freight_fee),
       prevOrderDate: prevOf(r.supplier_id)?.day ?? null, items: [] }).get(r.supplier_id)!;
     const conv = convOf(r);
     const staff = !!conv.staffPer; // staff count in their own unit (e.g. fillets); invoices are converted to it
@@ -157,7 +168,7 @@ export async function orderingSheet(storeId: string) {
     const prev = prevOf(r.supplier_id), pq = prev?.qty.get(r.id);
     const hintIn = (v: number | null) => (v == null || !staff ? v : (x => x == null ? null : Math.round(x * 10) / 10)(invoiceToStaff(v, conv, true)));
     sup.items.push({
-      productId: r.id, photoUrl: r.photo_url, price: r.last_price == null ? null : priceToStaff(Number(r.last_price), conv), lastOrdered: r.last_ordered, pinnedOn: r.pinned_on,
+      productId: r.id, photoUrl: r.photo_url, price: r.last_price == null ? null : priceToStaff(Number(r.last_price), conv), lastOrdered: r.last_ordered, pinnedOn: r.pinned_on, exRatio: r.ex_ratio == null ? null : Number(r.ex_ratio),
       prevQty: pq == null ? null : prev!.fromCrew ? orderToStaff(pq, conv) : invoiceToStaff(pq, conv), name: r.nickname || r.name, officialName: r.nickname ? r.name : null, unit, groupName: r.group_name, lastDate: r.last_date,
       orderUnit: staff ? conv.orderUnit : null, staffPer: staff ? conv.staffPer : null,
       pack: staff ? null : r.pack_qty > 0 && r.pack_unit ? { qty: Number(r.pack_qty), unit: r.pack_unit } : parsePack(r.raw_description ?? r.name, unit),
@@ -215,6 +226,15 @@ export async function setOrderMethod(storeId: string, supplierId: string, m: { m
     VALUES (${storeId}, ${supplierId}, NULL, ${m.method}, ${m.target}, ${m.login}, ${pw ?? null})
     ON CONFLICT (store_id, supplier_id) DO UPDATE SET order_method = EXCLUDED.order_method, order_target = EXCLUDED.order_target, order_login = EXCLUDED.order_login,
       order_password = CASE WHEN ${pw !== undefined} THEN EXCLUDED.order_password ELSE ordering_supplier_settings.order_password END`);
+}
+
+const numOrNull = (v: any) => (v == null ? null : Number(v));
+/** The supplier's minimum order and its freight rule, both ex GST; null clears. */
+export async function setOrderMin(storeId: string, supplierId: string, m: { minOrder: number | null; freightBelow: number | null; freightFee: number | null }) {
+  await db.execute(sql`
+    INSERT INTO ordering_supplier_settings (store_id, supplier_id, cover_weeks, min_order, freight_below, freight_fee)
+    VALUES (${storeId}, ${supplierId}, NULL, ${m.minOrder}, ${m.freightBelow}, ${m.freightFee})
+    ON CONFLICT (store_id, supplier_id) DO UPDATE SET min_order = EXCLUDED.min_order, freight_below = EXCLUDED.freight_below, freight_fee = EXCLUDED.freight_fee`);
 }
 
 export async function setCoverWeeks(storeId: string, supplierId: string, coverWeeks: number) {

@@ -426,6 +426,10 @@ const STATEMENTS: string[] = [
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS to_phone text`,
   // owner switch per supplier: the robot also presses the supplier's order button (off until the script has proved itself)
   `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS robot_auto_place boolean NOT NULL DEFAULT false`,
+  // the supplier's minimum order and freight rule (ex GST), per store
+  `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS min_order real`,
+  `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS freight_below real`,
+  `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS freight_fee real`,
   `CREATE TABLE IF NOT EXISTS order_robot_heartbeat (id text PRIMARY KEY, seen_at timestamptz NOT NULL DEFAULT now(), info text)`,
   // managers place the orders: give the new screen a row in the Access Control matrix
   `INSERT INTO admin_permissions (role, route, label, allowed) VALUES

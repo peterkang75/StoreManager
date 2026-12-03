@@ -30,6 +30,8 @@
 
 | 12-03 | 비추천 물품(사장님이 그 매장에 같은 묶음의 다른 물품을 추천)은 늘 아래 목록, 아래에서도 경고, '+'는 확인 창 → 그 주문에서만 위로 | 6b96789 |
 
+| 12-03 | 최소 주문 금액: Settings에 최소 금액·운임 칸, 목록 합계 아래 남은 금액 안내, 확인 창에서 확실히 미달이면 경고 + 주 버튼 막기 | (이 커밋) |
+
 참고(다른 방이 주문 화면에 얹은 것): 12-03 [상품] 방 — 추천 아닌 같은 묶음 물품에 노란 경고 한 줄, 가격 옆 100g당 가격(0487f9b, f29ae50). 12-02 [주문 로봇]·[문자] 방 — 주문서 창의 로봇 버튼, 빨간 '조치 필요' 띠, '문자로 보내기'.
 
 ## 사장님이 정한 규칙
@@ -45,7 +47,8 @@
 9. **직원은 직원이 쓰는 단위로 주문** — 공급처로 나갈 때만 공급처 단위로 바꿈. 무게로 청구되는 물건은 인보이스 대조에서 개수 비교 안 함.
 10. **공개 견적(3단계)에는 지금 공급처 이름·가격을 보여 주지 않는다** (11-28 결정).
 11. **비추천 물품도 보이고 주문도 가능**하되, 늘 아래 목록에 두고 올릴 때 "사장님 추천은 다른 거래처, 그래도 주문?"을 묻는다. 올린 것은 그 주문에서만(한 달 고정 저장 안 함).
-12. 화면을 바꾸면 배포 후 운영 화면을 직접 열어(휴대폰 크기 포함) 확인하고 보고한다.
+12. **거래처 최소 주문 금액은 Crew에서 먼저 맞춘다** (12-03). 확실히 미달이면 주문 버튼을 막되, 막힌 이유·모자란 금액·할 일을 보여 준다. 애매하면(±3%, 세금·가격 모름) 막지 않고 경고만 — "주문이 멈추면 안 된다" 원칙.
+13. 화면을 바꾸면 배포 후 운영 화면을 직접 열어(휴대폰 크기 포함) 확인하고 보고한다.
 
 ## 진행 중 · 미결
 
@@ -68,12 +71,15 @@
 - 휴대폰 홈 화면 앱은 완전히 껐다 켜야 새 화면이 뜸.
 - 운영 사이트가 앱 내장 브라우저에서 막힌 적 있음(12-03 [상품] 방 기록) → 화면 확인 방법 점검 필요.
 
+- **화면 가격의 GST**: 운영 `product_prices`는 아직 GST 포함으로 다시 만들어지지 않음(12-03 확인). 최소 주문 계산은 품목별 세금 제외 비율(`exRatio`, 인보이스 줄 단가 ÷ 화면 단가)로 맞추므로 [상품] 방이 고쳐도 따라감. GST 포함형 양식(Yangzi·Primeline)은 비율을 몰라 범위로 계산.
+- 내장 브라우저는 운영 사이트가 막혀 있음 → 화면 확인은 Aside로(보기만, Send order 누르지 않기).
+
 ## 주요 파일
 
 - 화면: `client/src/pages/admin/Ordering.tsx` (`OrderingPanel` — 컴퓨터 `/admin/ordering`와 휴대폰 직원 화면이 같이 씀). 휴대폰 쪽 끼우는 곳: `client/src/pages/mobile/EmployeePortal.tsx`
 - 서버 계산·저장: `server/orderingStore.ts` (권한 `orderingPerms`, `ORDERING_SETTINGS_ROUTE`)
 - 서버 주소: `server/routes.ts` 4550~4750줄 `/api/ordering/...`
-- 추천 계산·목록 위/아래 판단: `shared/orderQty.ts` (`suggestQty`, `coverDays`, `onOrderList`) + 검사 `shared/orderQty.check.ts`
+- 추천 계산·목록 위/아래·최소 주문 판단: `shared/orderQty.ts` (`suggestQty`, `coverDays`, `onOrderList`, `minOrderCheck`) + 검사 `shared/orderQty.check.ts`
 - 직원 단위: `shared/orderUnits.ts` + `.check.ts` / 포장 크기: `shared/packSize.ts`([상품] 방과 공유)
 - 표: `ordering_usage`, `ordering_supplier_settings`(order_days=배달 요일, place_days=주문 요일, 주문 방식), `ordering_stock`, `ordering_pins`, `purchase_orders`, `purchase_order_lines` — `shared/schema.ts` 579줄~, 추가 칸은 `server/bootstrap-migrations.ts`
 - 권한 줄: `server/bootstrap-migrations.ts` 438줄 ('Ordering – Settings')

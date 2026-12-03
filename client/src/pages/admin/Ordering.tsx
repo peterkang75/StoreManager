@@ -12,14 +12,14 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/contexts/AuthContext";
 import type { Store } from "@shared/schema";
 import { formatPack, unitPriceLabel, type Pack } from "@shared/packSize";
-import { onOrderList, suggestQty, muchMore, cheaperMate } from "@shared/orderQty";
+import { minOrderCheck, onOrderList, suggestQty, muchMore, cheaperMate, type MinOrder } from "@shared/orderQty";
 
 type Item = {
-  productId: string; photoUrl: string | null; price: number | null; orderUnit: string | null; staffPer: number | null; prevQty: number | null; name: string; officialName: string | null; unit: string | null; groupName: string | null; lastDate: string | null; lastOrdered: string | null; pinnedOn: string | null; pack: Pack | null; pickedOther: { name: string; supplier: string; price: number | null; pack: Pack | null } | null;
+  productId: string; photoUrl: string | null; price: number | null; orderUnit: string | null; staffPer: number | null; prevQty: number | null; name: string; officialName: string | null; unit: string | null; groupName: string | null; lastDate: string | null; lastOrdered: string | null; pinnedOn: string | null; exRatio: number | null; pack: Pack | null; pickedOther: { name: string; supplier: string; price: number | null; pack: Pack | null } | null;
   termWeekly: number | null; holidayWeekly: number | null; hintTerm: number | null; hintHoliday: number | null;
   stock: number | null; stockAt: string | null; stockBy: string | null;
 };
-type SupplierBlock = { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; robot: boolean; robotTest: boolean; autoPlace: boolean; prevOrderDate: string | null; items: Item[] };
+type SupplierBlock = { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; robot: boolean; robotTest: boolean; autoPlace: boolean; prevOrderDate: string | null; items: Item[] };
 type Check = "pending" | "match" | "diff" | "no_items" | "unmatched";
 type CheckLine = { name: string; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null };
 type SentOrder = { id: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot" | "sms"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null;
@@ -65,7 +65,11 @@ const T = {
     idleTitle: (n: number) => `한 달 넘게 주문 안 했거나 추천이 아닌 물품 · ${n}`, anywayTitle: "사장님 추천은 다른 물품입니다", anywayPick: "사장님 추천", anywayThis: "이 물품", anywayAsk: "그래도 이 물품을 주문할까요?", anywayYes: "그래도 주문", idleHelp: "+를 누르면 한 달 동안 위 목록으로 올라갑니다.", bringUp: "주문 목록으로 올리기",
     settingsHelp: "이 공급처의 주문·배달 요일, 주문 방식, 품목별 주당 사용량을 정합니다.", usageTitle: "주당 사용량", usageHelp: "품목마다 한 주에 쓰는 양을 주문 단위로 넣으세요. 비워 두면 회색 숫자(지난 1년 이 매장 인보이스 평균)를 씁니다. 달라졌을 때만 넣으세요.",
     toOrder: (n: number) => `주문할 품목 ${n}개`, stock: "재고", suggest: "추천 주문", termWk: "학기 주당", holWk: "방학 주당",
-    cover: ["주문 간격", "일마다"], coverAutoNote: "인보이스로 본 평소 간격", orderDays: "배달 요일", dows: ["일", "월", "화", "수", "목", "금", "토"], orderDaysHelp: "배달이 가능한 요일입니다. 추천 수량은 다음 배달까지 남은 날 + 주문 간격만큼 버틸 양입니다.", placeDays: "주문 요일", how: "주문 방식", methods: { "": "정하지 않음", sms: "문자", website: "웹사이트", email: "이메일", ordermentum: "Ordermentum" } as Record<string, string>, phone: "전화번호", site: "웹사이트 주소", mail: "메일 주소", login: "아이디", password: "비밀번호", pwSaved: "저장됨 · 바꾸려면 새로 입력", savedHow: "주문 방식을 저장했습니다", orderEmail: "주문 메일", noEmail: "주문 메일 없음 (사장님께 요청)", makeOrder: "주문 보내기",
+    cover: ["주문 간격", "일마다"], minLabel: "최소 주문 금액", exGst: "GST 제외", freightLabel: "운임", freightUnder: "· 주문이 이 금액 미만일 때:",
+    minShort: (short: string, min: string) => `${min} 최소 주문 금액까지 ${short} 더 필요 (GST 제외)`, minNear: (min: string) => `${min} 최소 주문 금액에 아슬아슬합니다 (GST 제외) — 사이트 가격에 따라 모자랄 수 있습니다`,
+    minMet: (min: string) => `✓ 최소 주문 금액 ${min} 넘음`, minNoPrice: (n: number) => `가격 없는 품목 ${n}개 — 실제 합계는 더 큽니다`,
+    freightMore: (short: string, below: string, fee: string) => `${short} 더 담으면 운임 없음 (${below} 미만은 운임 ${fee})`,
+    minBlock: (sup: string, min: string, short: string) => `${sup}의 최소 주문 금액 ${min}에 ${short} 모자랍니다 (GST 제외). 이대로는 공급처가 주문을 받지 않습니다 — 물품을 더 담거나, 다음 주문 때 같이 주문하세요.`, coverAutoNote: "인보이스로 본 평소 간격", orderDays: "배달 요일", dows: ["일", "월", "화", "수", "목", "금", "토"], orderDaysHelp: "배달이 가능한 요일입니다. 추천 수량은 다음 배달까지 남은 날 + 주문 간격만큼 버틸 양입니다.", placeDays: "주문 요일", how: "주문 방식", methods: { "": "정하지 않음", sms: "문자", website: "웹사이트", email: "이메일", ordermentum: "Ordermentum" } as Record<string, string>, phone: "전화번호", site: "웹사이트 주소", mail: "메일 주소", login: "아이디", password: "비밀번호", pwSaved: "저장됨 · 바꾸려면 새로 입력", savedHow: "주문 방식을 저장했습니다", orderEmail: "주문 메일", noEmail: "주문 메일 없음 (사장님께 요청)", makeOrder: "주문 보내기",
     savedEmail: "주문 메일 주소를 저장했습니다", saveFail: "저장하지 못했습니다", badNum: "0 이상의 숫자로 넣어 주세요", badCover: "주문 간격은 1~84일로 넣어 주세요",
     dlgTitle: (s: string) => `${s} 주문서`, dlgHelp: "추천 주문량이 채워져 있습니다. 필요하면 고치세요. 비우거나 0이면 빠집니다.", note: "메모 (선택)",
     to: "받는 곳", subject: "제목", noTo: "주문 메일 주소 없음 — 메일로는 못 보냅니다. 복사해서 Ordermentum이나 문자로 보내세요.",
@@ -102,7 +106,11 @@ const T = {
     idleTitle: (n: number) => `Not ordered in a month, or not the owner's pick · ${n}`, anywayTitle: "The owner picked a different product", anywayPick: "Owner's pick", anywayThis: "This one", anywayAsk: "Order this one anyway?", anywayYes: "Order anyway", idleHelp: "Tap + to put an item back on the list above for a month.", bringUp: "Put back on the order list",
     settingsHelp: "When this supplier takes orders and delivers, how to order, and each item's weekly usage.", usageTitle: "Weekly usage", usageHelp: "How much of each item the store uses a week, in the order unit. Left blank, the grey number (this store's invoice average, last year) is used — fill in only when it has changed.",
     toOrder: (n: number) => `${n} to order`, stock: "Stock", suggest: "Suggested", termWk: "Term / wk", holWk: "Holidays / wk",
-    cover: ["Order every", "days"], coverAutoNote: "usual gap from invoices", orderDays: "Delivery days", dows: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] /* two letters fit seven buttons on a phone */, orderDaysHelp: "Days the supplier can deliver. The suggestion lasts the days to the next delivery plus the order gap.", placeDays: "Order days", how: "Order by", methods: { "": "Not set", sms: "Text", website: "Website", email: "Email", ordermentum: "Ordermentum" } as Record<string, string>, phone: "Phone number", site: "Website address", mail: "Email address", login: "Login ID", password: "Password", pwSaved: "Saved · type a new one to change", savedHow: "Order method saved", orderEmail: "Order email", noEmail: "No order email (ask the owner)", makeOrder: "Send order",
+    cover: ["Order every", "days"], minLabel: "Minimum order", exGst: "ex GST", freightLabel: "Freight", freightUnder: "on orders under",
+    minShort: (short: string, min: string) => `${short} more to reach the ${min} minimum (ex GST)`, minNear: (min: string) => `Close to the ${min} minimum (ex GST) — may fall short at the site's prices`,
+    minMet: (min: string) => `✓ Over the ${min} minimum`, minNoPrice: (n: number) => `${n} without a price — the real total is higher`,
+    freightMore: (short: string, below: string, fee: string) => `${short} more for free delivery (${fee} freight under ${below})`,
+    minBlock: (sup: string, min: string, short: string) => `Under ${sup}'s ${min} minimum by ${short} (ex GST). The supplier will not take this order — add more items, or order these with the next order.`, coverAutoNote: "usual gap from invoices", orderDays: "Delivery days", dows: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] /* two letters fit seven buttons on a phone */, orderDaysHelp: "Days the supplier can deliver. The suggestion lasts the days to the next delivery plus the order gap.", placeDays: "Order days", how: "Order by", methods: { "": "Not set", sms: "Text", website: "Website", email: "Email", ordermentum: "Ordermentum" } as Record<string, string>, phone: "Phone number", site: "Website address", mail: "Email address", login: "Login ID", password: "Password", pwSaved: "Saved · type a new one to change", savedHow: "Order method saved", orderEmail: "Order email", noEmail: "No order email (ask the owner)", makeOrder: "Send order",
     savedEmail: "Order email saved", saveFail: "Couldn't save", badNum: "Enter a number of 0 or more", badCover: "Order gap must be 1 to 84 days",
     dlgTitle: (s: string) => `Order: ${s}`, dlgHelp: "Suggested quantities are filled in — change them if needed. Blank or 0 is left out.", note: "Note (optional)",
     to: "To", subject: "Subject", noTo: "No order email — can't send by email. Copy it into Ordermentum or a text message.",
@@ -134,6 +142,26 @@ const ago = (iso: string | null, lang: Lang) => {
   if (m < 48 * 60) return lang === "ko" ? `${Math.round(m / 60)}시간 전` : `${Math.round(m / 60)} h ago`;
   return lang === "ko" ? `${Math.round(m / 1440)}일 전` : `${Math.round(m / 1440)} days ago`;
 };
+
+const usd = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
+// the order against the supplier's minimum (ex GST); "none" when no minimum is set
+const minOf = (b: SupplierBlock, lines: { it: Item; q: string | number }[]) =>
+  minOrderCheck(lines.filter(l => Number(l.q) > 0).map(l => ({ amount: l.it.price == null ? null : l.it.price * effQty(l.it, l.q), exRatio: l.it.exRatio })), b.minOrder, b.freightBelow);
+/** One or two small lines under a total: how far from the minimum, and from free delivery. Nothing without a minimum. */
+function MinOrderNote({ t, b, mo }: { t: (typeof T)[Lang]; b: SupplierBlock; mo: MinOrder }) {
+  if (mo.state === "none" || !b.minOrder) return null;
+  const min = usd(b.minOrder);
+  return (
+    <div className="w-full text-[11px] leading-snug" data-testid="text-min-order">
+      <p className={mo.state === "met" ? "text-emerald-700 dark:text-emerald-400" : "font-medium text-amber-700 dark:text-amber-300"}>
+        {mo.state === "met" ? t.minMet(min) : mo.short > 0 ? t.minShort(usd(mo.short), min) : t.minNear(min)}
+        {mo.noPrice > 0 && ` · ${t.minNoPrice(mo.noPrice)}`}
+      </p>
+      {b.freightBelow && b.freightFee && mo.freightShort > 0 && mo.state !== "under"
+        ? <p className="text-muted-foreground">{t.freightMore(usd(mo.freightShort), usd(b.freightBelow), usd(b.freightFee))}</p> : null}
+    </div>
+  );
+}
 
 /** Count stock / order / weekly usage for one store. Used by the owner's page and the staff portal. */
 /** mobile: the staff portal; Settings shows wherever the user has the usage permission. */
@@ -188,6 +216,12 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
     if (days == null || !(days >= 1 && days <= 84)) { toast({ title: t.badCover, variant: "destructive" }); return; }
     const weeks = days / 7; // stored in weeks
     try { await apiRequest("PUT", `${key}/cover`, { supplierId: b.supplierId, coverWeeks: weeks }); refresh(); } catch (e) { fail(e); }
+  };
+  const saveMin = async (b: SupplierBlock, patch: { minOrder?: number | null; freightBelow?: number | null; freightFee?: number | null }) => {
+    const next = { minOrder: b.minOrder, freightBelow: b.freightBelow, freightFee: b.freightFee, ...patch };
+    if (next.minOrder === b.minOrder && next.freightBelow === b.freightBelow && next.freightFee === b.freightFee) return;
+    if (Object.values(next).some(v => v != null && !(v >= 0))) { toast({ title: t.badNum, variant: "destructive" }); return; }
+    try { await apiRequest("PUT", `${key}/order-min`, { supplierId: b.supplierId, ...next }); refresh(); } catch (e) { fail(e); }
   };
   const toggleOrderDay = async (b: SupplierBlock, d: number, kind: "delivery" | "order" = "delivery") => {
     const cur = kind === "order" ? b.placeDays : b.orderDays;
@@ -334,6 +368,18 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                         onBlur={e => saveCover(b, num(e.target.value))} data-testid={`input-cover-${b.supplierId}`} />{t.cover[1]}
                       {b.coverAuto && <span className="text-[11px] text-muted-foreground">· {t.coverAutoNote}</span>}
                     </label>
+                    <span>{t.minLabel}</span>
+                    <label className="flex items-center gap-1.5">$
+                      <Input key={`${b.supplierId}-min-${b.minOrder}`} className="h-8 w-20 text-center" inputMode="decimal" aria-label={t.minLabel} defaultValue={b.minOrder ?? ""}
+                        onBlur={e => saveMin(b, { minOrder: num(e.target.value) })} data-testid={`input-min-order-${b.supplierId}`} />{t.exGst}
+                    </label>
+                    <span>{t.freightLabel}</span>
+                    <label className="flex flex-wrap items-center gap-1.5">$
+                      <Input key={`${b.supplierId}-fee-${b.freightFee}`} className="h-8 w-16 text-center" inputMode="decimal" aria-label={t.freightLabel} defaultValue={b.freightFee ?? ""}
+                        onBlur={e => saveMin(b, { freightFee: num(e.target.value) })} data-testid={`input-freight-fee-${b.supplierId}`} />{t.freightUnder} $
+                      <Input key={`${b.supplierId}-below-${b.freightBelow}`} className="h-8 w-20 text-center" inputMode="decimal" aria-label={`${t.freightLabel} ${t.freightUnder}`} defaultValue={b.freightBelow ?? ""}
+                        onBlur={e => saveMin(b, { freightBelow: num(e.target.value) })} data-testid={`input-freight-below-${b.supplierId}`} />{t.exGst}
+                    </label>
                     <span>{t.how}</span>
                     <Select value={b.orderMethod ?? ""} onValueChange={v => saveHow(b, { method: v || null })}>
                       <SelectTrigger className="h-8 w-full text-xs" aria-label={t.how} data-testid={`select-order-method-${b.supplierId}`}><SelectValue placeholder={t.methods[""]} /></SelectTrigger>
@@ -430,9 +476,10 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                 const total = priced.reduce((a, l) => a + (l.it.price ?? 0) * effQty(l.it, l.q), 0);
                 const missing = priced.filter(l => l.it.price == null).length;
                 return (
-                  <div className="sticky bottom-0 flex items-baseline justify-between gap-2 border-t bg-background/95 px-3 py-2 text-sm backdrop-blur" data-testid="text-order-total">
+                  <div className="sticky bottom-0 flex flex-wrap items-baseline justify-between gap-x-2 border-t bg-background/95 px-3 py-2 text-sm backdrop-blur" data-testid="text-order-total">
                     <span className="text-muted-foreground">{t.estTotal}{missing > 0 && <span className="text-[11px]"> · {t.noPrice(missing)}</span>}</span>
                     <span className="text-base font-semibold">{money(total)}</span>
+                    <MinOrderNote t={t} b={b} mo={minOf(b, lines)} />
                   </div>
                 );
               })()}
@@ -570,6 +617,8 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, mates, onClos
   });
   const bad = block.items.some(i => qty[i.productId] && !(Number(qty[i.productId]) >= 0));
   const count = payload().lines.length;
+  const mo = minOf(block, block.items.map(i => ({ it: i, q: qty[i.productId] || 0 })));
+  const under = mo.state === "under"; // short of the supplier's minimum: the order would be refused, so the main button is off
   const done = () => queryClient.invalidateQueries({ queryKey: [`/api/ordering/${storeId}/orders`] });
 
   // amounts come from the list, so open on the preview; "Edit" still allows changes and a note
@@ -707,6 +756,9 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, mates, onClos
             {block.robot && !robotOnline && <p className="text-[11px] text-amber-700 dark:text-amber-300">{t.robotOff}</p>}
           </div>
         )}
+        {preview && under && block.minOrder
+          ? <p className="rounded-md border border-destructive bg-destructive/10 px-3 py-2 text-sm font-medium text-destructive" role="alert" data-testid="text-min-order-block">⛔ {t.minBlock(block.supplierName, usd(block.minOrder), usd(mo.short))}</p>
+          : preview && <MinOrderNote t={t} b={block} mo={mo} />}
         <DialogFooter className="gap-2">
           {!preview ? (
             <>
@@ -720,19 +772,19 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, mates, onClos
               <Button variant="outline" disabled={busy} onClick={() => setPreview(null)}>{t.back}</Button>
               {!isWeb && <Button variant="outline" disabled={busy} onClick={copy} data-testid="button-order-copy">{t.copy}</Button>}
               {isWeb && !block.robot ? (
-                <Button disabled={busy} onClick={record} data-testid="button-order-site-done">
+                <Button disabled={busy || under} onClick={record} data-testid="button-order-site-done">
                   {busy && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />}{t.siteDone}
                 </Button>
               ) : isSms ? (
-                <Button disabled={busy || !preview.to} onClick={doSms} data-testid="button-order-sms">
+                <Button disabled={busy || under || !preview.to} onClick={doSms} data-testid="button-order-sms">
                   {busy && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />}{t.smsBtn}
                 </Button>
               ) : block.robot ? (
-                <Button disabled={busy} onClick={doRobot} data-testid="button-order-robot">
+                <Button disabled={busy || under} onClick={doRobot} data-testid="button-order-robot">
                   {busy && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />}{t.robotBtn}
                 </Button>
               ) : (
-                <Button disabled={busy || !preview.to} onClick={doSend} data-testid="button-order-send">
+                <Button disabled={busy || under || !preview.to} onClick={doSend} data-testid="button-order-send">
                   {busy && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />}{t.send}
                 </Button>
               )}

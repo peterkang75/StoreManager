@@ -43,3 +43,23 @@ export function cheaperMate<T extends Priced>(it: Priced, all: T[]): T | null {
     .sort((a, b) => per(a)! - per(b)!)[0];
   return best && per(best)! < mine * 0.95 ? best : null;
 }
+
+export type MinOrder = { state: "none" | "under" | "near" | "met"; ex: number; short: number; freightShort: number; noPrice: number; unsure: boolean };
+/**
+ * An order against the supplier's minimum, both ex GST. Line amounts are the shown prices;
+ * exRatio is the ex-GST share of one (null = unknown: counted as GST-inclusive for the low
+ * estimate, GST-free for the high one). "under" (the order button is blocked) only when even
+ * the high estimate is clearly short and every line has a price; within 3% either way, or with
+ * unknowns, it is "near": the site's own prices decide.
+ */
+export function minOrderCheck(lines: { amount: number | null; exRatio: number | null }[], min: number | null, freightBelow: number | null = null): MinOrder {
+  let low = 0, high = 0, noPrice = 0, unsure = false;
+  for (const l of lines) {
+    if (l.amount == null) { noPrice++; continue; }
+    if (l.exRatio == null) unsure = true;
+    low += l.amount * (l.exRatio ?? 1 / 1.1); high += l.amount * (l.exRatio ?? 1);
+  }
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  const state = !min || !lines.length ? "none" : low >= min * 1.03 ? "met" : high < min * 0.97 && !noPrice ? "under" : "near";
+  return { state, ex: r2(low), short: min ? r2(Math.max(0, min - low)) : 0, freightShort: freightBelow ? r2(Math.max(0, freightBelow - low)) : 0, noPrice, unsure: unsure || noPrice > 0 };
+}
