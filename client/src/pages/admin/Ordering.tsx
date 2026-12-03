@@ -5,7 +5,8 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Calculator, Camera, Loader2, Minus, Plus, Send } from "lucide-react";
+import { ArrowLeft, Calculator, Camera, ChevronDown, ChevronRight, Loader2, Mail, Minus, Phone, Plus, Send, Settings as SettingsIcon } from "lucide-react";
+import { SiWhatsapp } from "react-icons/si";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -157,6 +158,12 @@ const ago = (iso: string | null, lang: Lang) => {
 
 const usd = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
 // the order against the supplier's minimum (ex GST); "none" when no minimum is set
+// The phone (staff portal) screen's own words.
+const M = {
+  ko: { everyDay: "매일 주문", others: "다른 거래처", seeAll: "모두 보기", less: "접기", items: (n: number) => `${n}개 품목`, sameAgain: "지난번과 같게", lastOrder: "지난 주문", idle: (n: number) => `요즘 주문 안 한 물품 · ${n}`, settings: "설정" },
+  en: { everyDay: "Every day", others: "Other suppliers", seeAll: "See all", less: "Show less", items: (n: number) => `${n} item${n === 1 ? "" : "s"}`, sameAgain: "Same again", lastOrder: "Last order", idle: (n: number) => `Not ordered lately · ${n}`, settings: "Settings" },
+};
+const CARD_SHADOW = "rgba(0,0,0,0.02) 0px 0px 0px 1px, rgba(0,0,0,0.04) 0px 2px 6px, rgba(0,0,0,0.1) 0px 4px 8px"; // DESIGN.md card
 const minOf = (b: SupplierBlock, lines: { it: Item; q: string | number }[]) =>
   minOrderCheck(lines.filter(l => Number(l.q) > 0).map(l => ({ amount: l.it.price == null ? null : l.it.price * effQty(l.it, l.q), exRatio: l.it.exRatio, gstRate: l.it.gstRate })), b.minOrder, b.freightBelow);
 /** Small lines under a total: the same order ex GST, how far from the minimum, and from free delivery. Nothing without a minimum. */
@@ -185,8 +192,9 @@ function MinOrderNote({ t, b, mo }: { t: (typeof T)[Lang]; b: SupplierBlock; mo:
 
 /** Count stock / order / weekly usage for one store. Used by the owner's page and the staff portal. */
 /** mobile: the staff portal; Settings shows wherever the user has the usage permission. */
-export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { stores: Store[]; lang: Lang; isAdmin: boolean; mobile?: boolean }) {
-  const t = T[lang];
+/** onSheet: told when one supplier's sheet is open (the portal hides its bottom menu there). */
+export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet }: { stores: Store[]; lang: Lang; isAdmin: boolean; mobile?: boolean; onSheet?: (open: boolean) => void }) {
+  const t = T[lang], m = M[lang];
   const { toast } = useToast();
   const [storeId, setStoreId] = useState("");
   useEffect(() => { if (!stores.some(s => s.id === storeId) && stores.length) setStoreId(stores[0].id); }, [storeId, stores]);
@@ -206,6 +214,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
   const [stockTouched, setStockTouched] = useState<Set<string>>(new Set()); // stock entered on this visit → use the suggestion
   const [supplierPick, setSupplierPick] = useState<string | null>(null); // suppliers first, then one supplier's screen
   useEffect(() => { setCounts({}); setOrderQty({}); setStockTouched(new Set()); setSupplierPick(null); }, [storeId]);
+  useEffect(() => { onSheet?.(!!supplierPick); return () => onSheet?.(false); }, [supplierPick]);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: [key] });
   const fail = (e: any) => toast({ title: t.saveFail, description: e?.message, variant: "destructive" });
@@ -317,61 +326,9 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
   const isSuggested = (it: Item, coverWeeks: number) =>
     orderQty[it.productId] === undefined && stockTouched.has(it.productId) && suggestQty(weeklyOf(it), coverWeeks, it.stock) != null;
 
-  return (
-    <div className="flex flex-col gap-3">
-      {storeId && perms.canOrder && sheet && <NeedsAction storeId={storeId} lang={lang} robotSeenAt={sheet.robotSeenAt} />}
-      <div className="flex flex-wrap items-center gap-2">
-        {supplierPick
-          ? <Button variant="outline" size="sm" onClick={() => setSupplierPick(null)} data-testid="button-ordering-suppliers">{t.backToSuppliers}</Button>
-          : stores.length > 1 && stores.map(s => (
-            <button key={s.id} type="button" aria-pressed={storeId === s.id} onClick={() => setStoreId(s.id)} data-testid={`button-ordering-store-${s.name}`}
-              className={`px-3 py-1.5 text-sm rounded-md border ${storeId === s.id ? "bg-primary text-primary-foreground border-primary" : "text-muted-foreground hover:text-foreground"}`}>{s.name}</button>
-          ))}
-        {sheet && (
-          <span className={`ml-auto rounded px-2 py-1 text-xs font-medium ${holiday ? "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100" : "bg-sky-100 text-sky-900 dark:bg-sky-900/40 dark:text-sky-100"}`}>
-            {t.weekIs(holiday)}
-          </span>
-        )}
-      </div>
-      {picked && (canSettings || (mode === "order" && perms.canOrder)) && (
-        <div className="flex items-center gap-2">
-          {canSettings && (
-            <div className="inline-flex rounded-md border p-0.5" role="tablist">
-              {(["order", "usage"] as Mode[]).map(m => (
-                <button key={m} role="tab" aria-selected={mode === m} onClick={() => setMode(m)} data-testid={`tab-ordering-${m}`}
-                  className={`px-3 py-1 text-sm rounded ${mode === m ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>{m === "order" && !perms.canOrder ? t.stockMode : t.modes[m]}</button>
-              ))}
-            </div>
-          )}
-          {mode === "order" && perms.canOrder && (
-            <Button size="sm" className="ml-auto h-8 gap-1.5" data-testid={`button-order-${picked.supplierId}`}
-              onClick={() => setDraft({ block: picked, qty: Object.fromEntries(picked.items.filter(it => isActive(it, picked)).map(it => [it.productId, qtyOf(it, picked.coverWeeks)])) })}>
-              <Send className="h-3.5 w-3.5" />{t.makeOrder}
-            </Button>
-          )}
-        </div>
-      )}
-      <p className="text-xs text-muted-foreground">{!supplierPick ? t.pickSupplier : mode === "usage" ? t.settingsHelp : perms.canOrder ? t.orderHelp : t.countHelp}</p>
-      {!supplierPick && !isLoading && (
-        <div className="grid gap-2 sm:grid-cols-2">
-          {blocks.map(b => (
-            <button key={b.supplierId} onClick={() => { setSupplierPick(b.supplierId); setMode("order"); }} data-testid={`button-ordering-supplier-${b.supplierId}`}
-              className="rounded-md border px-4 py-3 text-left hover:bg-muted/40">
-              <p className="flex items-center justify-between gap-2 font-medium leading-snug">{b.supplierName}
-                {b.placeDays.includes(today) && <span className="shrink-0 rounded bg-primary px-1.5 py-0.5 text-[11px] font-medium text-primary-foreground">{t.orderToday}</span>}
-              </p>
-              <p className="text-xs text-muted-foreground">{b.prevOrderDate
-                ? t.lastOrder(fmtDay(b.prevOrderDate))
-                : t.noOrderYet}</p>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {isLoading ? <p className="text-sm text-muted-foreground">{t.loading}</p>
-        : blocks.length === 0 ? <p className="text-sm text-muted-foreground">{t.empty}</p>
-        : !supplierPick ? null
-        : blocks.filter(b => b.supplierId === supplierPick).map(b => {
+  const openDraft = (b: SupplierBlock) => setDraft({ block: b, qty: Object.fromEntries(b.items.filter(it => isActive(it, b)).map(it => [it.productId, qtyOf(it, b.coverWeeks)])) });
+  /** One supplier, as the owner's page shows it (and the phone's Settings / stock-only views). */
+  const sheetBody = (b: SupplierBlock) => {
           const lines = b.items.filter(it => isActive(it, b)).map(it => ({ it, q: qtyOf(it, b.coverWeeks) }));
           const idle = b.items.filter(it => !isActive(it, b));
           return (
@@ -380,7 +337,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                 <p className="text-sm font-medium">{b.supplierName}
                   {mode === "order" && perms.canOrder && <span className="text-muted-foreground font-normal"> · {t.toOrder(lines.filter(l => Number(l.q) > 0).length)}</span>}
                 </p>
-                {mode === "order" && <ContactButton b={b} t={t} />}
+                {mode === "order" && !mobile && <ContactButton b={b} t={t} />}
                 {mode === "usage" && (
                   <div className="grid w-full max-w-xl grid-cols-[6.5rem_1fr] items-center gap-x-2 gap-y-2 text-xs">
                     {/* phones: label above, seven buttons across the full width */}
@@ -546,10 +503,8 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
               </>)}
             </div>
           );
-        })}
-
-      {storeId && perms.canOrder && <RecentOrders storeId={storeId} lang={lang} />}
-      {isAdmin && <SmsStatus />}
+  };
+  const dialogs = (<>
       <input ref={photoInput} type="file" accept="image/*" className="hidden" data-testid="input-photo-file"
         onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; if (f) uploadPhoto(f); }} />
       {viewPhoto && (
@@ -597,6 +552,212 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
         <OrderDialog isAdmin={isAdmin} storeId={storeId} block={{ ...draft.block, robot: draft.block.robot || (isAdmin && draft.block.robotTest) }} lang={lang} initial={draft.qty} mates={sheet.suppliers.flatMap(b => b.items.filter(i => i.groupName).map(i => ({ ...i, supplier: b.supplierName })))} robotOnline={!!sheet.robotSeenAt && Date.now() - Date.parse(sheet.robotSeenAt) < 5 * 60_000}
           onClose={sent => { setDraft(null); if (sent) { setOrderQty(o => { const n = { ...o }; draft.block.items.forEach(i => delete n[i.productId]); return n; }); setStockTouched(s => { const n = new Set(s); draft.block.items.forEach(i => n.delete(i.productId)); return n; }); } }} />
       )}
+  </>);
+
+  if (mobile) {
+    // ordered (or delivered) six days a week or more = an every-day supplier: always on top, no "Order today" badge
+    const everyDay = (b: SupplierBlock) => Math.max(b.placeDays.length, b.orderDays.length) >= 6;
+    const dueToday = (b: SupplierBlock) => !everyDay(b) && b.placeDays.includes(today);
+    const groups: Array<[string, SupplierBlock[]]> = [[m.everyDay, blocks.filter(everyDay)], [t.orderToday, blocks.filter(dueToday)], [m.others, blocks.filter(b => !everyDay(b) && !dueToday(b))]];
+    const season = sheet ? (holiday ? t.holiday : t.term) : "";
+    const need = storeId && perms.canOrder && sheet ? <NeedsAction storeId={storeId} lang={lang} robotSeenAt={sheet.robotSeenAt} /> : null;
+    const round = "flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#f2f2f2] text-[#222222] transition-transform active:scale-95 motion-reduce:transition-none";
+    const contact = picked ? contactHref({ whatsapp: picked.whatsappLink, phone: picked.orderMethod === "sms" ? picked.orderTarget : null, email: picked.orderEmail }) : null;
+    const ContactIcon = contact?.startsWith("tel:") ? Phone : contact?.startsWith("mailto:") ? Mail : SiWhatsapp;
+    const orderSheet = (b: SupplierBlock) => {
+      const lines = b.items.filter(it => isActive(it, b)).map(it => ({ it, q: qtyOf(it, b.coverWeeks) }));
+      const idle = b.items.filter(it => !isActive(it, b));
+      const priced = lines.filter(l => Number(l.q) > 0);
+      const total = priced.reduce((a, l) => a + (l.it.price ?? 0) * effQty(l.it, l.q), 0);
+      const missing = priced.filter(l => l.it.price == null).length;
+      const mo = minOf(b, lines);
+      return (<>
+        <div className="divide-y divide-black/[0.06]">
+          {lines.map(({ it, q }) => {
+            const on = Number(q) > 0;
+            return (
+              <div key={it.productId} className={`flex items-center gap-3 px-4 py-3 transition-colors duration-200 motion-reduce:transition-none ${on ? "bg-[#ef4444]/[0.07]" : ""}`} data-testid={`row-order-${it.productId}`}>
+                <button type="button" className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#f2f2f2] text-[#6a6a6a]"
+                  aria-label={it.photoUrl ? it.name : `${t.addPhoto} ${it.name}`}
+                  onClick={() => it.photoUrl ? setViewPhoto(it) : pickPhoto(it)} data-testid={`button-photo-${it.productId}`}>
+                  {uploading === it.productId ? <Loader2 className="h-4 w-4 animate-spin" />
+                    : it.photoUrl ? <img src={it.photoUrl} alt="" loading="lazy" className="h-full w-full object-cover" /> : <Camera className="h-4 w-4" />}
+                </button>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[15px] font-semibold leading-snug">{it.name}</p>
+                  {it.pickedOther && <p className="text-[12px] leading-snug text-amber-700" data-testid={`text-picked-other-${it.productId}`}>⚠ {pickNote(it, t.each, t.pickedOther)}</p>}
+                  <p className="flex flex-wrap items-center gap-x-1.5 text-[12px] text-[#6a6a6a]">
+                    <span>{it.price != null ? `${it.staffPer ? "≈" : ""}${money(it.price)}/${itemUnit(it)}` : itemUnit(it)}</span>
+                    {on ? (it.price != null && <b className="font-semibold text-[#222222]" data-testid={`text-order-hint-${it.productId}`}>= {money(it.price * effQty(it, q))}</b>)
+                      : it.prevQty ? <span data-testid={`text-order-hint-${it.productId}`}>· {t.lastQty(it.prevQty)}</span> : null}
+                    {/* Suggest sits in the small print, out of the way of the stepper */}
+                    <button type="button" className="-my-1.5 inline-flex items-center gap-1 py-1.5 pl-1 pr-2 text-[12px] font-medium text-[#6a6a6a] underline decoration-black/20 underline-offset-2"
+                      onClick={() => setAsk({ it, b, stock: it.stock == null ? "" : String(it.stock) })} data-testid={`button-suggest-${it.productId}`}><Calculator className="h-3.5 w-3.5" />{t.suggestBtn}</button>
+                  </p>
+                  {it.staffPer && on ? <p className="text-[12px] text-[#6a6a6a]">{toSupplier(it, q)}</p> : null}
+                </div>
+                <Stepper value={q} name={it.name} id={it.productId} onType={v => setOrderQty(o => ({ ...o, [it.productId]: v }))} />
+              </div>
+            );
+          })}
+        </div>
+        <LastOrderCard storeId={storeId} lang={lang} b={b} fmtDay={fmtDay}
+          onSameAgain={() => setOrderQty(o => ({ ...o, ...Object.fromEntries(b.items.filter(i => i.prevQty).map(i => [i.productId, String(i.prevQty)])) }))} />
+        {idle.length > 0 && (<>
+          <p className="px-4 pb-1 pt-2 text-[12px] font-bold uppercase tracking-[0.08em] text-[#6a6a6a]">{m.idle(idle.length)}</p>
+          <div className="divide-y divide-black/[0.06] pb-4">
+            {idle.map(it => (
+              <div key={it.productId} className="flex items-center gap-3 px-4 py-2 text-[#6a6a6a]">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[14px] leading-snug">{it.name}</p>
+                  {it.pickedOther && <p className="text-[12px] leading-snug text-amber-700" data-testid={`text-picked-other-${it.productId}`}>⚠ {pickNote(it, t.each, t.pickedOther)}</p>}
+                  <p className="text-[12px]">{it.lastOrdered ? t.lastOrder(fmtDay(it.lastOrdered)) : t.noOrderYet}</p>
+                </div>
+                <button type="button" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#dddddd] bg-white text-[#222222]" aria-label={t.bringUp} title={t.bringUp}
+                  onClick={() => pin(it)} data-testid={`button-pin-${it.productId}`}><Plus className="h-4 w-4" /></button>
+              </div>
+            ))}
+          </div>
+        </>)}
+        <div className="sticky bottom-0 z-20 mt-auto border-t border-black/[0.08] bg-white px-4 pt-2.5" style={{ paddingBottom: "calc(10px + env(safe-area-inset-bottom))" }} data-testid="text-order-total">
+          <MinOrderNote t={t} b={b} mo={mo} />
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-[12px] text-[#6a6a6a]">{m.items(priced.length)}{missing > 0 ? ` · ${t.noPrice(missing)}` : ""}</p>
+              <p className="text-[20px] font-bold leading-tight tabular-nums">{mo.state === "none" ? money(total) : <>{money(mo.incl)} <span className="text-[11px] font-normal text-[#6a6a6a]">{t.inclGst}</span></>}</p>
+            </div>
+            <button type="button" disabled={!priced.length} onClick={() => openDraft(b)} data-testid={`button-order-${b.supplierId}`}
+              className={`flex h-12 shrink-0 items-center gap-2 rounded-xl px-6 text-[16px] font-semibold transition-colors duration-300 motion-reduce:transition-none ${priced.length ? "bg-[#ef4444] text-white active:bg-[#dc2626]" : "bg-[#e9e9e9] text-[#a0a0a0]"}`}>
+              <Send className="h-4 w-4" />{t.makeOrder}
+            </button>
+          </div>
+        </div>
+      </>);
+    };
+    return (
+      <div className="flex min-h-full flex-col bg-white text-[#222222]">
+        {!picked ? (<>
+          <header className="sticky top-0 z-20 border-b border-black/[0.06] bg-white/95 px-4 pb-3 pt-4 backdrop-blur">
+            <div className="flex items-center justify-between gap-2">
+              <h1 className="text-[22px] font-semibold tracking-tight">{t.modes.order}</h1>
+              {sheet && <span className="shrink-0 rounded-full bg-[#f2f2f2] px-2.5 py-1 text-[12px] font-medium text-[#6a6a6a]" data-testid="chip-season">{season}</span>}
+            </div>
+            {stores.length > 1 && (
+              <div className="relative mt-3 grid rounded-full bg-[#f2f2f2] p-1" style={{ gridTemplateColumns: `repeat(${stores.length}, 1fr)` }} role="tablist">
+                <span aria-hidden className="absolute bottom-1 left-1 top-1 rounded-full bg-white shadow-sm transition-transform duration-300 ease-[cubic-bezier(0.25,0.8,0.25,1)] motion-reduce:transition-none"
+                  style={{ width: `calc((100% - 8px) / ${stores.length})`, transform: `translateX(${Math.max(0, stores.findIndex(x => x.id === storeId)) * 100}%)` }} />
+                {stores.map(x => (
+                  <button key={x.id} type="button" role="tab" aria-selected={storeId === x.id} onClick={() => setStoreId(x.id)} data-testid={`button-ordering-store-${x.name}`}
+                    className={`relative z-10 h-9 text-[14px] font-semibold transition-colors ${storeId === x.id ? "text-[#222222]" : "text-[#6a6a6a]"}`}>{x.name}</button>
+                ))}
+              </div>
+            )}
+          </header>
+          <div className="flex flex-col gap-5 px-4 pb-6 pt-4">
+            {need}
+            {isLoading ? <p className="text-sm text-[#6a6a6a]">{t.loading}</p>
+              : blocks.length === 0 ? <p className="text-sm text-[#6a6a6a]">{t.empty}</p>
+              : groups.filter(([, list]) => list.length > 0).map(([title, list], gi) => (
+                <section key={title} className="flex flex-col gap-2.5">
+                  <p className="pl-1 text-[12px] font-bold uppercase tracking-[0.08em] text-[#6a6a6a]">{title}</p>
+                  {list.map(b => (
+                    <button key={b.supplierId} type="button" onClick={() => { setSupplierPick(b.supplierId); setMode("order"); }} data-testid={`button-ordering-supplier-${b.supplierId}`}
+                      className="flex items-center gap-3 rounded-[20px] bg-white px-4 py-3.5 text-left transition-transform active:scale-[0.98] motion-reduce:transition-none" style={{ boxShadow: CARD_SHADOW }}>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[16px] font-semibold leading-snug">{b.supplierName}</span>
+                        <span className="block text-[13px] text-[#6a6a6a]">{b.prevOrderDate ? t.lastOrder(fmtDay(b.prevOrderDate)) : t.noOrderYet}</span>
+                      </span>
+                      {dueToday(b) && <span className="shrink-0 rounded-full bg-[#ef4444]/10 px-2.5 py-1 text-[12px] font-semibold text-[#ef4444]">{t.orderToday}</span>}
+                      <ChevronRight className="h-5 w-5 shrink-0 text-[#b0b0b0]" />
+                    </button>
+                  ))}
+                </section>
+              ))}
+          </div>
+          {storeId && perms.canOrder && <RecentStrip storeId={storeId} lang={lang} />}
+        </>) : (<>
+          <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-black/[0.06] bg-white/95 px-4 py-3 backdrop-blur">
+            <button type="button" className={round} aria-label={t.backToSuppliers} onClick={() => setSupplierPick(null)} data-testid="button-ordering-suppliers"><ArrowLeft className="h-5 w-5" /></button>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[18px] font-semibold leading-tight">{picked.supplierName}</p>
+              <p className="truncate text-[12px] text-[#6a6a6a]">{[stores.find(x => x.id === storeId)?.name, season].filter(Boolean).join(" · ")}</p>
+            </div>
+            {contact
+              ? <a className={round} href={contact} {...(contact.startsWith("https:") ? { target: "_blank", rel: "noreferrer" } : {})} aria-label={t.contact} title={t.contact} data-testid={`button-contact-${picked.supplierId}`}><ContactIcon className="h-5 w-5" /></a>
+              : <span className={`${round} opacity-35`} role="img" aria-label={t.contactNone} title={t.contactNone} data-testid="button-contact-none"><SiWhatsapp className="h-5 w-5" /></span>}
+            {canSettings && (
+              <button type="button" aria-pressed={mode === "usage"} aria-label={m.settings} title={m.settings} onClick={() => setMode(mode === "usage" ? "order" : "usage")} data-testid="tab-ordering-usage"
+                className={`${round} ${mode === "usage" ? "!bg-[#222222] !text-white" : ""}`}><SettingsIcon className="h-5 w-5" /></button>
+            )}
+          </header>
+          {need && <div className="px-4 pt-3">{need}</div>}
+          {mode === "order" && perms.canOrder ? orderSheet(picked)
+            : <div className="flex flex-col gap-3 px-4 pb-8 pt-3"><p className="text-xs text-[#6a6a6a]">{mode === "usage" ? t.settingsHelp : t.countHelp}</p>{sheetBody(picked)}</div>}
+        </>)}
+        {dialogs}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      {storeId && perms.canOrder && sheet && <NeedsAction storeId={storeId} lang={lang} robotSeenAt={sheet.robotSeenAt} />}
+      <div className="flex flex-wrap items-center gap-2">
+        {supplierPick
+          ? <Button variant="outline" size="sm" onClick={() => setSupplierPick(null)} data-testid="button-ordering-suppliers">{t.backToSuppliers}</Button>
+          : stores.length > 1 && stores.map(s => (
+            <button key={s.id} type="button" aria-pressed={storeId === s.id} onClick={() => setStoreId(s.id)} data-testid={`button-ordering-store-${s.name}`}
+              className={`px-3 py-1.5 text-sm rounded-md border ${storeId === s.id ? "bg-primary text-primary-foreground border-primary" : "text-muted-foreground hover:text-foreground"}`}>{s.name}</button>
+          ))}
+        {sheet && (
+          <span className={`ml-auto rounded px-2 py-1 text-xs font-medium ${holiday ? "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-100" : "bg-sky-100 text-sky-900 dark:bg-sky-900/40 dark:text-sky-100"}`}>
+            {t.weekIs(holiday)}
+          </span>
+        )}
+      </div>
+      {picked && (canSettings || (mode === "order" && perms.canOrder)) && (
+        <div className="flex items-center gap-2">
+          {canSettings && (
+            <div className="inline-flex rounded-md border p-0.5" role="tablist">
+              {(["order", "usage"] as Mode[]).map(m => (
+                <button key={m} role="tab" aria-selected={mode === m} onClick={() => setMode(m)} data-testid={`tab-ordering-${m}`}
+                  className={`px-3 py-1 text-sm rounded ${mode === m ? "bg-primary text-primary-foreground" : "text-muted-foreground"}`}>{m === "order" && !perms.canOrder ? t.stockMode : t.modes[m]}</button>
+              ))}
+            </div>
+          )}
+          {mode === "order" && perms.canOrder && (
+            <Button size="sm" className="ml-auto h-8 gap-1.5" data-testid={`button-order-${picked.supplierId}`}
+              onClick={() => openDraft(picked)}>
+              <Send className="h-3.5 w-3.5" />{t.makeOrder}
+            </Button>
+          )}
+        </div>
+      )}
+      <p className="text-xs text-muted-foreground">{!supplierPick ? t.pickSupplier : mode === "usage" ? t.settingsHelp : perms.canOrder ? t.orderHelp : t.countHelp}</p>
+      {!supplierPick && !isLoading && (
+        <div className="grid gap-2 sm:grid-cols-2">
+          {blocks.map(b => (
+            <button key={b.supplierId} onClick={() => { setSupplierPick(b.supplierId); setMode("order"); }} data-testid={`button-ordering-supplier-${b.supplierId}`}
+              className="rounded-md border px-4 py-3 text-left hover:bg-muted/40">
+              <p className="flex items-center justify-between gap-2 font-medium leading-snug">{b.supplierName}
+                {b.placeDays.includes(today) && <span className="shrink-0 rounded bg-primary px-1.5 py-0.5 text-[11px] font-medium text-primary-foreground">{t.orderToday}</span>}
+              </p>
+              <p className="text-xs text-muted-foreground">{b.prevOrderDate
+                ? t.lastOrder(fmtDay(b.prevOrderDate))
+                : t.noOrderYet}</p>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {isLoading ? <p className="text-sm text-muted-foreground">{t.loading}</p>
+        : blocks.length === 0 ? <p className="text-sm text-muted-foreground">{t.empty}</p>
+        : !supplierPick ? null
+        : picked && sheetBody(picked)}
+
+      {storeId && perms.canOrder && <RecentOrders storeId={storeId} lang={lang} />}
+      {isAdmin && <SmsStatus />}
+      {dialogs}
     </div>
   );
 }
@@ -824,6 +985,115 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, isAdmin, mate
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Phone order amount: a lone + at zero; a tap opens it to − n +. The number is a real field, so it can be typed too. */
+function Stepper({ value, name, id, onType }: { value: string; name: string; id: string; onType: (v: string) => void }) {
+  const n = Number(value) || 0;
+  const [typing, setTyping] = useState(false);
+  const num = useRef<HTMLInputElement>(null);
+  const open = n > 0 || typing;
+  const step = (d: number) => {
+    const next = Math.max(0, Math.round((n + d) * 100) / 100);
+    onType(next > 0 ? String(next) : "");
+    // the number hops when a tap changes it — unless the phone asks for less motion
+    if (!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) num.current?.animate?.([{ transform: "scale(1)" }, { transform: "scale(1.25)" }, { transform: "scale(1)" }], { duration: 180, easing: "cubic-bezier(0.25,0.8,0.25,1)" });
+  };
+  const btn = "flex h-10 w-10 shrink-0 items-center justify-center rounded-full";
+  return (
+    <div className={`flex shrink-0 items-center rounded-full transition-colors duration-200 motion-reduce:transition-none ${open ? "bg-white shadow-[inset_0_0_0_1px_rgba(239,68,68,0.35)]" : ""}`}>
+      <div className="flex items-center overflow-hidden transition-[max-width,opacity] duration-200 ease-out motion-reduce:transition-none" style={{ maxWidth: open ? 88 : 0, opacity: open ? 1 : 0 }} aria-hidden={!open}>
+        <button type="button" tabIndex={open ? 0 : -1} className={`${btn} text-[#222222]`} aria-label={`minus ${name}`} onClick={() => step(-1)} data-testid={`button-qty-minus-${id}`}><Minus className="h-4 w-4" /></button>
+        <input ref={num} tabIndex={open ? 0 : -1} className="w-11 bg-transparent text-center text-[17px] font-bold tabular-nums outline-none" inputMode="decimal" aria-label={name} value={value}
+          onChange={e => onType(e.target.value)} onFocus={e => { setTyping(true); e.target.select(); }} onBlur={() => setTyping(false)} data-testid={`input-order-qty-${id}`} />
+      </div>
+      <button type="button" className={`${btn} ${open ? "text-[#ef4444]" : "border border-[#dddddd] bg-white text-[#222222]"}`} aria-label={`plus ${name}`} onClick={() => step(1)} data-testid={`button-qty-plus-${id}`}><Plus className="h-4 w-4" /></button>
+    </div>
+  );
+}
+
+// Phone order rows — the dot says where an order stands: green = paired with its invoice, amber = sent or under way,
+// red = did not go through, grey = cancelled.
+const orderDot = (o: SentOrder) => (o.status === "failed" || o.status === "cancel_failed" ? "#ef4444" : o.status === "cancelled" ? "#b0b0b0" : o.status === "sent" && o.invoice ? "#16a34a" : "#f59e0b");
+const orderAmount = (o: SentOrder) => o.invoice?.amount ?? o.supplierTotal ?? o.crewEstimate ?? null; // prices reach the owner only
+function OrderRow({ o, lang, title, onClick }: { o: SentOrder; lang: Lang; title?: string; onClick: () => void }) {
+  const t = T[lang];
+  const when = new Date(o.sentAt ?? o.createdAt).toLocaleString(lang === "ko" ? "ko-KR" : "en-AU", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const state = o.status === "sent" ? `${t.st[o.channel]} · ${t.chk[o.check].replace(/^\S+\s/, "")}` : t.st[o.status];
+  const amount = orderAmount(o);
+  return (
+    <button type="button" className="flex w-full items-center gap-3 py-2.5 text-left" onClick={onClick} data-testid={`order-row-${o.id}`}>
+      <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: orderDot(o) }} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[14px] font-medium text-[#222222]">{title ?? when}</span>
+        <span className="block truncate text-[12px] text-[#6a6a6a]">{title ? `${when} · ` : ""}{state}</span>
+      </span>
+      {amount != null && <span className="shrink-0 text-[14px] font-semibold tabular-nums text-[#222222]">${amount.toFixed(2)}</span>}
+    </button>
+  );
+}
+
+/** Phone, foot of the supplier list: the last three orders on a grey band, set apart from the supplier cards. */
+function RecentStrip({ storeId, lang }: { storeId: string; lang: Lang }) {
+  const t = T[lang], m = M[lang];
+  const { data: orders = [] } = useQuery<SentOrder[]>({ queryKey: [`/api/ordering/${storeId}/orders`],
+    refetchInterval: q => (q.state.data?.some(o => ["queued", "working", "placing", "cancelling", "clearing"].includes(o.status)) ? 10_000 : false) }); // follow the robot
+  const [all, setAll] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
+  if (!orders.length) return null;
+  return (
+    <div className="mt-auto bg-[#f2f2f2] px-4 pb-8 pt-4" data-testid="strip-recent-orders">
+      <div className="flex items-center justify-between">
+        <p className="text-[13px] font-semibold text-[#6a6a6a]">{t.recent}</p>
+        {orders.length > 3 && <button type="button" className="-my-2 py-2 text-[13px] font-semibold text-[#222222] underline underline-offset-2" onClick={() => setAll(!all)} data-testid="button-recent-all">{all ? m.less : m.seeAll}</button>}
+      </div>
+      <div className="mt-1 divide-y divide-black/[0.07]">
+        {(all ? orders : orders.slice(0, 3)).map(o => (
+          <div key={o.id}>
+            <OrderRow o={o} lang={lang} title={o.supplierName} onClick={() => setOpen(open === o.id ? null : o.id)} />
+            {open === o.id && <div className="mb-3 overflow-hidden rounded-2xl bg-white text-sm"><OrderCheckDetail storeId={storeId} order={o} lang={lang} /></div>}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Phone, inside a supplier's sheet: the latest order folded; open → the last five, each opening its record. Same again fills the sheet, sends nothing. */
+function LastOrderCard({ storeId, lang, b, fmtDay, onSameAgain }: { storeId: string; lang: Lang; b: SupplierBlock; fmtDay: (d: string) => string; onSameAgain: () => void }) {
+  const m = M[lang];
+  const { data: orders = [] } = useQuery<SentOrder[]>({ queryKey: [`/api/ordering/${storeId}/orders`] });
+  const mine = orders.filter(o => o.supplierId === b.supplierId).slice(0, 5);
+  const [open, setOpen] = useState(false);
+  const [detail, setDetail] = useState<string | null>(null);
+  const prev = b.items.filter(i => i.prevQty).length;
+  if (!mine.length && !b.prevOrderDate) return null;
+  return (
+    <div className="mx-4 my-4 rounded-[20px] bg-white px-4 py-3" style={{ boxShadow: CARD_SHADOW }} data-testid="card-last-order">
+      <div className="flex items-center gap-2">
+        <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" aria-expanded={open} disabled={!mine.length} onClick={() => setOpen(!open)} data-testid="button-last-order">
+          <span className="min-w-0 flex-1">
+            <span className="block text-[12px] font-bold uppercase tracking-[0.08em] text-[#6a6a6a]">{m.lastOrder}</span>
+            {/* the newest of the two: an invoice we received, or an order sent from Crew */}
+            <span className="block truncate text-[14px] font-medium">{b.prevOrderDate ? fmtDay(b.prevOrderDate) : "—"}{prev ? ` · ${m.items(prev)}` : ""}</span>
+          </span>
+          {mine.length > 0 && <ChevronDown className={`h-5 w-5 shrink-0 text-[#b0b0b0] transition-transform duration-200 motion-reduce:transition-none ${open ? "rotate-180" : ""}`} />}
+        </button>
+        <button type="button" disabled={!prev} onClick={onSameAgain} data-testid="button-same-again"
+          className="h-10 shrink-0 rounded-full border border-[#222222] px-4 text-[14px] font-semibold text-[#222222] transition-transform active:scale-95 disabled:border-[#dddddd] disabled:text-[#b0b0b0] motion-reduce:transition-none">{m.sameAgain}</button>
+      </div>
+      {open && (
+        <div className="mt-2 divide-y divide-black/[0.07] border-t border-black/[0.07]">
+          {mine.map(o => (
+            <div key={o.id}>
+              <OrderRow o={o} lang={lang} onClick={() => setDetail(detail === o.id ? null : o.id)} />
+              {detail === o.id && <div className="mb-3 overflow-hidden rounded-2xl bg-[#f7f7f7] text-sm"><OrderCheckDetail storeId={storeId} order={o} lang={lang} /></div>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

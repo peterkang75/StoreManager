@@ -3823,6 +3823,7 @@ function AppShell({
   setSubView: (v: SubView) => void;
   onPinChanged: () => void;
 }) {
+  const [orderSheet, setOrderSheet] = useState(false);
   if (subView === "poll") {
     return <div className="flex-1 overflow-y-auto"><PollView /></div>;
   }
@@ -3844,7 +3845,7 @@ function AppShell({
         {activeTab === "schedule"   && <ScheduleTab session={session} />}
         {activeTab === "timesheets" && <TimesheetsTab session={session} />}
         {/* stock counts for everyone in the store; ordering / weekly usage need the switches on the employee card */}
-        {activeTab === "order"      && <div style={{ padding: "16px 16px 96px" }}><PortalOrdering session={session} /></div>}
+        {activeTab === "order"      && <PortalOrdering session={session} onSheet={setOrderSheet} />}
         {activeTab === "settings"   && (
           <SettingsTab
             session={session}
@@ -3855,7 +3856,8 @@ function AppShell({
       </div>
 
       {/* Bottom nav — always pinned to bottom because parent height is exact viewport */}
-      <BottomNav active={activeTab} onChange={setActiveTab} />
+      {/* inside one supplier's order sheet the menu gives way to the Send order bar */}
+      {!(activeTab === "order" && orderSheet) && <BottomNav active={activeTab} onChange={setActiveTab} />}
 
       {/* First-login reminder: user may set a new PIN now or skip to later.
           Skipping clears the local flag so the modal doesn't keep re-opening
@@ -3997,14 +3999,14 @@ export function EmployeePortal() {
   );
 }
 
-function PortalOrdering({ session }: { session: Session }) {
+function PortalOrdering({ session, onSheet }: { session: Session; onSheet?: (open: boolean) => void }) {
   const { data: stores = [] } = useQuery<Store[]>({ queryKey: ["/api/stores"] });
   const ids = new Set([...(session.storeIds ?? []), ...(session.storeId ? [session.storeId] : [])]);
   // only the two shops order stock; the other "stores" are companies
   const mine = ["Sushi", "Sandwich"].map(n => stores.find(s => s.active && s.name === n && ids.has(s.id))).filter((s): s is Store => !!s);
-  if (!mine.length) return <p style={{ fontSize: 14, color: "#6a6a6a" }}>You are not assigned to a store yet.</p>;
+  if (!mine.length) return <p style={{ fontSize: 14, color: "#6a6a6a", padding: 16 }}>You are not assigned to a store yet.</p>;
   // the owner on the phone gets the owner's ordering tools too (robot try-out, auto-order switch)
-  return <OrderingPanel stores={mine} lang="en" isAdmin={(session.role ?? "").toUpperCase() === "ADMIN"} mobile />;
+  return <OrderingPanel stores={mine} lang="en" isAdmin={(session.role ?? "").toUpperCase() === "ADMIN"} mobile onSheet={onSheet} />;
 }
 
 // Staff poll (shared/polls.ts) — the dark card on Home, or the shared link /m/portal?dest=poll
