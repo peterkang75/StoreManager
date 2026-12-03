@@ -76,7 +76,19 @@
 - **부르는 법:** `GET /api/robot/order-reminder` — 로봇과 같은 열쇠를 `Authorization: Bearer <ORDER_ROBOT_TOKEN>` 머리말로 보낸다(다른 `/api/robot/*`와 같음. `x-robot-token` 머리말은 받지 않음 → `robot/remind.mjs`는 이 머리말로 맞춰야 함). 날짜를 안 주면 시드니 오늘, `?date=YYYY-MM-DD`로 다른 날을 볼 수 있다. **`?store=Sushi`를 붙이면 그 매장 글만** 나온다 — 첫 적용은 Sushi만이므로 꼭 붙일 것(안 붙이면 Sandwich 글도 같이 나옴). 읽기만 하며 아무것도 저장·발송하지 않는다.
 - **돌려주는 것:** `{ date, text, stores: [{ store, text, suppliers: [{ supplier, items: [{ name, usualQty, unit, interval, last }] }] }] }`.
   - `text` = 그날 올릴 글 전체(매장별 글을 빈 줄로 이어 붙임). **해당 물품이 없으면 `""`** → 아무것도 올리지 않는다.
-  - 매장별로 따로 올리려면 `stores[].text`를 쓴다. 글 모양: `[Order] Sushi — usually ordered around now` 다음 줄부터 `Maru Food: Nori (usually 10), …, +2 more`.
+  - 매장별로 따로 올리려면 `stores[].text`를 쓴다.
+  - **글 모양(12-03 사장님이 직접 정함, 주소·응답 칸은 그대로이고 글 내용만 바뀜):** 진짜 줄바꿈(`\n`)이 들어 있으니 그대로 올린다. 매장 이름은 글에 없다(단톡방이 그 매장 방이라서) → 반드시 `?store=`로 한 매장만 받을 것.
+    ```
+    [Order]
+    Guys, we usually ordered around now
+    Maru Food
+    Breaded Prawn (usually 6),
+    Crab Claw (usually 2), +6 more
+
+    Nippon Food Supplies
+    Eel Sauce (usually 10)
+    ```
+    거래처 이름 한 줄 → 물품 한 줄에 하나(쉼표로 끝, 마지막 줄은 쉼표 없음, 5개 넘으면 마지막 줄에 `, +N more`) → 거래처 사이 빈 줄 하나.
 - **하루 한 번, 아침에** 부르면 된다. 같은 날 여러 번 불러도 같은 글이 나온다(서버는 '보냈음'을 기억하지 않음 — 중복 방지는 보내는 쪽 몫).
 - 서버 안에서 직접 쓰려면 `orderReminder(day?)` (`server/orderingStore.ts`). 규칙은 `shared/orderReminder.ts`, 검사는 `npx tsx shared/orderReminder.check.ts`.
 - 규칙 요약: 최근 26주 중 8주 이상 산 물품만 / 알림 날 = 마지막 인보이스 날 + 보통 간격 − 1, 그날 하루만 / 주문 요일이 정해진 거래처는 가장 가까운 주문 요일 / 4일보다 자주 오는 물품, 이미 Crew 주문(보냄·진행 중)에 든 물품, 숨긴 물품, 사장님이 고르지 않은 묶음 상품은 제외.

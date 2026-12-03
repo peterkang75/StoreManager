@@ -24,9 +24,11 @@ const row = (over: Partial<ReminderRow> = {}): ReminderRow => ({ store: "Sushi",
 assert.deepEqual(buildReminders([row()], "2026-12-02"), []); // a day early: nothing, and no message at all
 assert.deepEqual(buildReminders([row()], "2026-12-04"), []); // a day late: not repeated
 assert.equal(buildReminders([row(), row({ name: "Rice 20kg", unit: "EACH", buys: every("2026-09-04", 7, 13, 3) })], "2026-12-03")[0].text,
-  "[Order] Sushi — usually ordered around now\nNippon: Rice 20kg (usually 3), Soy sauce (usually 2 ctn)");
+  "[Order]\nGuys, we usually ordered around now\nNippon\nRice 20kg (usually 3),\nSoy sauce (usually 2 ctn)");
+assert.equal(buildReminders([row(), row({ supplier: "YK Investment Pty Ltd T/A MARU FOOD", name: "Nori", unit: null })], "2026-12-03")[0].text,
+  "[Order]\nGuys, we usually ordered around now\nNippon\nSoy sauce (usually 2 ctn)\n\nMaru Food\nNori (usually 2)"); // a blank line between suppliers
 assert.deepEqual(buildReminders([row({ crewDay: "2026-12-01" })], "2026-12-03"), []); // already in a Crew order
 assert.deepEqual(buildReminders([row({ buys: every("2026-11-01", 2, 14) })], "2026-11-29"), []); // comes every 2 days: no reminder
 const many = Array.from({ length: 7 }, (_, i) => row({ name: `Item ${i + 1}` }));
-assert.ok(buildReminders(many, "2026-12-03")[0].text.endsWith("Item 5 (usually 2 ctn), +2 more"));
+assert.ok(buildReminders(many, "2026-12-03")[0].text.endsWith("Item 4 (usually 2 ctn),\nItem 5 (usually 2 ctn), +2 more"));
 console.log("orderReminder ok");

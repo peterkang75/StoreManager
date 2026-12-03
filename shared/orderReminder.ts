@@ -62,8 +62,9 @@ export function buildReminders(rows: ReminderRow[], today: string): Reminder[] {
   }
   return Array.from(stores, ([store, sup]) => {
     const suppliers = Array.from(sup, ([supplier, items]) => ({ supplier, items: items.sort((a, b) => a.name.localeCompare(b.name)) })).sort((a, b) => a.supplier.localeCompare(b.supplier));
-    const lines = suppliers.map(s => `${shortSupplier(s.supplier)}: ${s.items.slice(0, MAX_ITEMS).map(i => `${i.name} (usually ${qtyText(i.usualQty, i.unit)})`).join(", ")}${s.items.length > MAX_ITEMS ? `, +${s.items.length - MAX_ITEMS} more` : ""}`);
-    return { store, text: `[Order] ${store} — usually ordered around now\n${lines.join("\n")}`, suppliers };
+    // the owner's wording and shape (2026-12-03): no store name (the chat is the store's), supplier on its own line, one item per line
+    const blocks = suppliers.map(s => `${shortSupplier(s.supplier)}\n${s.items.slice(0, MAX_ITEMS).map(i => `${i.name} (usually ${qtyText(i.usualQty, i.unit)})`).join(",\n")}${s.items.length > MAX_ITEMS ? `, +${s.items.length - MAX_ITEMS} more` : ""}`);
+    return { store, text: `[Order]\nGuys, we usually ordered around now\n${blocks.join("\n\n")}`, suppliers };
   }).sort((a, b) => a.store.localeCompare(b.store));
 }
 
