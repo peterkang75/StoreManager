@@ -210,7 +210,13 @@ export function MyHours({ employeeId, homeStoreId, today, shifts, extras, loadin
     <div className="flex flex-col gap-3">
       {shifts.map(item => <RosteredCard key={item.shift.id} item={item} employeeId={employeeId} managers={managers} onDone={onChanged} />)}
       {extras.map(u => <Submitted key={u.timesheet.id} storeName={u.storeName} ts={u.timesheet} extra />)}
-      {none ? form("No shift rostered today", "Worked anyway? Add your hours here.")
+      {/* no shift: the form stays folded so nobody pokes at it by accident (owner, 2026-12-04) */}
+      {none && !adding ? (
+        <div className={card} style={{ boxShadow: CARD_SHADOW }} data-testid="card-no-shift">
+          <p className="text-[17px] font-semibold leading-snug">No shift rostered today</p>
+          <button type="button" className="mt-3 h-12 w-full rounded-full bg-[#f2f2f2] text-[15px] font-semibold text-[#222222] transition-transform active:scale-[0.98] motion-reduce:transition-none" onClick={() => setAdding(true)} data-testid="button-add-hours-worked">Add hours I worked</button>
+        </div>
+      ) : none ? form("No shift rostered today", "Worked anyway? Add your hours here.", () => setAdding(false))
         : adding ? form("Other hours", "Hours that are not on today's roster.", () => setAdding(false))
         : <button type="button" className="self-center py-2 text-[14px] font-semibold text-[#222222] underline underline-offset-2" onClick={() => setAdding(true)} data-testid="button-log-unscheduled-secondary">+ Add other hours</button>}
     </div>

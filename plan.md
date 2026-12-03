@@ -422,6 +422,7 @@ All tables use `varchar` UUID primary keys (`gen_random_uuid()`).
     - 모바일에서 주문 날짜와 청구서 날짜 구분 (12-03): 카드에 "last order"(Crew 주문 날짜) / "last invoice"(청구서 날짜), 주문서 카드 제목 "Last order" / "Last invoice", 청구서 줄은 "Invoice 3 Dec". PC 거래처 목록과 물품별 "Last order"는 아직 그대로(미결).
     - Staff Portal 홈 화면 새 모양 (12-03): 근무시간을 카드 안에서 바로 입력(시간표 시간 미리 채움, ±15분, 바꾸면 사유 직접 쓰기, 더 일하면 매니저 허가 체크·이름), 오늘 보낼 주문 묶음(누르면 그 거래처 주문서), 마감 보고 제출 여부, Shopping·Storage·투표는 아래 작은 타일. 급여·승인 계산은 그대로. 규칙은 docs/rooms/order-screen.md 36번.
     - Staff Portal Schedule 탭 새 모양 (12-04): 디자인만 — 날마다 따로 카드, 쉬는 날은 회색 한 줄, 오늘은 검은 테두리, 상태는 홈과 같은 배지, 주 넘기기·요약은 카드 하나. 기능·규칙은 그대로. 규칙은 docs/rooms/order-screen.md 37번.
+    - Staff Portal 홈: 근무 없는 날 시간 입력 칸을 버튼 뒤로 접음 (12-04): 기본은 "No shift rostered today" + "Add hours I worked" 버튼만, 누르면 예전 입력 칸이 열리고 Cancel로 다시 접힘. 규칙은 docs/rooms/order-screen.md 38번.
     - 문자 길이: 물품 3개 + 링크 ≈ 270자(2통 분량), 7개 ≈ 400자(3통 분량). 링크 유무로는 거의 차이 없음.
     - [ ] 매장 자체 연락처(전화·메일) 칸은 Crew에 없음 — 링크 없는 문자 글은 매장 이름만 댐. 필요하면 사장님 결정 후 칸 추가.
     - [ ] 미정(사장님 결정 대기): 거래처 답장이 어디로 갈지(지금은 보내는 메일함 `SMTP_USER`으로 감, Reply-To 안 건드림) / 문자 답장은 Crew가 아직 못 읽음 — 문자 글에도 "reply here"가 들어가므로 주의.
