@@ -10,7 +10,7 @@ export const ROBOT_SITES: Record<string, string> = {
 export const ROBOT_READY = new Set<string>([]);
 
 /** Sites whose script can also press the supplier's order button (when the owner's auto-order switch is on for that supplier). */
-export const ROBOT_PLACE = new Set<string>(["pearl", "nippon"]);
+export const ROBOT_PLACE = new Set<string>(["pearl", "nippon", "greenstar"]);
 
 /** The robot script for an order link, ready or not. */
 export function robotSiteOf(target: string | null | undefined): string | null {

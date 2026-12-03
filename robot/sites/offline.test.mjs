@@ -147,4 +147,68 @@ if (has("step-nippon-1.html")) {
   assert.match(odd.err, /password login form was not found/); assert.deepEqual([odd.asked, odd.title], [0, ""]);
   console.log("greenstar login ok (made-up page)");
 }
+// Green Star's cart and order steps on a made-up app with the real screens' names (the real order button has never been pressed)
+{
+  const { syncCart, pressOrder } = await import("./common.mjs");
+  const { gsDay } = await import("./greenstar.mjs");
+  assert.equal(gsDay("Friday 4/12", new Date("2026-12-03")), "2026-12-04"); assert.equal(gsDay("Monday 4/1", new Date("2026-12-30")), "2027-01-04"); assert.equal(gsDay("3/12/2026"), "2026-12-03");
+  const app = o => `<uni-page></uni-page><uni-toast></uni-toast><uni-modal style="display:none"><div class="uni-modal"><div class="uni-modal__bd"></div><div class="uni-modal__btn_primary">Confirm</div></div></uni-modal>
+  <script>
+    const O = ${JSON.stringify(o)}, L = localStorage, get = k => JSON.parse(L[k] ?? "[]"), set = (k, v) => L[k] = JSON.stringify(v);
+    L["gsf-token"] = "t"; if (!L.seeded) { L.seeded = 1; set("cart", O.cart ?? []); set("orders", [{ time: "1/12/2026 20:00:00", no: "S0", lines: [{ code: "SNB17", qty: 7 }], total: "468.40", note: "" }]); }
+    const name = location.hash.split("#/pages/")[1]?.split("?")[0] ?? "", pg = document.querySelector("uni-page"); pg.dataset.page = "pages/" + name;
+    addEventListener("hashchange", () => location.reload());
+    let then = null; const modal = document.querySelector("uni-modal"), ask = (t, f) => { modal.querySelector(".uni-modal__bd").textContent = t; modal.style.display = ""; then = f; };
+    modal.querySelector(".uni-modal__btn_primary").onclick = () => { modal.style.display = "none"; then?.(); };
+    ask("Parameter error!", null);
+    const item = (l, more = "") => '<div class="goodsInfo"><uni-image class="checked-image"><img src="./static/icon/select.png"></uni-image><span class="goods-stockCode">' + l.code + '</span><span class="goods-price">66</span><span class="decimal-part">.20</span><span class="uni-numbox__value"><input type="number" value="' + l.qty + '" data-code="' + l.code + '"' + more + '></span></div>';
+    if (name === "product/index") { pg.innerHTML = '<input type="search"><div id="hits"></div>';
+      pg.querySelector("input").onkeydown = e => { if (e.key === "Enter") hits.innerHTML = ["SNB17", "SNB17T", "SNB17U", "ABC"].filter(c => c.includes(e.target.value)).map(c => '<div class="cu-item"><span class="code"><span>' + c + '</span></span><span class="icon-img" data-code="' + c + '">cart</span></div>').join(""); };
+      pg.onclick = e => { const c = e.target.dataset.code; if (c) { set("cart", [...get("cart"), { code: c, qty: 1 }]); document.querySelector("uni-toast").textContent = "Add cart Successfully!"; } }; }
+    if (name === "cart/index") { const cart = get("cart");
+      pg.innerHTML = '<div class="addressBox-right"><uni-image id="bin">bin</uni-image></div>' + (cart.length ? '<div class="shop-car">' + cart.map(l => '<div class="store-box">' + item(l) + '</div>').join("") + '</div>' : "<p>Nothing to see yet</p>") + '<div class="statistics"><div class="btn" id="go"><span class="btnCheckout">Checkout</span></div><div class="btn delBtn" id="del" style="display:none">Batch Delete</div></div>';
+      pg.onchange = e => set("cart", get("cart").map(l => l.code === e.target.dataset.code ? { ...l, qty: Number(e.target.value) } : l));
+      bin.onclick = () => { del.style.display = ""; go.style.display = "none"; };
+      pg.querySelectorAll("uni-image.checked-image").forEach(m => m.onclick = () => { const i = m.querySelector("img"); i.setAttribute("src", /not_/.test(i.getAttribute("src")) ? "./static/icon/select.png" : "./static/icon/not_select.png"); });
+      go.onclick = () => location.hash = "#/pages/order/index";
+      del.onclick = () => ask("Confirm to delete the selected product?", () => { const keep = [...pg.querySelectorAll(".store-box")].filter(r => /not_/.test(r.querySelector("img").getAttribute("src"))).map(r => r.querySelector("input").dataset.code); set("cart", get("cart").filter(l => keep.includes(l.code))); location.reload(); }); }
+    if (name === "order/index") { const cart = get("cart").map(l => ({ ...l, qty: O.screenQty ?? l.qty }));
+      pg.innerHTML = '<div class="deliverytimeBox"><span class="selectTime">Friday 4/12</span></div><div class="shop-car">' + cart.map(l => item(l)).join("") + '</div><div class="price-box-bottom"><div class="deliveryType"><img src="./static/icon/select.png">Delivery</div><div class="deliveryType"><img src="./static/icon/not_select.png">Pick up</div></div>'
+        + '<div class="remark-box"><input type="text" maxlength="' + (O.max ?? 200) + '"></div><div class="statistics-box"><div class="statistics"><span class="total-price-text">86.20</span><div class="btn greenBtn" id="buy">Confirm</div></div></div>';
+      buy.onclick = () => { L.presses = Number(L.presses ?? 0) + 1; if (O.ask) return ask(O.ask, null);
+        set("orders", [{ time: "3/12/2026 16:30:00", no: "S26120300001", lines: cart, total: "86.20", note: pg.querySelector(".remark-box input").value }, ...get("orders")]); set("cart", []); location.hash = "#/pages/order/orderCallBack"; }; }
+    if (name === "order/list") { pg.innerHTML = '<div class="orderBox">' + get("orders").map((o, i) => '<div class="orderItem"><span class="orderTime">' + o.time + '</span><span class="orderStatus">In Process</span><div class="orderItem-time"><span class="txt2">4/12/2026</span></div><div class="orderItem-goodsBox" data-i="' + i + '">' + o.lines.map(l => '<div class="orderItem-goods-info"><span class="code">' + l.code + '</span><span class="quantity">' + l.qty + '</span></div>').join("") + '</div><span class="orderAmount">' + o.total + '</span><span class="btnCancel">Cancel</span></div>').join("") + '</div>';
+      pg.querySelectorAll(".orderItem-goodsBox").forEach(g => g.onclick = () => location.hash = "#/pages/order/detail?id=" + g.dataset.i); }
+    if (name === "order/detail") { const o = get("orders")[Number(location.hash.split("id=")[1])]; pg.innerHTML = '<div class="orderInfo-item"><span class="name">Order Number</span><span class="data">' + o.no + '</span></div><p>' + (O.hideNote ? "" : o.note) + '</p>'; }
+  </script>`;
+  process.env.ROBOT_PAUSE = "150";
+  const run = async (o, f) => {
+    const ctx = await browser.newContext(); ctx.setDefaultTimeout(8000);
+    await ctx.route("**/*", route => route.fulfill({ contentType: "text/html", body: app(o) }));
+    const page = await ctx.newPage();
+    try { return await f(page, () => page.evaluate(() => ({ cart: JSON.parse(localStorage.cart), orders: JSON.parse(localStorage.orders).length, presses: Number(localStorage.presses ?? 0) }))); } finally { await ctx.close(); }
+  };
+  const gs = SITES.greenstar, lines = [{ code: "SNB17", qty: 3, name: "Schnitzel" }], job = { lines, note: "Back door please" };
+  const order = (o, j = job) => run(o, async (page, state) => {
+    await gs.ensureLogin(page, async () => null);
+    await syncCart(gs, page, j, () => {});
+    const cart = await gs.readCart(page);
+    const r = await pressOrder(gs, page, j, async () => true);
+    return { ...(await state()), filled: cart, r };
+  });
+  const ok = await order({}); // exactly SNB17 (not SNB17T / SNB17U), amount set in the cart, one press, number read from their list
+  assert.deepEqual(ok.filled, [{ code: "SNB17", qty: 3, price: 66.2 }]);
+  assert.deepEqual([ok.r, ok.presses, ok.orders], [{ pressed: true, placed: true, orderNo: "S26120300001", total: 86.2, delivery: "2026-12-04", message: null }, 1, 2]);
+  const quiet = await order({ hideNote: true }); // ordered, but their order screen does not show the note: said, not hidden
+  assert.match(quiet.r.message, /Order S26120300001 went in, but the note does not show/);
+  const asks = await order({ ask: "This is more than you usually order. Continue?" }); // a box after the button: nothing pressed on it, never pressed again
+  assert.match(asks.r.message, /asked "This is more than you usually order. Continue\?" after the order button — nothing pressed on it/); assert.deepEqual([asks.r.pressed, asks.r.placed, asks.presses, asks.orders], [true, false, 1, 1]);
+  const other = await order({ screenQty: 9 }); // the order screen lists another amount than the order
+  assert.match(other.r.message, /order screen does not match the order: SNB17 qty 9/); assert.deepEqual([other.r.pressed, other.presses], [false, 0]);
+  const cut = await order({ max: 4 }); // the site shortened the note
+  assert.match(cut.r.message, /Remark box reads "Back" instead of the Crew note "Back door please"/); assert.equal(cut.presses, 0);
+  const left = await run({ cart: [{ code: "SNB17", qty: 1 }, { code: "ABC", qty: 2 }] }, async (page, state) => { await gs.removeItems(page, ["SNB17"]); return (await state()).cart; });
+  assert.deepEqual(left, [{ code: "ABC", qty: 2 }]); // only the named line goes
+  console.log("greenstar cart + order steps ok (made-up app)");
+}
 await browser.close();
