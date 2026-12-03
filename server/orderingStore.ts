@@ -5,6 +5,7 @@ import { classifyWeekSeason, type Season } from "@shared/rosterCaps";
 import { parsePack } from "@shared/packSize";
 import { INCLUSIVE_FAMILIES } from "./lineItemParser";
 import { coverDays } from "@shared/orderQty";
+import { buildReminders, reminderSql } from "@shared/orderReminder";
 import { seal, unseal } from "./gmailInbox";
 import { robotSiteFor, robotSite, robotSiteOf } from "@shared/orderRobot";
 import { staffToOrder, orderToStaff, invoiceToStaff, priceToStaff, type UnitConv } from "@shared/orderUnits";
@@ -655,4 +656,10 @@ export async function setStock(storeId: string, productId: string, qty: number |
     INSERT INTO ordering_stock (store_id, product_id, qty, counted_by, counted_at) VALUES (${storeId}, ${productId}, ${qty}, ${countedBy}, now())
     ON CONFLICT (store_id, product_id) DO UPDATE SET qty = EXCLUDED.qty, counted_by = EXCLUDED.counted_by, counted_at = now()`);
   return { ok: true };
+}
+
+/** The morning order reminder for one day (default: today in Sydney). Reads only; `text` is "" when nothing is due. */
+export async function orderReminder(day: string = sydneyToday()) {
+  const stores = buildReminders(((await db.execute(sql.raw(reminderSql(day)))) as any).rows, day);
+  return { date: day, text: stores.map(s => s.text).join("\n\n"), stores };
 }

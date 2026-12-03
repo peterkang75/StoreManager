@@ -24,7 +24,7 @@ import { fetchLinkedPdfs, backfillLinkedPdfs } from "./linkedPdf";
 import { gmailConfigured, gmailAuthUrl, gmailCallback, gmailDisconnect, gmailStatus, pollGmail, startGmailPoll, backfillGmail, claimMessageId } from "./gmailInbox";
 import { registerRobotWatch, claimCheck, siteLocked, siteOfOrder, cartNotes, resumeLogin } from "./robotWatch";
 import { robotSiteOf } from "@shared/orderRobot";
-import { orderingSheet, orderingPerms, pinItem, setPhoto, queueRobotOrder, previewOrderSms, sendOrderSms, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, setAutoPlace, setRobotStaff, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, setOrderMin, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
+import { orderingSheet, orderingPerms, pinItem, setPhoto, queueRobotOrder, previewOrderSms, sendOrderSms, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, setAutoPlace, setRobotStaff, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, setOrderMin, orderReminder, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
 import { sendPlainEmail } from "./mailer";
 import {
   insertStoreSchema,
@@ -4733,6 +4733,12 @@ export async function registerRoutes(
     return `/uploads/${name}`;
   };
   registerRobotWatch(app, robotOk, saveRobotShot);
+  // the morning "[Order] usually ordered around now" text; reads only, "" when nothing is due (?date=YYYY-MM-DD for another day)
+  app.get("/api/robot/order-reminder", async (req: Request, res: Response) => {
+    if (!robotOk(req)) return res.status(401).json({ error: "Bad robot token" });
+    try { res.json(await orderReminder(typeof req.query.date === "string" ? req.query.date : undefined)); }
+    catch (err: any) { res.status(/YYYY-MM-DD/.test(err?.message ?? "") ? 400 : 500).json({ error: err?.message ?? "Failed" }); }
+  });
   app.post("/api/robot/next", async (req: Request, res: Response) => {
     if (!robotOk(req)) return res.status(401).json({ error: "Bad robot token" });
     // an order first; with none waiting, a read of a supplier's order history when one is due
