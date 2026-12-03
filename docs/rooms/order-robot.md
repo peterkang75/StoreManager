@@ -246,18 +246,24 @@ node run.mjs try <site> CODE=QTY # Crew 없이 담아 보기
 
 **주문 증거**: 마지막 단계 뒤 화면에 `PSF_`+숫자가 보이면 그 번호. 안 보이면 주문 기록 맨 윗줄이 주문 전과 달라졌는지 보고 새 번호를 읽는다. 번호·합계(장바구니 Total)·배달일·캡처 1장이 Crew 주문에 남고 최근 주문 목록에 "Supplier order no."로 보인다. 번호를 못 읽으면 "Robot ordering"으로 남아 사람이 확인한다.
 
-**직원이 주문하는 방법**: 사장님이 Settings에서 Pearl의 **"Auto-order" 스위치를 켜면** 직원 화면에도 로봇 버튼("Order with the robot")이 생긴다(`shared/orderRobot.ts` `ROBOT_PLACE` — 주문 버튼 대본이 있는 사이트만, 지금은 Pearl뿐). 스위치를 끄면 직원은 예전처럼 "I ordered on the site".
+**누가 로봇 버튼을 보나 — 거래처별 스위치 두 개** (Settings, 관리자만 보임. 사장님 결정 2026-12-03: 거래처마다 첫 실제 주문 시험을 통과하는 즉시, 통과한 순서대로 직원에게 연다. 전부 끝나길 기다리지 않는다.)
+- **"Auto-order"**: 로봇이 그 거래처의 주문 버튼까지 누른다(주문 버튼 대본이 있는 사이트만 — 지금은 Pearl, `shared/orderRobot.ts` `ROBOT_PLACE`). 꺼져 있으면 장바구니까지만.
+- **"Open the robot button to staff"**(커밋 c2b0696, `ordering_supplier_settings.robot_staff`): 꺼져 있으면 로봇 버튼은 사장님에게만 보인다. 그 거래처가 첫 실제 주문 시험을 통과하면 사장님이 켠다 → 그때부터 직원 화면에도 버튼.
+- 첫 시험은 사장님이 직접 주문한다(기획방 전달, 확인 중). 그래서 시험 날은 Auto-order만 켜고 "직원에게 열기"는 끈 채로 한다.
 
 ### 시험 날 순서표
 
 | 누가 | 무엇을 |
 |---|---|
-| 사장님 (미리) | Crew > Order > Settings > Pearl Seafoods > **Auto-order 체크**. 맥미니가 켜져 있고 로봇 창을 건드리지 않기. 기획방에 "오늘 한다"고 알리기. |
-| 직원 | 평소처럼 Crew에서 연어 수량 입력 → Send → 목록 확인 → **"Order with the robot"**. 메모는 비워 두기. **Pearl 사이트에서 따로 주문하지 않기.** |
+| 사장님 (미리) | Crew > Order > Settings > Pearl Seafoods > **Auto-order 체크**("Open the robot button to staff"는 끈 채로). 맥미니가 켜져 있고 로봇 창을 건드리지 않기. 기획방에 "오늘 한다"고 알리기. 직원에게 "오늘 연어는 내가 넣는다, Pearl 사이트에서 주문하지 말라"고 알리기. |
+| 사장님 | Crew에서 연어 수량 입력 → Send → 목록 확인 → **"Order with the robot"**. 메모는 비워 두기. |
 | 로봇 | 장바구니에 담고 Crew 주문과 같은지 확인(다르면 누르지 않음). 그다음 멈춰서 기다림. |
 | 사장님 | Crew > Order 맨 위 빨간 띠의 사진을 보고, 맞으면 **Continue**. 단계마다 반복(3~5번). 달력 단계에서는 제안한 날이 초록(배달 가능)인지 확인. 이상하면 **Stop**. |
 | 로봇 | 끝나면 주문번호를 읽어 Crew에 "Ordered"로 기록. |
 | 이 방 | 로봇 기록(`robot/out/robot.log`, `step-pearl-*.png`)을 보며 기획방에 상황 전달. 끝난 뒤 5분쯤 뒤 `/admin/order-watch`에서 그 주문번호가 사이트 기록에 있는지 확인. |
+| 사장님 (통과 뒤) | Settings > Pearl > **"Open the robot button to staff" 체크** → 다음 주문부터 직원이 같은 버튼으로 주문. 한 단계씩 확인(Continue)은 이 방이 대본에서 끌 때까지 계속 사장님 몫이다(`sites/pearl.mjs` `stepwise`). |
+
+(직원이 넣게 되면: 사장님이 "직원에게 열기"도 미리 켜 두고, 2번째 줄만 직원이 한다. 나머지는 같다.)
 
 ### 중간에 멈췄을 때 (연어는 그날 꼭 들어가야 한다)
 

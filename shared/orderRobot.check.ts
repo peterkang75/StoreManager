@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { robotSite, ROBOT_READY } from "./orderRobot";
+import { robotSite, robotSiteFor, ROBOT_READY } from "./orderRobot";
 assert.equal(robotSite("https://orders.pearlseafoods.au"), null); // not ready yet → no robot
 for (const s of ["nippon", "unleashed", "pearl"]) ROBOT_READY.add(s);
 assert.equal(robotSite("https://www.nipponfoodsupplies.com.au/login"), "nippon");
@@ -21,7 +21,6 @@ assert.equal(cheaperMate(kg("a", 10, 1), [kg("b", 1, 1, "other"), kg("c", 1, 1, 
 assert.equal(cheaperMate(kg("a", 10, 1, null), [kg("b", 1, 1, null)]), null); // no group, nothing to compare
 // staff get the robot for a supplier only once the owner opened it to them
 {
-  const { robotSiteFor } = await import("./orderRobot");
   ROBOT_READY.clear(); // (the lines above marked every site ready)
   assert.equal(robotSiteFor("https://orders.pearlseafoods.au/Main/Cart", false), null);
   assert.equal(robotSiteFor("https://orders.pearlseafoods.au/Main/Cart", true), "pearl");
