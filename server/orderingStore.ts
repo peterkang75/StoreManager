@@ -161,7 +161,7 @@ export async function orderingSheet(storeId: string) {
     return b && (!a || b.day >= a.day) ? b : a;
   };
 
-  const suppliers = new Map<string, { supplierId: string; supplierName: string; shortName: string | null; about: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; prevOrderDate: string | null; items: any[] }>();
+  const suppliers = new Map<string, { supplierId: string; supplierName: string; shortName: string | null; about: string | null; prevFromCrew: boolean; lastCrewOrder: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; prevOrderDate: string | null; items: any[] }>();
   for (const r of rows) {
     const sup = suppliers.get(r.supplier_id) ?? suppliers.set(r.supplier_id, { supplierId: r.supplier_id, supplierName: r.supplier_name, shortName: r.short_name ?? null, about: r.tagline ?? null, orderEmail: (how.get(r.supplier_id)?.order_method === "email" && how.get(r.supplier_id)?.order_target) || r.order_email || null, coverWeeks: coverFor(r.supplier_id), gapDays: gapFor(r.supplier_id), coverAuto: !cover.has(r.supplier_id) && autoCover.has(r.supplier_id),
       orderDays: orderDays.get(r.supplier_id) ?? [], placeDays: (how.get(r.supplier_id)?.place_days ?? []).map(Number),
@@ -170,7 +170,8 @@ export async function orderingSheet(storeId: string) {
       // script written but not switched on for staff yet: the owner can try it
       robotTest: how.get(r.supplier_id)?.order_method === "website" && !robotSiteFor(how.get(r.supplier_id)?.order_target, !!how.get(r.supplier_id)?.robot_staff) && !!robotSiteOf(how.get(r.supplier_id)?.order_target), autoPlace: !!how.get(r.supplier_id)?.robot_auto_place, robotStaff: !!how.get(r.supplier_id)?.robot_staff,
       minOrder: numOrNull(how.get(r.supplier_id)?.min_order), freightBelow: numOrNull(how.get(r.supplier_id)?.freight_below), freightFee: numOrNull(how.get(r.supplier_id)?.freight_fee), accountNo: how.get(r.supplier_id)?.account_no ?? null, whatsappLink: how.get(r.supplier_id)?.whatsapp_link ?? null,
-      prevOrderDate: prevOf(r.supplier_id)?.day ?? null, items: [] }).get(r.supplier_id)!;
+      // prevOrderDate is the day of the record "last N" comes from: an order sent from Crew (prevFromCrew) or else an invoice — an invoice day is not an order day
+      prevOrderDate: prevOf(r.supplier_id)?.day ?? null, prevFromCrew: !!prevOf(r.supplier_id)?.fromCrew, lastCrewOrder: crew.get(r.supplier_id)?.day ?? null, items: [] }).get(r.supplier_id)!;
     const conv = convOf(r);
     const staff = !!conv.staffPer; // staff count in their own unit (e.g. fillets); invoices are converted to it
     const unit = staff ? conv.staffUnit : r.last_unit ?? r.unit;

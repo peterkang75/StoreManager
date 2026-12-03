@@ -23,7 +23,7 @@ type Item = {
   termWeekly: number | null; holidayWeekly: number | null; hintTerm: number | null; hintHoliday: number | null;
   stock: number | null; stockAt: string | null; stockBy: string | null;
 };
-type SupplierBlock = { supplierId: string; supplierName: string; shortName?: string | null; about?: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; prevOrderDate: string | null; items: Item[] };
+type SupplierBlock = { supplierId: string; supplierName: string; shortName?: string | null; about?: string | null; prevFromCrew?: boolean; lastCrewOrder?: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; prevOrderDate: string | null; items: Item[] };
 type Check = "pending" | "match" | "diff" | "no_items" | "unmatched";
 type CheckLine = { name: string; nick?: string | null; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null };
 type SentOrder = { id: string; supplierId: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "placing" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot" | "sms"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null; supplierOrderNo: string | null; supplierDelivery: string | null; supplierTotal?: number | null; crewEstimate?: number | null; placedShot: string | null;
@@ -162,10 +162,10 @@ const usd = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
 // The phone (staff portal) screen's own words.
 const M = {
   ko: { everyDay: "매일 주문", others: "다른 거래처", seeAll: "모두 보기", less: "접기", items: (n: number) => `${n}개 품목`, sameAgain: "지난번과 같게", lastOrder: "지난 주문", idle: (n: number) => `요즘 주문 안 한 물품 (${n})`, settings: "설정",
-    daysTitle: "주문 · 배달 요일", moneyTitle: "최소 주문 · 배송비", howTitle: "주문 방법", robotTitle: "로봇", usageLine: "비워 두면 회색 숫자(인보이스 평균)를 씁니다.", saved: "저장됨", invoice: "인보이스", cart: "장바구니", proof: "주문 완료", isThis: "이 청구서가 맞나요?", yes: "맞아요", got: (n: number) => `${n} 받음`, notOrdered: "주문 안 한 물품",
+    daysTitle: "주문 · 배달 요일", moneyTitle: "최소 주문 · 배송비", howTitle: "주문 방법", robotTitle: "로봇", usageLine: "비워 두면 회색 숫자(인보이스 평균)를 씁니다.", saved: "저장됨", invoice: "인보이스", lastInvoice: "지난 인보이스", lastInv: (d: string) => `지난 인보이스 ${d}`, cart: "장바구니", proof: "주문 완료", isThis: "이 청구서가 맞나요?", yes: "맞아요", got: (n: number) => `${n} 받음`, notOrdered: "주문 안 한 물품",
     showTitle: "이 화면에 보이는 모습", shortLabel: "짧은 이름", aboutLabel: "취급 품목", aboutHint: "예: Vegetables", showNote: "주문 화면에만 쓰입니다. 주문·청구서에는 정식 이름이 그대로 나갑니다." },
   en: { everyDay: "Every day", others: "Other suppliers", seeAll: "See all", less: "Show less", items: (n: number) => `${n} item${n === 1 ? "" : "s"}`, sameAgain: "Same again", lastOrder: "Last order", idle: (n: number) => `Not ordered lately (${n})`, settings: "Settings",
-    daysTitle: "Order & delivery days", moneyTitle: "Minimum order & freight", howTitle: "How to order", robotTitle: "Robot", usageLine: "Blank = the grey number (invoice average) is used.", saved: "Saved", invoice: "Invoice", cart: "Cart", proof: "Confirmation", isThis: "is this the one?", yes: "Yes", got: (n: number) => `Got ${n}`, notOrdered: "Not ordered",
+    daysTitle: "Order & delivery days", moneyTitle: "Minimum order & freight", howTitle: "How to order", robotTitle: "Robot", usageLine: "Blank = the grey number (invoice average) is used.", saved: "Saved", invoice: "Invoice", lastInvoice: "Last invoice", lastInv: (d: string) => `Last invoice ${d}`, cart: "Cart", proof: "Confirmation", isThis: "is this the one?", yes: "Yes", got: (n: number) => `Got ${n}`, notOrdered: "Not ordered",
     showTitle: "How it shows here", shortLabel: "Short name", aboutLabel: "What they supply", aboutHint: "e.g. Vegetables", showNote: "Only on the order screen. Orders and invoices keep the full name." },
 };
 const CARD_SHADOW = "rgba(0,0,0,0.02) 0px 0px 0px 1px, rgba(0,0,0,0.04) 0px 2px 6px, rgba(0,0,0,0.1) 0px 4px 8px"; // DESIGN.md card
@@ -817,7 +817,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet }
                       <SupplierMark id={b.supplierId} name={shown(b)} />
                       <span className="min-w-0 flex-1">
                         <span className="block text-[16px] font-semibold leading-snug">{shown(b)}</span>
-                        <span className="block text-[13px] text-[#6a6a6a]">{(last => (b.about ? `${b.about} · ${last[0].toLowerCase()}${last.slice(1)}` : last))(b.prevOrderDate ? t.lastOrder(fmtDay(b.prevOrderDate)) : t.noOrderYet)}</span>
+                        <span className="block text-[13px] text-[#6a6a6a]">{(last => (b.about ? `${b.about} · ${last[0].toLowerCase()}${last.slice(1)}` : last))(b.lastCrewOrder ? t.lastOrder(fmtDay(b.lastCrewOrder)) : b.prevOrderDate ? m.lastInv(fmtDay(b.prevOrderDate)) : t.noOrderYet)}</span>
                       </span>
                       {dueToday(b) && <span className="shrink-0 rounded-full bg-[#ef4444]/10 px-2.5 py-1 text-[12px] font-semibold text-[#ef4444]">{t.orderToday}</span>}
                       <ChevronRight className="h-5 w-5 shrink-0 text-[#b0b0b0]" />
@@ -1223,10 +1223,10 @@ function PastRow({ p, storeId, lang, isAdmin, withSupplier, open, onToggle, tint
   }
   const v = p.invoice!;
   const day = new Date(p.at).toLocaleDateString(loc, { month: "short", day: "numeric" });
-  const what = `${m.invoice} ${v.number} · ${m.items(v.lines.length)}`;
+  const what = `${v.number} · ${m.items(v.lines.length)}`;
   return (<div>
     {/* an invoice = it arrived: green, like an order paired with its invoice */}
-    <HistRow dot="#16a34a" title={withSupplier ?? day} sub={withSupplier ? `${day} · ${what}` : what} amount={v.amount} onClick={onToggle} testId={`invoice-row-${v.id}`} />
+    <HistRow dot="#16a34a" title={withSupplier ?? `${m.invoice} ${day}`} sub={withSupplier ? `${m.invoice} ${day} · ${what}` : what} amount={v.amount} onClick={onToggle} testId={`invoice-row-${v.id}`} />
     {open && (
       <ul className="mb-3 space-y-1.5 pl-5 text-[15px] text-[#222222]" data-testid={`invoice-lines-${v.id}`}>
         {/* same look as an order's record: amount, then our name */}
@@ -1269,7 +1269,7 @@ function LastOrderCard({ storeId, lang, isAdmin, b, fmtDay, onSameAgain }: { sto
       <div className="flex items-center gap-2">
         <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" aria-expanded={open} disabled={!mine.length} onClick={() => setOpen(!open)} data-testid="button-last-order">
           <span className="min-w-0 flex-1">
-            <span className="block text-[13px] font-semibold text-[#6a6a6a]">{m.lastOrder}</span>
+            <span className="block text-[13px] font-semibold text-[#6a6a6a]" data-testid="text-last-title">{b.prevFromCrew || !b.prevOrderDate ? m.lastOrder : m.lastInvoice}</span>
             {/* the newest of the two: an invoice we received, or an order sent from Crew */}
             <span className="block truncate text-[14px] font-medium">{b.prevOrderDate ? fmtDay(b.prevOrderDate) : "—"}{prev ? ` · ${m.items(prev)}` : ""}</span>
           </span>

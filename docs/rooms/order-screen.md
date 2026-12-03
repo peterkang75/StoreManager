@@ -122,6 +122,13 @@
     - 쓰이는 곳은 모바일 첫 화면 카드, 주문서 헤더, Recent orders 줄뿐. 주문 문자·메일·로봇·청구서·PC 화면·주문 확인 창은 정식 이름 그대로.
     - 고치는 곳: 모바일 거래처 Settings 맨 위 "How it shows here" 카드(`PUT order-ident`, field `short` / `about`, 40자까지). PC 설정에는 칸을 넣지 않았다.
 
+35. **모바일: 주문 날짜와 청구서 날짜를 섞지 않는다** (12-03, 사장님이 Green Star의 "Last order 3 Dec"를 Crew 주문으로 읽음 — 실제로는 그날 들어온 청구서):
+    - 첫 화면 카드: Crew로 보낸 주문이 있으면 "last order <주문한 날>"(더 새 청구서가 있어도 주문 날짜 우선), 없고 청구서만 있으면 "last invoice <청구서 날짜>".
+    - 주문서 카드 제목: "Same again"·"last N"의 근거가 Crew 주문이면 "Last order", 청구서면 "Last invoice". 근거 자체는 바뀌지 않았다(규칙 31).
+    - 청구서 줄은 "Invoice 3 Dec"처럼 날짜 앞에 Invoice. 청구서 날짜에서 주문 날짜를 추정하지 않는다.
+    - 서버가 거래처마다 `prevFromCrew`, `lastCrewOrder`를 같이 내려 준다. 같은 날이면 Crew 주문이 청구서보다 위(청구서는 그날 0시로 정렬).
+    - 아직 그대로인 곳: PC 거래처 목록의 "Last order <날짜>"(청구서 날짜일 수 있음), 물품별 "Last order <날짜>"(PC·모바일 "Not ordered lately" 안, 청구서 날짜와 주문 날짜 중 최근).
+
 ## 진행 중 · 미결
 - Yangzi 문자 번호 임시 변경은 끝남 (12-03 저녁): 사장님 시험 두 번(6:09, 6:22) 뒤 원래 번호(끝 373)로 되돌렸고, 시험 주문은 사본(`data/deleted-test-orders-2026-12-03*.json`)을 뜬 뒤 지움. 지금 Sushi 최근 주문은 Nippon 537641 하나.
 - **거래처 답장이 갈 곳** — 사장님 결정 대기. 지금은 보내는 메일함으로 감(Reply-To 설정 안 함). 문자 답장은 Crew가 못 읽음.
