@@ -68,7 +68,7 @@ import {
 ClipboardList, } from "lucide-react";
 import type { Notice, ShiftTimesheet, ShoppingItem, ActiveShoppingListItem, StorageItem, ActiveStorageListItem, StorageUnit, Store } from "@shared/schema";
 import { CARD_SHADOW, OrderingPanel } from "@/pages/admin/Ordering";
-import { Badge, MyHours, OrdersToday, orderStores } from "./HomeCards";
+import { Badge, MyHours, OrdersToday, dur, orderStores } from "./HomeCards";
 import { getPayrollCycleStart, getPayrollCycleEnd, shiftDate } from "@shared/payrollCycle";
 import { storeColorFor } from "@shared/storeColors";
 
@@ -1606,6 +1606,9 @@ export function HomeTab({ session, onEditProfile, onOpenPoll, onOpenOrder }: { s
 
 // ── Week Row ──────────────────────────────────────────────────────────────────
 
+/** Hours the way Home says them: "6 h", "5 h 30 min". */
+const hoursLabel = (h: number) => dur(Math.round(h * 60));
+
 
 function WeekRow({ day, today, employeeId, onSubmitted, openCycleStart }: { day: DayData; today: string; employeeId: string; onSubmitted: () => void; openCycleStart: string }) {
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -1622,74 +1625,48 @@ function WeekRow({ day, today, employeeId, onSubmitted, openCycleStart }: { day:
   // Allow logging past shifts within the current open payroll cycle.
   const canLogPast = isPast && hasShift && anyMissing && day.date >= openCycleStart;
 
+  const dayName = abbr.charAt(0) + abbr.slice(1).toLowerCase();
+  const ts = allSubmitted ? day.timesheets?.[0] ?? day.timesheet : null;
+  const ring = isToday ? "0 0 0 2px #222222" : undefined; // today: a dark outline, not a colour wash
+
   return (
     <>
-      <div
-        className={`flex items-center gap-3 px-3 py-3 ${isToday ? "bg-primary/5 dark:bg-primary/10 rounded-md" : ""} ${canLogPast ? "cursor-pointer hover-elevate rounded-md" : ""}`}
-        onClick={canLogPast ? () => setDrawerOpen(true) : undefined}
-        data-testid={canLogPast ? `row-log-past-${day.date}` : undefined}
-      >
-        {/* Day label */}
-        <div className={`flex flex-col items-center w-10 shrink-0 ${
-          isToday ? "text-primary" : isPast ? "text-muted-foreground" : "text-muted-foreground/40"
-        }`}>
-          <span className="text-[10px] font-medium uppercase tracking-wide">{abbr}</span>
-          <span className={`text-lg font-bold leading-tight ${isToday ? "text-primary" : ""}`}>{num}</span>
+      {!hasShift ? (
+        <div className="flex items-center gap-3 rounded-[16px] bg-[#f7f7f7] px-4 py-2.5" style={{ boxShadow: ring }} data-testid={`row-day-${day.date}`}>
+          <span className="w-14 shrink-0 whitespace-nowrap text-[14px] font-semibold text-[#6a6a6a]">{dayName} {num}</span>
+          <span className="flex-1 text-[14px] text-[#b0b0b0]">Day off</span>
+          {isToday && <span className="text-[12px] font-semibold text-[#222222]">Today</span>}
         </div>
+      ) : (
+        <div
+          role={canLogPast ? "button" : undefined}
+          className={`flex items-center gap-3 rounded-[20px] bg-white px-4 py-3.5 ${canLogPast ? "cursor-pointer transition-transform active:scale-[0.98] motion-reduce:transition-none" : ""}`}
+          style={{ boxShadow: ring ? `${ring}, ${CARD_SHADOW}` : CARD_SHADOW }}
+          onClick={canLogPast ? () => setDrawerOpen(true) : undefined}
+          data-testid={canLogPast ? `row-log-past-${day.date}` : `row-day-${day.date}`}
+        >
+          <div className="flex w-11 shrink-0 flex-col items-center">
+            <span className="text-[12px] font-semibold text-[#6a6a6a]">{isToday ? "Today" : dayName}</span>
+            <span className="text-[22px] font-bold leading-tight text-[#222222]">{num}</span>
+          </div>
 
-        {/* Shift info — one line per shift, coloured by store */}
-        <div className="flex-1 min-w-0">
-          {hasShift ? (
-            <div className="flex flex-col gap-1">
-              {shifts.map(s => (
-                <div key={s.id} className="flex items-center gap-2">
-                  <span
-                    className="inline-block w-2 h-2 rounded-full shrink-0"
-                    style={{ background: s.storeColor ?? "#6a6a6a" }}
-                    aria-label={s.storeName ?? ""}
-                  />
-                  <span className={`font-semibold text-sm tabular-nums ${
-                    !isToday && isPast ? "text-muted-foreground" :
-                    !isToday && !isPast ? "" : ""
-                  }`} style={{ color: s.storeColor ?? undefined }}>
-                    {s.startTime} – {s.endTime}
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    {calcHours(s.startTime, s.endTime).toFixed(1)}h
-                  </span>
-                  {s.storeName && (
-                    <span className="text-[10px] uppercase tracking-wide text-muted-foreground ml-auto">
-                      {s.storeName}
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground/40 italic">Day off</p>
-          )}
-        </div>
-
-        {/* Status badge / Log prompt */}
-        <div className="shrink-0">
-          {allSubmitted && (day.timesheets?.[0] || day.timesheet) && (() => {
-            const ts = day.timesheets?.[0] ?? day.timesheet!;
-            const st = STATUS_STYLE[ts.status] ?? STATUS_STYLE.PENDING;
-            return (
-              <div className={`flex items-center gap-1 rounded-md px-2 py-1 ${st.bg}`}>
-                <CheckCircle2 className={`h-3 w-3 ${st.text}`} />
-                <span className={`text-xs font-medium ${st.text}`}>{st.label.split(" ")[0]}</span>
+          {/* one line per shift; the dot is the store's colour */}
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+            {shifts.map(s => (
+              <div key={s.id} className="min-w-0">
+                <p className={`text-[17px] font-semibold tabular-nums leading-snug ${isPast ? "text-[#6a6a6a]" : "text-[#222222]"}`}>{s.startTime} – {s.endTime}</p>
+                <p className="flex items-center gap-1.5 text-[13px] text-[#6a6a6a]">
+                  <span className="inline-block h-2 w-2 shrink-0 rounded-full" style={{ background: s.storeColor ?? "#6a6a6a" }} />
+                  {[s.storeName, hoursLabel(calcHours(s.startTime, s.endTime))].filter(Boolean).join(" · ")}
+                </p>
               </div>
-            );
-          })()}
-          {canLogPast && (
-            <span className="text-xs text-primary font-medium">Log</span>
-          )}
-          {hasShift && !allSubmitted && !isPast && (
-            <span className="text-xs text-muted-foreground/40">–</span>
-          )}
+            ))}
+          </div>
+
+          {ts && <Badge kind={ts.status in STATUS_STYLE ? ts.status : "PENDING"} />}
+          {canLogPast && <span className="shrink-0 rounded-full bg-[#ef4444]/10 px-2.5 py-1 text-[12px] font-semibold text-[#ef4444]">Log hours</span>}
         </div>
-      </div>
+      )}
 
       {canLogPast && (() => {
         // Reuse the polished TimesheetDrawer (the same sheet used on the
@@ -1719,7 +1696,7 @@ function WeekRow({ day, today, employeeId, onSubmitted, openCycleStart }: { day:
 
 // ── Tab: Schedule ─────────────────────────────────────────────────────────────
 
-function ScheduleTab({ session }: { session: Session }) {
+export function ScheduleTab({ session }: { session: Session }) {
   const today = getTodayStr();
   const [weekStart, setWeekStart] = useState(() => getMondayStr(today));
   const openCycleStart = getPayrollCycleStart(today); // start of current open payroll cycle
@@ -1748,83 +1725,45 @@ function ScheduleTab({ session }: { session: Session }) {
   const submitted = days.reduce((sum, d) => sum + (d.timesheets?.length ?? (d.timesheet ? 1 : 0)), 0);
   const shiftDays = days.filter(d => (d.shifts?.length ?? (d.shift ? 1 : 0)) > 0);
 
-  const A = {
-    font: "'Airbnb Cereal VF', Circular, -apple-system, system-ui, 'Helvetica Neue', sans-serif",
-    shadow: "rgba(0,0,0,0.02) 0px 0px 0px 1px, rgba(0,0,0,0.04) 0px 2px 6px, rgba(0,0,0,0.1) 0px 4px 8px",
-  };
+  const FONT = "'Airbnb Cereal VF', Circular, -apple-system, system-ui, Roboto, 'Helvetica Neue', sans-serif";
+  const arrow = "flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#f2f2f2] text-[#222222] transition-transform active:scale-95 motion-reduce:transition-none";
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20, padding: "20px 16px", background: "#ffffff", minHeight: "100%", fontFamily: A.font }}>
-      {/* Header */}
+    <div className="flex flex-col gap-6 px-4 pb-8 pt-5 text-[#222222]" style={{ background: "#ffffff", minHeight: "100%", fontFamily: FONT }}>
       <div>
-        <h2 style={{ fontSize: 22, fontWeight: 700, color: "#222222", letterSpacing: "-0.44px", lineHeight: 1.18 }}>My Schedule</h2>
-        <p style={{ fontSize: 13, color: "#6a6a6a", marginTop: 3 }}>Your weekly shift roster</p>
+        <p className="text-[13px] text-[#6a6a6a]">Your weekly shift roster</p>
+        <h2 className="text-[26px] font-bold leading-tight tracking-[-0.44px]">My schedule</h2>
       </div>
 
-      {/* Week navigation */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-        <button
-          type="button"
-          data-testid="button-prev-week"
-          onClick={() => setWeekStart(s => addDays(s, -7))}
-          style={{ width: 36, height: 36, borderRadius: "50%", background: "#f2f2f2", border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
-        >
-          <ChevronLeft style={{ width: 16, height: 16, color: "#222222" }} />
-        </button>
-        <span style={{ fontSize: 14, fontWeight: 600, color: "#222222" }}>{fmtWeekRange(weekStart)}</span>
-        <button
-          type="button"
-          data-testid="button-next-week"
-          onClick={() => setWeekStart(s => addDays(s, 7))}
-          style={{ width: 36, height: 36, borderRadius: "50%", background: "#f2f2f2", border: "none", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
-        >
-          <ChevronRight style={{ width: 16, height: 16, color: "#222222" }} />
-        </button>
+      {/* Week switcher, with the week's summary under it */}
+      <div className="rounded-[20px] bg-white px-3 py-3" style={{ boxShadow: CARD_SHADOW }}>
+        <div className="flex items-center justify-between gap-2">
+          <button type="button" aria-label="Previous week" data-testid="button-prev-week" onClick={() => setWeekStart(s => addDays(s, -7))} className={arrow}><ChevronLeft className="h-5 w-5" /></button>
+          <span className="text-[17px] font-semibold" data-testid="text-week-range">{fmtWeekRange(weekStart)}</span>
+          <button type="button" aria-label="Next week" data-testid="button-next-week" onClick={() => setWeekStart(s => addDays(s, 7))} className={arrow}><ChevronRight className="h-5 w-5" /></button>
+        </div>
+        {!isLoading && weekData?.published && totalShiftCount > 0 && (
+          <div className="mt-3 flex items-center justify-between gap-2 border-t border-black/[0.07] px-1 pt-3" data-testid="text-week-summary">
+            <span className="text-[14px] text-[#6a6a6a]"><b className="font-semibold text-[#222222]">{totalShiftCount}</b> {totalShiftCount === 1 ? "shift" : "shifts"} · <b className="font-semibold text-[#222222]">{hoursLabel(totalHours)}</b> total</span>
+            <span className="shrink-0 rounded-full px-2.5 py-1 text-[12px] font-semibold" style={submitted >= totalShiftCount ? { background: "#EAF3DE", color: "#27500A" } : { background: "#FAEEDA", color: "#633806" }}>{submitted}/{totalShiftCount} submitted</span>
+          </div>
+        )}
       </div>
 
-      {/* Summary strip */}
-      {!isLoading && weekData?.published && totalShiftCount > 0 && (
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px 16px", borderRadius: 8, border: "1px solid #c1c1c1" }}>
-          <span style={{ fontSize: 13, color: "#6a6a6a" }}>
-            <span style={{ fontWeight: 600, color: "#222222" }}>{totalShiftCount}</span> shifts ·{" "}
-            <span style={{ fontWeight: 600, color: "#222222" }}>{totalHours.toFixed(1)}h</span> total
-          </span>
-          <span style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: "#6a6a6a" }}>
-            <CheckCircle2 style={{ width: 14, height: 14, color: submitted >= totalShiftCount ? "#222222" : "#ef4444" }} />
-            {submitted}/{totalShiftCount} submitted
-          </span>
-        </div>
-      )}
+      {isLoading && <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-[#b0b0b0]" /></div>}
 
-      {/* Loading */}
-      {isLoading && (
-        <div style={{ display: "flex", justifyContent: "center", padding: "48px 0" }}>
-          <Loader2 style={{ width: 24, height: 24, color: "#6a6a6a", animation: "spin 1s linear infinite" }} className="animate-spin" />
-        </div>
-      )}
-
-      {/* Not published */}
       {!isLoading && !weekData?.published && (
-        <div style={{ background: "#ffffff", borderRadius: 20, padding: "40px 20px", textAlign: "center", boxShadow: A.shadow }}>
-          <CalendarDays style={{ width: 32, height: 32, color: "#c1c1c1", margin: "0 auto 8px" }} />
-          <p style={{ fontWeight: 600, fontSize: 15, color: "#222222", marginBottom: 4 }}>Roster not published yet</p>
-          <p style={{ fontSize: 13, color: "#6a6a6a" }}>Check back once the manager publishes the week's roster.</p>
+        <div className="rounded-[20px] bg-white px-5 py-10 text-center" style={{ boxShadow: CARD_SHADOW }}>
+          <CalendarDays className="mx-auto mb-2 h-8 w-8 text-[#c1c1c1]" />
+          <p className="mb-1 text-[16px] font-semibold">Roster not published yet</p>
+          <p className="text-[13px] text-[#6a6a6a]">Check back once the manager publishes the week's roster.</p>
         </div>
       )}
 
-      {/* Days list */}
       {!isLoading && weekData?.published && (
-        <div style={{ background: "#ffffff", borderRadius: 20, boxShadow: A.shadow, overflow: "hidden" }}>
-          {days.map((day, i) => (
-            <div key={day.date} style={{ borderTop: i === 0 ? "none" : "1px solid #c1c1c1" }}>
-              <WeekRow
-                day={day}
-                today={today}
-                employeeId={session.id}
-                onSubmitted={() => qc.invalidateQueries({ queryKey: weekQK })}
-                openCycleStart={openCycleStart}
-              />
-            </div>
+        <div className="flex flex-col gap-2.5">
+          {days.map(day => (
+            <WeekRow key={day.date} day={day} today={today} employeeId={session.id} onSubmitted={() => qc.invalidateQueries({ queryKey: weekQK })} openCycleStart={openCycleStart} />
           ))}
         </div>
       )}
