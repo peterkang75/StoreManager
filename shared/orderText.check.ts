@@ -8,10 +8,10 @@ assert.equal(orderText({ store: "Sushime Kogarah", acc: "00040", items, note: nu
 assert.equal(orderText({ store: "Sushime Kogarah", acc: " ", items: items.slice(0, 1), note: " before 10am " }),
   "Sushime Kogarah\n\n2 x SUSHI RICE 20KG (code AE10260)\n\nNote: before 10am\n\nNo need to reply. If there is any problem with this order, please reply to this email.");
 assert.equal(orderText({ store: "Sushime Kogarah", acc: "SUIME", items, note: "thanks", sms: true }),
-  "Sushime Kogarah (Acc SUIME)\n2 x SUSHI RICE 20KG (AE10260)\n10 x CTN NORI 100S\nNote: thanks\nThis number cannot receive replies. If there is any problem with this order, please contact Sushime Kogarah directly.");
+  "Sushime Kogarah (Acc SUIME)\n\n2 x SUSHI RICE 20KG (AE10260)\n10 x CTN NORI 100S\n\nNote: thanks\n\nThis number cannot receive replies. If there is any problem with this order, please contact Sushime Kogarah directly.");
 const wa = "https://chat.whatsapp.com/AbC123";
 assert.ok(orderText({ store: "S", acc: null, items, note: null, whatsapp: wa }).endsWith("\n\nNo need to reply. If you have any question about this order, please message us on WhatsApp: https://chat.whatsapp.com/AbC123"));
-assert.ok(orderText({ store: "S", acc: null, items, note: null, sms: true, whatsapp: wa }).endsWith("\nThis number cannot receive replies. Questions about this order: WhatsApp https://chat.whatsapp.com/AbC123"));
+assert.ok(orderText({ store: "S", acc: null, items, note: null, sms: true, whatsapp: wa }).endsWith("10 x CTN NORI 100S\n\nThis number cannot receive replies.\n\nQuestions about this order: WhatsApp\nhttps://chat.whatsapp.com/AbC123"));
 assert.ok(!/reply here|reply to this number/i.test(orderText({ store: "S", acc: null, items, note: null, sms: true }))); // a text never invites a reply
 assert.equal(whatsappLink(" https://chat.whatsapp.com/AbC123 "), wa);
 assert.equal(whatsappLink("https://wa.me/61400000000"), "https://wa.me/61400000000");
