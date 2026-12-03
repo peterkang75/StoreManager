@@ -5,9 +5,11 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { AdminLayout } from "@/components/layouts/AdminLayout";
 
-type Row = { kind: "match" | "differs" | "crew_only" | "site_only"; date: string; no: string | null; total: number | null; siteStatus: string | null; crewId: string | null; sentBy: string | null; channel: string | null; diffs: string[] };
+type Row = { kind: "match" | "differs" | "crew_only" | "site_only"; date: string; no: string | null; total: number | null; est: number | null; siteStatus: string | null; crewId: string | null; sentBy: string | null; channel: string | null; diffs: string[] };
 type Site = { site: string; supplierId: string; supplierName: string; hasLogin: boolean; loginPaused: boolean; checkedAt: string | null; from: string | null; busy: boolean; error: string | null; rows: Row[] };
 
+// their total against Crew's own sum for that order, with the gap when they differ
+const money = (r: Row) => (r.total == null || r.est == null ? "" : ` (Crew expected $${r.est.toFixed(2)}${Math.abs(r.total - r.est) >= 0.01 ? `, ${r.total > r.est ? "+" : "−"}$${Math.abs(r.total - r.est).toFixed(2)}` : ""})`);
 const day = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short" });
 
 /** Owner only: each website supplier's own order history against the orders recorded in Crew (last 14 days). */
@@ -46,10 +48,15 @@ export function OrderWatch({ storeId, open = false }: { storeId: string; open?: 
               </div>
               {s.loginPaused && <p className="text-xs text-destructive">Login failed twice, so logins to this site are paused. Check the saved login in Settings, then resume.</p>}
               {s.error && <p className="text-xs text-destructive">Last read failed: {s.error}</p>}
+              {s.rows.filter(r => r.kind === "match").map((r, i) => (
+                <p key={`m${i}`} className="text-xs leading-snug text-muted-foreground" data-testid={`watch-match-${r.no}`}>
+                  ✓ {day(r.date)}{r.no ? ` · ${r.no}` : ""}{r.total != null ? ` · $${r.total.toFixed(2)}` : ""}{money(r)}{r.siteStatus ? ` · ${r.siteStatus}` : ""}{r.sentBy ? ` · ${r.sentBy}` : ""}
+                </p>
+              ))}
               {odd.map((r, i) => (
                 <p key={i} className="text-xs leading-snug text-amber-700 dark:text-amber-300">
                   {r.kind === "site_only" ? "On their website, not recorded here" : r.kind === "crew_only" ? "Recorded here, not on their website" : "Differs from what was sent"}
-                  {": "}{day(r.date)}{r.no ? ` · ${r.no}` : ""}{r.total != null ? ` · $${r.total.toFixed(2)}` : ""}{r.siteStatus ? ` · ${r.siteStatus}` : ""}{r.sentBy ? ` · ${r.sentBy}` : ""}
+                  {": "}{day(r.date)}{r.no ? ` · ${r.no}` : ""}{r.total != null ? ` · $${r.total.toFixed(2)}` : ""}{money(r)}{r.siteStatus ? ` · ${r.siteStatus}` : ""}{r.sentBy ? ` · ${r.sentBy}` : ""}
                   {r.diffs.length > 0 && <span className="block text-[11px]">{r.diffs.join("; ")}</span>}
                 </p>
               ))}

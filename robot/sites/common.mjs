@@ -109,7 +109,8 @@ export async function pressOrder(site, page, job, ask, step = async () => {}) {
     if (!pressed) throw new Error("The order script ended without pressing the order button");
     return { pressed, placed: !!r.orderNo, orderNo: r.orderNo ?? null, total: r.total ?? null, delivery: r.delivery ?? null, message: r.message ?? null };
   } catch (e) {
-    return { pressed, placed: false, orderNo: null, total: null, delivery: null, message: String(e?.message ?? e).split("\n")[0].slice(0, 300) };
+    // e.todo: what the person should do in Crew about it, when the script knows better than the general advice
+    return { pressed, placed: false, orderNo: null, total: null, delivery: null, message: String(e?.message ?? e).split("\n")[0].slice(0, 300), todo: e?.todo ?? null };
   }
 }
 

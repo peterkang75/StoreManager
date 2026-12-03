@@ -70,10 +70,11 @@ async function runJob(ctx, job, getLogin) {
     // what Crew compares with its own prices; sold-out lines are left out and the rest still goes ahead
     const extra = { cart: await site.readCart(page).catch(() => []), unavailable: unavailable.map(l => l.code) };
     if (job.autoPlace && site.place) {
+      const cartScreenshot = await snap(); // the cart as it stood before the order button (kept next to the confirmation picture)
       const p = await pressOrder(site, page, job, async () => (await crew(`/api/robot/orders/${job.id}/pressing`)).go === true, stepGate(site, page, job, snap));
       // not pressed: nothing was ordered and the cart is full — a person finishes on the supplier's site (red band "In cart")
-      if (!p.pressed) return { ok: true, message: [`Not ordered by the robot: ${p.message}. The items are in the supplier cart — order on their site`, soldOut].filter(Boolean).join("; "), screenshot: await snap(), ...extra };
-      return { ...p, message: [p.message, soldOut].filter(Boolean).join("; ") || null, screenshot: await snap() };
+      if (!p.pressed) return { ok: true, message: [`NOT ordered — ${p.message}. Nothing was sent; the items are in the supplier cart. ${p.todo ?? 'Press "Try robot again", or Cancel to take the items back out.'}`, soldOut].filter(Boolean).join("; "), screenshot: await snap(), ...extra };
+      return { ...p, message: [p.message, soldOut].filter(Boolean).join("; ") || null, screenshot: await snap(), cartScreenshot };
     }
     return { ok: true, message: soldOut, screenshot: await snap(), ...extra };
   } catch (e) {
@@ -265,7 +266,7 @@ if (cmd === "login") {
         try { r = await runJob(ctx, job, loginFor(`/api/robot/orders/${job.id}/login`, job.site)); } finally { await ctx.close().catch(() => {}); }
         // once the order button was pressed the order has its own way back (never the retry path)
         const back = r.pressed
-          ? await crew(`/api/robot/orders/${job.id}/placed`, { placed: !!r.placed, orderNo: r.orderNo, total: r.total, delivery: r.delivery, message: r.message ?? null, screenshot: r.screenshot ?? null })
+          ? await crew(`/api/robot/orders/${job.id}/placed`, { placed: !!r.placed, orderNo: r.orderNo, total: r.total, delivery: r.delivery, message: r.message ?? null, screenshot: r.screenshot ?? null, cartScreenshot: r.cartScreenshot ?? null })
           : await crew(`/api/robot/orders/${job.id}/result`, { ok: r.ok, placed: false, final: !!r.final, message: r.message ?? null, screenshot: r.screenshot ?? null, cart: r.cart, unavailable: r.unavailable });
         log("→", back.status, r.message ?? "");
         continue;

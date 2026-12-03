@@ -69,7 +69,8 @@ for (const name of Object.keys(SITES)) {
 // Nippon: the real checkout page as saved on 3 Dec (no site contacted) — the boxes are found, delivery ticked, the comment read back
 if (has("nippon-checkout.html")) {
   const at = await SITES.nippon.setNote(await saved(() => "nippon-checkout.html"), "Test order, Please cancel");
-  assert.deepEqual([at.ship, at.comment, at.lines, at.total], ["advanced|7", "Test order, Please cancel", [{ code: "AB70013", qty: 1 }], "$15.50"]);
+  assert.deepEqual([at.ship, at.comment], ["advanced|7", "Test order, Please cancel"]);
+  assert.ok(at.lines.length > 0 && at.lines.every(l => l.code && l.qty > 0)); assert.match(at.total, /^\$\d/); // the page is overwritten by every real order
   assert.match(at.delivery, /^\d\d-\d\d-\d{4}$/);
   console.log("nippon checkout page ok:", JSON.stringify(at));
 }
@@ -102,7 +103,9 @@ if (has("nippon-checkout.html")) {
   assert.deepEqual(ok.seen, ['Checkout is ready: AB70013×1 · total $15.50 · delivery 04-12-2026 · comment "Test order, Please cancel"']);
   const none = { pressed: 0, posted: null }, pick = ({ pressed, posted }) => ({ pressed, posted });
   const other = await run({ note: "Please deliver Friday" }); // any order but the agreed test: refused before anything
-  assert.match(other.err, /only agreed to one test order/); assert.deepEqual(pick(other), none);
+  assert.match(other.err, /allows test orders only for now, and the note of this order reads "Please deliver Friday"/); assert.deepEqual(pick(other), none);
+  const dots = await run({ note: "test order. please cancel." }); // the owner's own punctuation: same words, so it goes — written the way Nippon asked
+  assert.deepEqual([dots.r?.orderNo, dots.pressed, dots.seen[0].includes('comment "Test order, Please cancel"')], ["536999", 1, true]);
   const nobox = await run({ box: "" }); // no comment box: nothing pressed
   assert.match(nobox.err, /expected one order comment box, found 0/); assert.deepEqual(pick(nobox), none);
   const cut = await run({ box: `<textarea name="comments" maxlength="10"></textarea>` }); // the site shortened the comment: nothing pressed

@@ -7,6 +7,24 @@ export type CrewOrder = { id: string; date: string; no: string | null /* supplie
 export type WatchRow = { kind: "match" | "differs" | "crew_only" | "site_only"; crew?: CrewOrder; site?: SiteOrder; diffs?: string[] };
 
 const norm = (c: string) => c.trim().toUpperCase();
+
+/**
+ * A database time as a full ISO time. Order times are stored without a zone (they are UTC) and come out of the
+ * database as bare text ("2026-12-03 04:11:08"), which a browser would read as its own local time — 11 hours off in Sydney.
+ */
+export function utcIso(v: unknown): string | null {
+  if (v == null || v === "") return null;
+  if (v instanceof Date) return v.toISOString();
+  const s = String(v).trim().replace(" ", "T");
+  const d = new Date(/([zZ]|[+-]\d\d(:?\d\d)?)$/.test(s) ? s.replace(/([+-]\d\d)$/, "$1:00") : `${s}Z`);
+  return isNaN(d.getTime()) ? null : d.toISOString();
+}
+
+/** Two notes are the same wording: case, punctuation and extra spaces do not count ("Test order. please cancel" = "Test order, Please cancel"). */
+export const sameWords = (a: string | null | undefined, b: string | null | undefined) => {
+  const f = (s: string | null | undefined) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return f(a) === f(b);
+};
 const dayGap = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86400000;
 
 /** What differs between two orders, by supplier code. Empty = the same order. */

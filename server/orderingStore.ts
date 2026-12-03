@@ -9,6 +9,7 @@ import { buildReminders, reminderSql } from "@shared/orderReminder";
 import { orderText } from "@shared/orderText";
 import { seal, unseal } from "./gmailInbox";
 import { robotSiteFor, robotSite, robotSiteOf } from "@shared/orderRobot";
+import { utcIso } from "@shared/orderWatch";
 import { staffToOrder, orderToStaff, invoiceToStaff, priceToStaff, type UnitConv } from "@shared/orderUnits";
 
 // Ordering stage C-1/2: per store, how much of each product is used a week in
@@ -470,6 +471,16 @@ export async function robotResult(id: string, r: { ok: boolean; placed?: boolean
   return ((res.rows ?? res)[0]?.status as string | undefined) ?? null;
 }
 
+/**
+ * The supplier cancelled an order that had gone out (any way it was sent): it stops waiting for an invoice and no longer
+ * counts as "last ordered" — every such rule reads status 'sent'. The reason is kept on the order.
+ */
+export async function supplierCancelled(storeId: string, id: string, reason: string) {
+  const r: any = await db.execute(sql`UPDATE purchase_orders SET status = 'cancelled', error = ${`Cancelled by supplier: ${reason}`}, last_alert_at = NULL
+    WHERE id = ${id} AND store_id = ${storeId} AND status = 'sent' AND invoice_id IS NULL RETURNING id`);
+  return (r.rows ?? r).length > 0;
+}
+
 /** A person closes a robot order: placed it on the site, hand it back to the robot, or cancel (with why). */
 export async function resolveRobotOrder(storeId: string, id: string, action: "placed" | "retry" | "cancel" | "cleared", reason: string | null) {
   const r: any = await db.execute(
@@ -605,7 +616,9 @@ export async function recentOrders(storeId: string, withPrices = false, limit = 
   await autoMatch(storeId);
   const orders: any[] = ((await db.execute(sql`
     SELECT o.id, o.supplier_id, s.name AS supplier_name, o.status, o.channel, o.to_email, o.subject, o.error, o.sent_at, o.created_at, o.robot_shot, o.note, o.robot_note,
-           o.supplier_order_no, o.supplier_delivery, o.placed_shot, o.step_text, o.step_shot, o.step_go,
+           o.supplier_order_no, o.supplier_delivery, o.supplier_total, o.placed_shot, o.step_text, o.step_shot, o.step_go,
+           (SELECT sum(l.qty * (SELECT x.unit_price FROM product_prices x WHERE x.product_id = l.product_id AND x.store_id = o.store_id AND x.unit_price IS NOT NULL ORDER BY x.price_date DESC LIMIT 1))
+              FROM purchase_order_lines l WHERE l.order_id = o.id AND l.qty > 0) AS crew_estimate,
            o.invoice_id, o.match_mode, i.invoice_number, i.invoice_date, i.amount AS invoice_amount,
            coalesce(nullif(e.nickname, ''), e.first_name) AS sent_by_name
     FROM purchase_orders o JOIN suppliers s ON s.id = o.supplier_id LEFT JOIN employees e ON e.id = o.sent_by
@@ -617,8 +630,10 @@ export async function recentOrders(storeId: string, withPrices = false, limit = 
     out.push({ id: o.id, supplierId: o.supplier_id, supplierName: o.supplier_name, status: o.status, channel: o.channel, toEmail: o.to_email,
       subject: o.subject, error: o.error, robotNote: o.robot_note, robotShot: o.robot_shot, note: o.note,
       supplierOrderNo: o.supplier_order_no ?? null, supplierDelivery: o.supplier_delivery ?? null, placedShot: o.placed_shot ?? null,
+      // what the supplier's site charged against Crew's own sum (order lines × latest invoice price) — prices are the owner's business
+      ...(withPrices ? { supplierTotal: o.supplier_total == null ? null : Number(o.supplier_total), crewEstimate: o.crew_estimate == null ? null : Number(o.crew_estimate) } : {}),
       // the robot is waiting for the owner at this step (sites still being tried)
-      step: ["working", "placing"].includes(o.status) && o.step_text && o.step_go == null ? { text: o.step_text as string, shot: (o.step_shot as string | null) ?? null } : null, sentAt: o.sent_at, createdAt: o.created_at, sentByName: o.sent_by_name,
+      step: ["working", "placing"].includes(o.status) && o.step_text && o.step_go == null ? { text: o.step_text as string, shot: (o.step_shot as string | null) ?? null } : null, sentAt: utcIso(o.sent_at), createdAt: utcIso(o.created_at), sentByName: o.sent_by_name,
       invoice: o.invoice_id ? { id: o.invoice_id, number: o.invoice_number, date: o.invoice_date, ...(withPrices ? { amount: Number(o.invoice_amount) } : {}), mode: o.match_mode } : null,
       check: c.check, lines: c.lines });
   }

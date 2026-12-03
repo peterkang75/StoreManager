@@ -24,7 +24,7 @@ import { fetchLinkedPdfs, backfillLinkedPdfs } from "./linkedPdf";
 import { gmailConfigured, gmailAuthUrl, gmailCallback, gmailDisconnect, gmailStatus, pollGmail, startGmailPoll, backfillGmail, claimMessageId } from "./gmailInbox";
 import { registerRobotWatch, claimCheck, siteLocked, siteOfOrder, cartNotes, resumeLogin } from "./robotWatch";
 import { robotSiteOf } from "@shared/orderRobot";
-import { orderingSheet, orderingPerms, pinItem, setPhoto, queueRobotOrder, previewOrderSms, sendOrderSms, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, setAutoPlace, setRobotStaff, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, setOrderMin, setOrderIdent, retryOrder, orderReminder, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
+import { orderingSheet, orderingPerms, pinItem, setPhoto, queueRobotOrder, previewOrderSms, sendOrderSms, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, supplierCancelled, setAutoPlace, setRobotStaff, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, setOrderMin, setOrderIdent, retryOrder, orderReminder, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
 import { sendPlainEmail } from "./mailer";
 import { whatsappLink } from "@shared/orderText";
 import {
@@ -4716,8 +4716,8 @@ export async function registerRoutes(
   app.put("/api/ordering/:storeId/orders/:orderId/resolve", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
     const action = req.body?.action, reason = typeof req.body?.reason === "string" ? req.body.reason.trim().slice(0, 300) : "";
-    if (!["placed", "retry", "cancel", "cleared"].includes(action) || (action === "cancel" && !reason)) return res.status(400).json({ error: "action placed|retry|cancel|cleared (cancel needs a reason)" });
-    try { (await resolveRobotOrder(req.params.storeId, req.params.orderId, action, reason || null)) ? res.json({ ok: true }) : res.status(409).json({ error: "This order can't be changed now" }); }
+    if (!["placed", "retry", "cancel", "cleared", "supplier_cancelled"].includes(action) || (["cancel", "supplier_cancelled"].includes(action) && !reason)) return res.status(400).json({ error: "action placed|retry|cancel|cleared|supplier_cancelled (cancelling needs a reason)" });
+    try { (action === "supplier_cancelled" ? await supplierCancelled(req.params.storeId, req.params.orderId, reason) : await resolveRobotOrder(req.params.storeId, req.params.orderId, action, reason || null)) ? res.json({ ok: true }) : res.status(409).json({ error: "This order can't be changed now" }); }
     catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
   app.put("/api/ordering/:storeId/robot-staff", async (req: Request, res: Response) => {

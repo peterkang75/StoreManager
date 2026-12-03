@@ -23,7 +23,7 @@ type Item = {
 type SupplierBlock = { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; prevOrderDate: string | null; items: Item[] };
 type Check = "pending" | "match" | "diff" | "no_items" | "unmatched";
 type CheckLine = { name: string; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null };
-type SentOrder = { id: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "placing" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot" | "sms"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null; supplierOrderNo: string | null; supplierDelivery: string | null; placedShot: string | null; step: { text: string; shot: string | null } | null;
+type SentOrder = { id: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "placing" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot" | "sms"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null; supplierOrderNo: string | null; supplierDelivery: string | null; supplierTotal?: number | null; crewEstimate?: number | null; placedShot: string | null; step: { text: string; shot: string | null } | null;
   sentAt: string | null; createdAt: string; sentByName: string | null; check: Check; lines: CheckLine[];
   invoice: { id: string; number: string; date: string; amount?: number; mode: "auto" | "manual" } | null };
 type Sheet = { season: "TERM" | "HOLIDAY"; weekStart: string; today: string; orderName: string | null; suppliers: SupplierBlock[]; robotSeenAt: string | null; perms: { canOrder: boolean; canSetUsage: boolean } };
@@ -85,7 +85,7 @@ const T = {
     robotBtn: "공급처 장바구니에 담기", robotQueued: "로봇에게 맡겼습니다. 몇 분 안에 장바구니에 담깁니다.", robotOff: "주문 로봇이 꺼져 있는 것 같습니다 — 맡겨 두면 켜질 때 담습니다. 급하면 직접 주문하세요.",
     robotPlaceBtn: "로봇으로 주문하기", robotPlaceHelp: "로봇이 공급처 사이트에서 주문까지 넣습니다. 지금은 시험 중이라 사장님이 단계마다 확인합니다. 사이트에서 따로 주문하지 마세요. 문제가 생기면 위쪽 빨간 띠에 안내가 뜹니다.",
     stepTitle: "로봇이 기다리는 중 — 확인해 주세요", stepShot: "지금 로봇 화면 보기", stepGo: "계속", stepStop: "멈춤", stepStaff: "사장님이 단계마다 확인하고 있습니다. 사이트에서 따로 주문하지 마세요.", stepAsk: "로봇을 여기서 멈출까요? 멈추면 남은 주문은 사람이 사이트에서 마무리해야 합니다.",
-    orderNoLbl: "공급처 주문번호", deliveryLbl: "배달", proofShot: "주문 완료 화면",
+    orderNoLbl: "공급처 주문번호", deliveryLbl: "배달", proofShot: "주문 완료 화면", supTotal: "공급처 합계", crewEst: "Crew 예상", supCancel: "공급처가 이 주문을 취소했어요", supCancelAsk: "공급처가 취소한 이유를 짧게 적어 주세요 (꼭 적어 주세요)",
     robotHelp: "로봇은 공급처 장바구니까지만 담습니다. 담긴 뒤 사이트에서 장바구니를 확인하고 주문 버튼을 누른 다음, 여기서 '주문 완료'를 눌러 주세요.",
     flagMore: (n: number, u: string) => `지난번(${n} ${u})보다 훨씬 많음`,
     flagCheaper: (name: string, sup: string, per: string) => `같은 묶음에 더 싼 것: ${name} (${sup}) ${per}`, siteDone: "사이트에서 주문했어요", siteHelp: "공급처 사이트에서 직접 주문한 뒤 버튼을 눌러 기록하세요.",
@@ -131,7 +131,7 @@ const T = {
     robotBtn: "Add to supplier cart", robotQueued: "Handed to the robot. It will be in the cart in a few minutes.", robotOff: "The order robot seems to be off — it will add it when it is back. If urgent, order by hand.",
     robotPlaceBtn: "Order with the robot", robotPlaceHelp: "The robot places the order on the supplier's site. It is still being tried, so the owner checks each step. Do not order on the site yourself. If something goes wrong, the red band at the top will say what to do.",
     stepTitle: "The robot is waiting — please check", stepShot: "See the robot's screen now", stepGo: "Continue", stepStop: "Stop", stepStaff: "The owner is checking each step. Do not order on the site yourself.", stepAsk: "Stop the robot here? A person will then have to finish the order on the supplier's site.",
-    orderNoLbl: "Supplier order no.", deliveryLbl: "delivery", proofShot: "Order confirmation screen",
+    orderNoLbl: "Supplier order no.", deliveryLbl: "delivery", proofShot: "Order confirmation screen", supTotal: "supplier total", crewEst: "Crew expected", supCancel: "Supplier cancelled this order", supCancelAsk: "Why did the supplier cancel it? (required)",
     robotHelp: "Not ordered yet — this only fills the cart on the supplier's site. Then press order on their site and tap 'Ordered on site' here.",
     flagMore: (n: number, u: string) => `Much more than last time (${n} ${u})`,
     flagCheaper: (name: string, sup: string, per: string) => `Cheaper in this group: ${name} (${sup}) ${per}`, siteDone: "I ordered on the site", siteHelp: "Order on the supplier's site yourself, then tap the button to record it.",
@@ -847,7 +847,7 @@ function RecentOrders({ storeId, lang }: { storeId: string; lang: Lang }) {
                 <span className="text-xs text-muted-foreground">{when(o.sentAt ?? o.createdAt)}{o.sentByName ? ` · ${o.sentByName}` : ""}</span>
               </div>
               {o.invoice && <p className="text-xs text-muted-foreground mt-0.5">{t.invoiceLbl} {o.invoice.number} · {o.invoice.date}{o.invoice.amount != null ? ` · $${o.invoice.amount.toFixed(2)}` : ""} · {o.invoice.mode === "manual" ? t.manualLbl : t.autoLbl}</p>}
-              {o.supplierOrderNo && <p className="text-xs text-muted-foreground mt-0.5" data-testid={`text-supplier-order-no-${o.id}`}>{t.orderNoLbl} {o.supplierOrderNo}{o.supplierDelivery ? ` · ${t.deliveryLbl} ${o.supplierDelivery}` : ""}</p>}
+              {o.supplierOrderNo && <p className="text-xs text-muted-foreground mt-0.5" data-testid={`text-supplier-order-no-${o.id}`}>{t.orderNoLbl} {o.supplierOrderNo}{o.supplierDelivery ? ` · ${t.deliveryLbl} ${o.supplierDelivery}` : ""}{o.supplierTotal != null ? ` · ${t.supTotal} $${o.supplierTotal.toFixed(2)}${o.crewEstimate != null ? ` (${t.crewEst} $${o.crewEstimate.toFixed(2)}${Math.abs(o.supplierTotal - o.crewEstimate) >= 0.01 ? `, ${o.supplierTotal > o.crewEstimate ? "+" : "−"}$${Math.abs(o.supplierTotal - o.crewEstimate).toFixed(2)}` : ""})` : ""}` : ""}</p>}
               {o.error && <p className="text-xs text-destructive mt-0.5">{o.error}</p>}
             </button>
             {open === o.id && <OrderCheckDetail storeId={storeId} order={o} lang={lang} />}
@@ -875,6 +875,8 @@ function OrderCheckDetail({ storeId, order: o, lang }: { storeId: string; order:
       {o.placedShot && <a href={o.placedShot} target="_blank" rel="noreferrer" className="ml-3 text-xs underline">{t.proofShot}</a>}
       {o.channel === "robot" && (o.status === "in_cart" || o.status === "failed" || o.status === "cancel_failed") && <ResolveButtons storeId={storeId} order={o} lang={lang} />}
       {o.status === "sent" && o.check === "pending" && <p className="text-xs text-muted-foreground">{t.pendingHelp}</p>}
+      {/* the supplier cancelled it: stop waiting for an invoice, do not count it as ordered */}
+      {o.status === "sent" && !o.invoice && <Button size="sm" variant="outline" onClick={() => resolveOrder(storeId, o.id, "supplier_cancelled", t, toast)} data-testid={`button-order-supplier-cancelled-${o.id}`}>{t.supCancel}</Button>}
       {o.check === "no_items" && <p className="text-xs text-muted-foreground">{t.noItemsHelp}</p>}
       <div className="overflow-x-auto">
         <table className="w-full text-xs">
@@ -909,9 +911,9 @@ function OrderCheckDetail({ storeId, order: o, lang }: { storeId: string; order:
   );
 }
 
-async function resolveOrder(storeId: string, id: string, action: "placed" | "retry" | "cancel" | "cleared", t: (typeof T)[Lang], toast: ReturnType<typeof useToast>["toast"]) {
+async function resolveOrder(storeId: string, id: string, action: "placed" | "retry" | "cancel" | "cleared" | "supplier_cancelled", t: (typeof T)[Lang], toast: ReturnType<typeof useToast>["toast"]) {
   let reason: string | null = null;
-  if (action === "cancel") { reason = window.prompt(t.cancelAsk)?.trim() || null; if (!reason) return; }
+  if (action === "cancel" || action === "supplier_cancelled") { reason = window.prompt(action === "cancel" ? t.cancelAsk : t.supCancelAsk)?.trim() || null; if (!reason) return; }
   try { await apiRequest("PUT", `/api/ordering/${storeId}/orders/${id}/resolve`, { action, reason }); queryClient.invalidateQueries({ queryKey: [`/api/ordering/${storeId}/orders`] }); if (action === "placed") toast({ title: t.placedOk }); }
   catch (e: any) { toast({ title: t.saveFail, description: e?.message, variant: "destructive" }); }
 }

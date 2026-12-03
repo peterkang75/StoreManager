@@ -108,7 +108,7 @@ export async function checkResult(id: string, r: { ok: boolean; message: string 
   return { site: c.site as string, found: orders.length };
 }
 
-type CrewRow = CrewOrder & { storeId: string; supplierId: string; status: string; pressed: boolean; channel: string; sentBy: string | null };
+type CrewRow = CrewOrder & { storeId: string; supplierId: string; status: string; pressed: boolean; channel: string; sentBy: string | null; est: number | null };
 
 /** Crew's orders and the supplier's own list for one site, paired. null = the site has never been read. */
 async function watch(site: string): Promise<{ checkedAt: Date; from: string; rows: (WatchRow & { crew?: CrewRow })[] } | null> {
@@ -121,15 +121,19 @@ async function watch(site: string): Promise<{ checkedAt: Date; from: string; row
     const rows = await q(sql`
       SELECT o.id, o.status, o.channel, o.supplier_order_no, o.place_pressed_at IS NOT NULL AS pressed, e.nickname AS sent_by,
              ((coalesce(o.place_pressed_at AT TIME ZONE 'UTC', o.sent_at, o.created_at) AT TIME ZONE 'UTC') AT TIME ZONE 'Australia/Sydney')::date::text AS day,
-             coalesce((SELECT json_agg(json_build_object('code', l.sku, 'qty', l.qty)) FROM purchase_order_lines l WHERE l.order_id = o.id AND l.qty > 0 AND coalesce(l.sku, '') <> ''), '[]'::json) AS lines
+             coalesce((SELECT json_agg(json_build_object('code', l.sku, 'qty', l.qty)) FROM purchase_order_lines l WHERE l.order_id = o.id AND l.qty > 0 AND coalesce(l.sku, '') <> ''), '[]'::json) AS lines,
+             (SELECT sum(l.qty * (SELECT x.unit_price FROM product_prices x WHERE x.product_id = l.product_id AND x.store_id = o.store_id AND x.unit_price IS NOT NULL ORDER BY x.price_date DESC LIMIT 1))
+                FROM purchase_order_lines l WHERE l.order_id = o.id AND l.qty > 0) AS est
       FROM purchase_orders o LEFT JOIN employees e ON e.id = o.sent_by
-      WHERE o.store_id = ${a.storeId} AND o.supplier_id = ${a.supplierId} AND o.status IN ('sent', 'placing')`);
+      WHERE o.store_id = ${a.storeId} AND o.supplier_id = ${a.supplierId}
+        AND (o.status IN ('sent', 'placing') OR (o.status = 'cancelled' AND o.supplier_order_no IS NOT NULL))`); // a supplier-cancelled order still owns its line on their site
     for (const r of rows) crew.push({ id: r.id, date: r.day, no: r.supplier_order_no, lines: (r.lines ?? []).map((l: any) => ({ code: String(l.code), qty: Number(l.qty) })),
-      storeId: a.storeId, supplierId: a.supplierId, status: r.status, pressed: !!r.pressed, channel: r.channel, sentBy: r.sent_by ?? null });
+      storeId: a.storeId, supplierId: a.supplierId, status: r.status, pressed: !!r.pressed, channel: r.channel, sentBy: r.sent_by ?? null, est: r.est == null ? null : Number(r.est) });
   }
   const siteOrders: SiteOrder[] = (await q(sql`SELECT order_no, order_date::text AS d, total, status, lines FROM supplier_site_orders WHERE site = ${site} AND order_date >= ${from}`))
     .map(r => ({ no: r.order_no, date: r.d, total: r.total == null ? null : Number(r.total), status: r.status, lines: r.lines ?? null }));
-  return { checkedAt: new Date(last.done_at), from, rows: matchOrders(crew, siteOrders, from) as (WatchRow & { crew?: CrewRow })[] };
+  // a supplier-cancelled order is paired only so its line on their site is not called unknown; it is not shown
+  return { checkedAt: new Date(last.done_at), from, rows: (matchOrders(crew, siteOrders, from) as (WatchRow & { crew?: CrewRow })[]).filter(r => r.crew?.status !== "cancelled") };
 }
 
 /**
@@ -165,7 +169,7 @@ export async function watchView(storeId: string) {
       error: st.last_status === "failed" ? st.last_error ?? "Failed" : null,
       rows: (w?.rows ?? []).filter(r => (r.crew ? r.crew.storeId === storeId && r.crew.supplierId === a.supplierId : true) && (r.crew?.date ?? r.site!.date) >= recent)
         .map(r => ({ kind: r.kind, date: r.crew?.date ?? r.site!.date, no: r.site?.no ?? r.crew?.no ?? null, total: r.site?.total ?? null, siteStatus: r.site?.status ?? null,
-          crewId: r.crew?.id ?? null, sentBy: r.crew?.sentBy ?? null, channel: r.crew?.channel ?? null, diffs: r.diffs ?? [] }))
+          est: r.crew?.est ?? null, crewId: r.crew?.id ?? null, sentBy: r.crew?.sentBy ?? null, channel: r.crew?.channel ?? null, diffs: r.diffs ?? [] }))
         .sort((x, y) => y.date.localeCompare(x.date)),
     });
   }
@@ -203,12 +207,12 @@ export async function pressing(id: string) {
 }
 
 /** Result of an order whose button was pressed. Sure (order number read) → sent with its proof; unsure → stays 'placing' for the history check. null = not such an order. */
-export async function placeResult(id: string, r: { placed: boolean; orderNo: string | null; total: number | null; delivery: string | null; shot: string | null; message: string | null }) {
+export async function placeResult(id: string, r: { placed: boolean; orderNo: string | null; total: number | null; delivery: string | null; shot: string | null; cartShot?: string | null; message: string | null }) {
   const sure = r.placed && !!r.orderNo;
   const [o] = await q(sql`UPDATE purchase_orders SET
       status = ${sure ? "sent" : "placing"}, sent_at = CASE WHEN ${sure} THEN now() ELSE sent_at END,
       supplier_order_no = coalesce(${r.orderNo}, supplier_order_no), supplier_total = coalesce(${r.total}, supplier_total), supplier_delivery = coalesce(${r.delivery}, supplier_delivery),
-      placed_shot = coalesce(${r.shot}, placed_shot), last_alert_at = NULL, step_go = coalesce(step_go, false),
+      placed_shot = coalesce(${r.shot}, placed_shot), robot_shot = coalesce(${r.cartShot ?? null}, robot_shot), last_alert_at = NULL, step_go = coalesce(step_go, false),
       error = ${sure ? r.message?.slice(0, 500) ?? null : `The robot pressed the order button but did not finish (${r.message?.slice(0, 300) ?? "no order number seen"}). Look at the supplier's site: if the order is not in their order history, finish it there.`}
     WHERE id = ${id} AND channel = 'robot' AND status = 'placing' RETURNING status`);
   return (o?.status as string | undefined) ?? null;
@@ -262,7 +266,7 @@ export function registerRobotWatch(app: Express, robotOk: (req: Request) => bool
   app.post("/api/robot/orders/:id/pressing", robot(async (req, res) => { res.json({ go: await pressing(req.params.id) }); }));
   app.post("/api/robot/orders/:id/placed", robot(async (req, res) => {
     const b = req.body ?? {};
-    const status = await placeResult(req.params.id, { placed: b.placed === true, orderNo: str(b.orderNo, 60), total: numOrNull(b.total), delivery: str(b.delivery, 60), shot: await saveShot(b.screenshot, "robot-placed"), message: str(b.message) });
+    const status = await placeResult(req.params.id, { placed: b.placed === true, orderNo: str(b.orderNo, 60), total: numOrNull(b.total), delivery: str(b.delivery, 60), shot: await saveShot(b.screenshot, "robot-placed"), cartShot: await saveShot(b.cartScreenshot, "robot-cart"), message: str(b.message) });
     status ? res.json({ status }) : res.status(409).json({ error: "The order button was not pressed for this order" });
   }));
   // a site still being tried: the robot shows a step (with a picture) and asks again every few seconds whether to go on

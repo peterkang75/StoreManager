@@ -45,3 +45,17 @@ assert.deepEqual(loginAfter(0, false), { fails: 1, locked: false });
 assert.deepEqual(loginAfter(1, false), { fails: 2, locked: true });
 assert.deepEqual(loginAfter(1, true), { fails: 0, locked: false });
 console.log("orderWatch ok");
+
+// order times come out of the database as bare UTC text: they must reach the browser with their zone
+import { utcIso, sameWords } from "./orderWatch";
+assert.equal(utcIso("2026-12-03 04:11:08.123"), "2026-12-03T04:11:08.123Z"); // 3:11 pm in Sydney, not 4:11 am
+assert.equal(utcIso("2026-12-03 04:00:38.1+00"), "2026-12-03T04:00:38.100Z");
+assert.equal(utcIso("2026-12-03T15:11:08+11:00"), "2026-12-03T04:11:08.000Z");
+assert.equal(utcIso(new Date("2026-12-03T04:11:08Z")), "2026-12-03T04:11:08.000Z");
+assert.deepEqual([utcIso(null), utcIso(""), utcIso("soon")], [null, null, null]);
+// the test-order note: wording counts, not commas and capitals
+assert.ok(sameWords("Test order. Please cancel.", "Test order, Please cancel"));
+assert.ok(sameWords("  test  ORDER please cancel", "Test order, Please cancel"));
+assert.ok(!sameWords("Test order", "Test order, Please cancel"));
+assert.ok(!sameWords(null, "Test order, Please cancel"));
+console.log("order times + note wording ok");

@@ -2,9 +2,13 @@ import fs from "node:fs";
 import { ensureLogin, go, money, isoDay } from "./common.mjs";
 import { compareCart } from "./check.mjs";
 const BASE = "https://www.nipponfoodsupplies.com.au";
-// Nippon asked (3 Dec 2026) for ONE test order with exactly this comment before regular use; they cancel it.
-// Until they confirm that test, the robot presses Nippon's order button for no other order.
+// Nippon asked (3 Dec 2026) for a test order with this comment before regular use; they cancel it.
+// THE ONE SWITCH: while true, the robot presses Nippon's order button only for an order whose Crew note has these words
+// (case, punctuation and spaces do not count) and it always writes the comment exactly as Nippon asked.
+// Set to false when Nippon gives its final approval — nothing else needs to change.
+export const NIPPON_TEST_ONLY = true;
 export const NIPPON_TEST_NOTE = "Test order, Please cancel";
+const sameWords = (a, b) => { const f = s => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim(); return f(a) === f(b); }; // same rule as shared/orderWatch.ts
 const stop = m => Object.assign(new Error(m), { final: true }); // trying again would only log in again
 // every checkout visit is kept (overwritten) so the script can be fixed from what the site really showed
 const keep = async (page, label) => { try {
@@ -91,17 +95,20 @@ export default {
   },
   /** The final step, pressed once; after that only read. The checkout's own item list must equal the order. */
   async place(page, job, { press, step }) {
-    if (job.note !== NIPPON_TEST_NOTE) throw new Error(`Nippon has only agreed to one test order so far — the comment must be exactly "${NIPPON_TEST_NOTE}"`);
+    if (NIPPON_TEST_ONLY && !sameWords(job.note, NIPPON_TEST_NOTE)) throw Object.assign(
+      new Error(`Nippon allows test orders only for now, and the note of this order reads "${String(job.note ?? "").slice(0, 60)}" instead of "${NIPPON_TEST_NOTE}"`),
+      { todo: `Press Cancel on this order (the robot takes the items back out), then send it again with the note "${NIPPON_TEST_NOTE}". Do not order on Nippon's site.` });
+    const note = NIPPON_TEST_ONLY ? NIPPON_TEST_NOTE : (job.note ?? "");
     const before = new Set((await listOrders(page)).map(o => o.no));
     if (!before.size) throw new Error("Nippon: the order history could not be read before ordering");
-    const at = await this.setNote(page, job.note);
+    const at = await this.setNote(page, note);
     // shortcut: a sold-out line (left out of the cart) stops here too — fine for the one test order; pass the dropped lines in when Nippon goes regular
     const wrong = compareCart(job.lines, at.lines);
     if (wrong.length) throw new Error(`Nippon checkout does not match the order: ${wrong.join("; ")}`);
     const btn = await orderButton(page);
     await step(`Checkout is ready: ${at.lines.map(l => `${l.code}×${l.qty}`).join(", ")} · total ${at.total} · delivery ${at.delivery} · comment "${at.comment}"`, 'press "Confirm Order" — this sends the order to Nippon');
     const now = await checkoutState(page); // the person may have taken a while: read it all again
-    if (now.comment !== job.note || now.ship !== at.ship || compareCart(job.lines, now.lines).length) throw new Error("Nippon: the checkout changed while waiting — not pressed");
+    if (now.comment !== note || now.ship !== at.ship || compareCart(job.lines, now.lines).length) throw new Error("Nippon: the checkout changed while waiting — not pressed");
     await press();
     await Promise.all([page.waitForLoadState("load").catch(() => {}), btn.click()]);
     await page.waitForLoadState("networkidle", { timeout: 20_000 }).catch(() => {});
@@ -115,7 +122,7 @@ export default {
         await go(page, o.href);
         const said = await page.locator("td.comments").first().innerText().catch(() => "");
         const delivery = isoDay(/Delivery Date Requested:\s*([\d-]+)/.exec(said)?.[1]) ?? isoDay(now.delivery);
-        return { orderNo: o.no, total: o.total, delivery, message: said.includes(job.note) ? null : `The comment does not show on Nippon's order page ("${said.trim().slice(0, 80)}") — tell Nippon it is the test order` };
+        return { orderNo: o.no, total: o.total, delivery, message: said.includes(note) ? null : `The comment does not show on Nippon's order page ("${said.trim().slice(0, 80)}") — tell Nippon it is the test order` };
       }
       if (i >= 3) throw new Error("Confirm Order was pressed, but no new order shows in Nippon's order history yet");
       await page.waitForTimeout(5000);
