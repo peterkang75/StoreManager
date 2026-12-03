@@ -1,4 +1,4 @@
-import { ensureLogin, go, typeQty, dbg, confirmBox, money } from "./common.mjs";
+import { ensureLogin, go, typeQty, dbg, confirmBox, money, isoDay } from "./common.mjs";
 const BASE = "https://orders.pearlseafoods.au";
 export default {
   hosts: ["orders.pearlseafoods.au"],
@@ -37,14 +37,20 @@ export default {
     return out;
   },
   // shortcut: not written yet — saves the history page and one order page (a plain OrderDetails link only, never the re-order cart icon)
-  async readOrders(page, { save }) {
+  // shortcut: the list only (no lines, no total) — an invoiced order's page shows weights, not what was ordered, and there is one order a day;
+  // open /Main/OrderDetails?oID= for "Ordered" rows when lines are needed to tell two same-day orders apart
+  async readOrders(page, { since, save }) {
     await go(page, `${BASE}/Main/OrderHistory`);
     await closePopups(page);
-    await page.waitForTimeout(2000);
+    await page.locator("#tblHistory tbody tr").first().waitFor({ state: "attached", timeout: 30_000 });
     await save("list");
-    const href = await page.locator("a[href]").evaluateAll(as => as.map(a => a.href).find(h => /\/Main\/OrderDetails\?/i.test(h)) ?? null);
-    if (href) { await go(page, href); await closePopups(page); await page.waitForTimeout(1500); await save("detail"); }
-    throw new Error("Pearl: order-history script not written yet (pages saved)");
+    const rows = await page.locator("#tblHistory tbody tr").evaluateAll(trs => trs.map(r => Array.from(r.querySelectorAll("td")).map(td => td.textContent.trim())));
+    // "PSF_69195 /- INV-84281": the order number is the first part, the invoice number comes later
+    const all = rows.map(c => ({ no: /^PSF_\d+/.exec(c[1] ?? "")?.[0] ?? "", date: isoDay(c[0]), total: null, status: c[2] || null, delivery: null, lines: null })).filter(o => o.no);
+    if (!all.length) throw new Error("Pearl: no orders found on the order history page");
+    if (all.some(o => !o.date)) throw new Error("Pearl: an order date could not be read");
+    const oldest = all.map(o => o.date).sort()[0];
+    return { from: oldest > since ? oldest : since, orders: all.filter(o => o.date >= since) };
   },
   async removeItems(page, codes) { for (const c of codes) await this.removeItem(page, c); },
   async removeItem(page, code) {

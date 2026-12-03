@@ -1,4 +1,4 @@
-import { ensureLogin, go, money } from "./common.mjs";
+import { ensureLogin, go, money, isoDay } from "./common.mjs";
 const BASE = "https://www.nipponfoodsupplies.com.au";
 export default {
   hosts: ["nipponfoodsupplies.com.au"],
@@ -30,12 +30,31 @@ export default {
     return out;
   },
   // shortcut: not written yet — saves the history page and one order page (plain links only, never RE-ORDER) so the script can be written from them
-  async readOrders(page, { save }) {
+  isOrderPage: url => /\/account\/order\/\d+$/.test(url),
+  // the list has no lines: each order's own page is opened (plain link) unless Crew already holds its lines
+  async readOrders(page, { since, known, save }) {
     await go(page, `${BASE}/account/order`);
     await save("list");
-    const href = await page.locator("a[href]").evaluateAll(as => as.map(a => a.href).find(h => /\/account\/order\/\d+$/.test(h)) ?? null);
-    if (href) { await go(page, href); await save("detail"); }
-    throw new Error("Nippon: order-history script not written yet (pages saved)");
+    const rows = await page.locator("table.orders tbody tr").evaluateAll(trs => trs.map(r => {
+      const t = c => r.querySelector(`td.${c}`)?.textContent?.trim() ?? "";
+      return { href: r.querySelector("td.order_id a")?.href ?? "", id: t("order_id"), status: t("status"), date: t("date"), total: t("total") };
+    }));
+    const all = rows.map(r => ({ href: r.href, no: /#(\d+)/.exec(r.id)?.[1] ?? "", date: isoDay(r.date), total: money(r.total), status: r.status || null })).filter(o => o.no);
+    if (!all.length) throw new Error("Nippon: no orders found on the order history page");
+    if (all.some(o => !o.date)) throw new Error("Nippon: an order date could not be read");
+    const orders = [];
+    for (const { href, ...o } of all.filter(o => o.date >= since)) {
+      if (known.has(o.no) || !this.isOrderPage(href)) { orders.push({ ...o, delivery: null, lines: null }); continue; }
+      await go(page, href);
+      if (!orders.some(x => x.lines)) await save("detail");
+      const lines = await page.locator("table.products tbody tr.product").evaluateAll(trs => trs.map(r => ({
+        code: r.querySelector("td.code")?.textContent?.trim() ?? "", qty: Number(r.querySelector("td.quantity")?.textContent?.trim()) })));
+      if (!lines.length || lines.some(l => !l.code || !(l.qty > 0))) throw new Error(`Nippon: order ${o.no} lines could not be read`);
+      const asked = /Delivery Date Requested:\s*([\d-]+)/.exec(await page.locator("td.comments").first().innerText().catch(() => ""))?.[1];
+      orders.push({ ...o, delivery: isoDay(asked), lines });
+    }
+    const oldest = all.map(o => o.date).sort()[0]; // one page (35 orders) reaches back months
+    return { from: oldest > since ? oldest : since, orders };
   },
   async removeItems(page, codes) { for (const c of codes) await this.removeItem(page, c); },
   async removeItem(page, code) {
