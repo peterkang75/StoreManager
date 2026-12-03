@@ -161,9 +161,9 @@ const usd = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
 // the order against the supplier's minimum (ex GST); "none" when no minimum is set
 // The phone (staff portal) screen's own words.
 const M = {
-  ko: { everyDay: "매일 주문", others: "다른 거래처", seeAll: "모두 보기", less: "접기", items: (n: number) => `${n}개 품목`, sameAgain: "지난번과 같게", lastOrder: "지난 주문", idle: (n: number) => `요즘 주문 안 한 물품 · ${n}`, settings: "설정",
+  ko: { everyDay: "매일 주문", others: "다른 거래처", seeAll: "모두 보기", less: "접기", items: (n: number) => `${n}개 품목`, sameAgain: "지난번과 같게", lastOrder: "지난 주문", idle: (n: number) => `요즘 주문 안 한 물품 (${n})`, settings: "설정",
     daysTitle: "주문 · 배달 요일", moneyTitle: "최소 주문 · 배송비", howTitle: "주문 방법", robotTitle: "로봇", usageLine: "비워 두면 회색 숫자(인보이스 평균)를 씁니다.", saved: "저장됨" },
-  en: { everyDay: "Every day", others: "Other suppliers", seeAll: "See all", less: "Show less", items: (n: number) => `${n} item${n === 1 ? "" : "s"}`, sameAgain: "Same again", lastOrder: "Last order", idle: (n: number) => `Not ordered lately · ${n}`, settings: "Settings",
+  en: { everyDay: "Every day", others: "Other suppliers", seeAll: "See all", less: "Show less", items: (n: number) => `${n} item${n === 1 ? "" : "s"}`, sameAgain: "Same again", lastOrder: "Last order", idle: (n: number) => `Not ordered lately (${n})`, settings: "Settings",
     daysTitle: "Order & delivery days", moneyTitle: "Minimum order & freight", howTitle: "How to order", robotTitle: "Robot", usageLine: "Blank = the grey number (invoice average) is used.", saved: "Saved" },
 };
 const CARD_SHADOW = "rgba(0,0,0,0.02) 0px 0px 0px 1px, rgba(0,0,0,0.04) 0px 2px 6px, rgba(0,0,0,0.1) 0px 4px 8px"; // DESIGN.md card
@@ -217,7 +217,8 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet }
   const [stockTouched, setStockTouched] = useState<Set<string>>(new Set()); // stock entered on this visit → use the suggestion
   const [supplierPick, setSupplierPick] = useState<string | null>(null); // suppliers first, then one supplier's screen
   useEffect(() => { setCounts({}); setOrderQty({}); setStockTouched(new Set()); setSupplierPick(null); }, [storeId]);
-  useEffect(() => { onSheet?.(!!supplierPick); return () => onSheet?.(false); }, [supplierPick]);
+  const [idleOpen, setIdleOpen] = useState(false); // phone: "Not ordered lately" is folded each time a sheet opens
+  useEffect(() => { setIdleOpen(false); onSheet?.(!!supplierPick); return () => onSheet?.(false); }, [supplierPick]);
 
   const [savedAt, setSavedAt] = useState(0); // phone Settings: every field saves on its own; the header says "Saved" for a moment
   useEffect(() => { if (!savedAt) return; const id = setTimeout(() => setSavedAt(0), 2000); return () => clearTimeout(id); }, [savedAt]);
@@ -609,8 +610,11 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet }
         <LastOrderCard storeId={storeId} lang={lang} b={b} fmtDay={fmtDay}
           onSameAgain={() => setOrderQty(o => ({ ...o, ...Object.fromEntries(b.items.filter(i => i.prevQty).map(i => [i.productId, String(i.prevQty)])) }))} />
         {idle.length > 0 && (<>
-          <p className="px-4 pb-1 pt-2 text-[13px] font-semibold text-[#6a6a6a]">{m.idle(idle.length)}</p>
-          <div className="divide-y divide-black/[0.06] pb-4">
+          {/* folded by default. Nothing in here can carry an amount: an item with one (typed, Suggest, Same again) is on the list above */}
+          <button type="button" className="flex min-h-[48px] w-full items-center justify-between gap-2 px-4 text-left text-[13px] font-semibold text-[#6a6a6a]" aria-expanded={idleOpen} onClick={() => setIdleOpen(!idleOpen)} data-testid="button-idle-toggle">
+            {m.idle(idle.length)}<ChevronDown className={`h-5 w-5 shrink-0 text-[#b0b0b0] transition-transform duration-200 motion-reduce:transition-none ${idleOpen ? "rotate-180" : ""}`} />
+          </button>
+          {idleOpen && <div className="divide-y divide-black/[0.06] pb-4">
             {idle.map(it => (
               <div key={it.productId} className="flex items-center gap-3 px-4 py-2 text-[#6a6a6a]">
                 <div className="min-w-0 flex-1">
@@ -622,7 +626,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet }
                   onClick={() => pin(it)} data-testid={`button-pin-${it.productId}`}><Plus className="h-4 w-4" /></button>
               </div>
             ))}
-          </div>
+          </div>}
         </>)}
         <div className="sticky bottom-0 z-20 mt-auto border-t border-black/[0.08] bg-white px-4 pt-2.5" style={{ paddingBottom: "calc(10px + env(safe-area-inset-bottom))" }} data-testid="text-order-total">
           <MinOrderNote t={t} b={b} mo={mo} />

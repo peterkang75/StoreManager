@@ -96,6 +96,9 @@
     - 저장 버튼은 없다: 칸을 벗어나면(요일·스위치는 누르면) 바로 저장되고, 헤더 둘째 줄에 "✓ Saved"가 2초 뜬다. 모바일에서는 "Order method saved" 알림창 대신 이 표시 하나로 통일.
     - 뺀 문구: 맨 위 안내 문장(settingsHelp), 배달 요일 설명(orderDaysHelp, 원래 PC에서만 마우스를 올리면 보이던 것), Weekly usage 긴 설명 → "Blank = the grey number (invoice average) is used." 한 줄, "Not ordered in a month" 목록(주문서에 있음), 빨간 Action needed 띠(Settings에서는 숨김).
     - 주문서 헤더의 거래처 이름은 두 줄까지 보이고(17px), 묶음 제목은 대문자가 아닌 보통 글씨(13px 굵게).
+30. **모바일 "Not ordered lately (N)"은 접혀 있다** (12-03): 주문서를 열 때마다 접힘, 머리줄(48px)을 누르면 펼치고 다시 누르면 접는다. PC는 그대로 펼쳐져 있다.
+    - 숨은 물품이 모르게 주문에 들어가는 일은 구조상 없다: 이 묶음의 줄에는 수량 칸이 없고(+ = 주문 목록으로 올리기뿐), 수량이 생긴 물품(Same again 등)은 `onOrderList`의 `typed` 규칙으로 위 주문 목록으로 올라가 빨간 줄로 보인다. 그래서 "N added" 표시는 만들지 않았다.
+    - 물품 검색은 주문 화면에 없다.
 
 ## 진행 중 · 미결
 - Yangzi 문자 번호 임시 변경은 끝남 (12-03 저녁): 사장님 시험 두 번(6:09, 6:22) 뒤 원래 번호(끝 373)로 되돌렸고, 시험 주문은 사본(`data/deleted-test-orders-2026-12-03*.json`)을 뜬 뒤 지움. 지금 Sushi 최근 주문은 Nippon 537641 하나.
