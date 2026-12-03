@@ -30,7 +30,7 @@ export default {
   home: route("home/index"),
   loginUrl: route("login/pwLogin"),
   cartUrl: route("cart/index"),
-  async loggedIn(page) { return !at(page).startsWith("login/") && !!(await page.evaluate(() => localStorage.getItem("token")).catch(() => null)); },
+  async loggedIn(page) { return !at(page).startsWith("login/") && !!(await page.evaluate(() => localStorage.getItem("gsf-token")).catch(() => null)); }, // the app keeps its login under this name (seen 3 Dec 2026)
   /** { ticked } when a login was typed: whether the agreement box had to be ticked. */
   async ensureLogin(page, getLogin) {
     await open(page, "home/index");

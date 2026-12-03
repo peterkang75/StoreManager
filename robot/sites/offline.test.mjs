@@ -125,12 +125,12 @@ if (has("step-nippon-1.html")) {
       <input type="text"><input type="password">${send ? `<uni-button onclick="document.title='SENT'">Send</uni-button>` : ""}
       <uni-button class="login-btn" onclick="login()">Login</uni-button><div class="dealBox"><uni-image class="checked-image" onclick="window.ticked=1">[ ]</uni-image></div></uni-page><uni-toast></uni-toast>
       <script>
-        const out = () => { if (!localStorage.token && !location.hash.includes("login/")) location.hash = "#/pages/login/index"; };
+        const out = () => { if (!localStorage["gsf-token"] && !location.hash.includes("login/")) location.hash = "#/pages/login/index"; };
         addEventListener("hashchange", out); out();
         function login() { const say = t => document.querySelector("uni-toast").textContent = t;
           if (${needTick} && !window.ticked) return say("Please read and agree to the agreement first!");
           if (${wrong}) return say("Incorrect password");
-          localStorage.token = "t"; location.hash = "#/pages/home/index"; }
+          localStorage["gsf-token"] = "t"; location.hash = "#/pages/home/index"; }
       </script>` }));
     const page = await ctx.newPage();
     const asked = [], reported = [];
