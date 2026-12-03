@@ -12,7 +12,7 @@ import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useAuth } from "@/contexts/AuthContext";
 import type { Store } from "@shared/schema";
 import { formatPack, unitPriceLabel, type Pack } from "@shared/packSize";
-import { onOrderList, suggestQty } from "@shared/orderQty";
+import { onOrderList, suggestQty, muchMore, cheaperMate } from "@shared/orderQty";
 
 type Item = {
   productId: string; photoUrl: string | null; price: number | null; orderUnit: string | null; staffPer: number | null; prevQty: number | null; name: string; officialName: string | null; unit: string | null; groupName: string | null; lastDate: string | null; lastOrdered: string | null; pinnedOn: string | null; pack: Pack | null; pickedOther: { name: string; supplier: string; price: number | null; pack: Pack | null } | null;
@@ -76,8 +76,10 @@ const T = {
     recent: "최근 보낸 주문", st: { email: "메일 보냄", manual: "직접 보냄", sms: "문자 보냄", robot: "주문 완료", failed: "보내기 실패", sending: "보내는 중", queued: "로봇 대기 중", working: "로봇이 담는 중", in_cart: "장바구니에 담김 — 주문 버튼 필요", cancelled: "취소됨", cancelling: "취소 — 로봇이 장바구니 비우는 중", clearing: "취소 — 로봇이 장바구니 비우는 중", cancel_failed: "취소했지만 장바구니에 남음 — 직접 빼 주세요" },
     cleared: "장바구니 직접 비웠어요",
     smsBtn: "문자로 보내기", smsSent: "주문 문자를 보냈습니다", smsTo: "받는 번호", smsNote: "Crew 전용 번호로 보내고, 공급처 답장도 그 번호로 옵니다.",
-    robotBtn: "로봇이 장바구니에 담기", robotQueued: "로봇에게 맡겼습니다. 몇 분 안에 장바구니에 담깁니다.", robotOff: "주문 로봇이 꺼져 있는 것 같습니다 — 맡겨 두면 켜질 때 담습니다. 급하면 직접 주문하세요.",
+    robotBtn: "공급처 장바구니에 담기", robotQueued: "로봇에게 맡겼습니다. 몇 분 안에 장바구니에 담깁니다.", robotOff: "주문 로봇이 꺼져 있는 것 같습니다 — 맡겨 두면 켜질 때 담습니다. 급하면 직접 주문하세요.",
     robotHelp: "로봇은 공급처 장바구니까지만 담습니다. 담긴 뒤 사이트에서 장바구니를 확인하고 주문 버튼을 누른 다음, 여기서 '주문 완료'를 눌러 주세요.",
+    flagMore: (n: number, u: string) => `지난번(${n} ${u})보다 훨씬 많음`,
+    flagCheaper: (name: string, sup: string, per: string) => `같은 묶음에 더 싼 것: ${name} (${sup}) ${per}`, siteDone: "사이트에서 주문했어요", siteHelp: "공급처 사이트에서 직접 주문한 뒤 버튼을 눌러 기록하세요.",
     cartShot: "로봇이 찍은 장바구니 화면", placed: "사이트에서 주문 완료했어요", placedOk: "주문 완료로 기록했습니다", noteLbl: "메모",
     needTitle: (n: number) => `조치 필요 — 아직 주문 안 된 것 ${n}건`, needHelp: "해결될 때까지 이 띠가 남습니다.", retry: "다시 로봇에게", cancelBtn: "취소", cancelAsk: "왜 취소하나요? (꼭 적어 주세요)", openSite: "공급처 사이트 열기", robotDown: "주문 로봇이 응답하지 않습니다 — 직접 주문하세요.",
     autoPlace: "자동 주문 (로봇이 공급처 주문 버튼까지 누름)", autoPlaceHelp: "켜면 직원이 Crew에서 주문하면 그걸로 끝납니다. 이 공급처 대본이 여러 번 문제없이 담은 뒤에 켜세요.",
@@ -111,8 +113,10 @@ const T = {
     recent: "Recent orders", st: { email: "Emailed", manual: "Sent manually", sms: "Texted", robot: "Ordered", failed: "Failed", sending: "Sending", queued: "Waiting for robot", working: "Robot adding", in_cart: "In cart — press order", cancelled: "Cancelled", cancelling: "Cancelled — robot emptying the cart", clearing: "Cancelled — robot emptying the cart", cancel_failed: "Cancelled, still in the cart — remove it by hand" },
     cleared: "Cart emptied",
     smsBtn: "Send SMS", smsSent: "Order texted", smsTo: "To", smsNote: "Sent from Crew's own number; the supplier's reply comes back to it.",
-    robotBtn: "Robot: add to cart", robotQueued: "Handed to the robot. It will be in the cart in a few minutes.", robotOff: "The order robot seems to be off — it will add it when it is back. If urgent, order by hand.",
-    robotHelp: "The robot only fills the supplier's cart. Once it is in, check the cart on the site, press their order button, then tap 'Ordered on site' here.",
+    robotBtn: "Add to supplier cart", robotQueued: "Handed to the robot. It will be in the cart in a few minutes.", robotOff: "The order robot seems to be off — it will add it when it is back. If urgent, order by hand.",
+    robotHelp: "Not ordered yet — this only fills the cart on the supplier's site. Then press order on their site and tap 'Ordered on site' here.",
+    flagMore: (n: number, u: string) => `Much more than last time (${n} ${u})`,
+    flagCheaper: (name: string, sup: string, per: string) => `Cheaper in this group: ${name} (${sup}) ${per}`, siteDone: "I ordered on the site", siteHelp: "Order on the supplier's site yourself, then tap the button to record it.",
     cartShot: "Cart screenshot from the robot", placed: "Ordered on site", placedOk: "Marked as ordered", noteLbl: "Note",
     needTitle: (n: number) => `Action needed — ${n} not ordered yet`, needHelp: "This stays here until it is sorted.", retry: "Try robot again", cancelBtn: "Cancel", cancelAsk: "Why cancel? (required)", openSite: "Open supplier site", robotDown: "The order robot is not answering — order by hand.",
     autoPlace: "Auto-order (robot presses the supplier's order button)", autoPlaceHelp: "When on, ordering in Crew is the last step. Turn on once this supplier has gone into the cart right several times.",
@@ -525,7 +529,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
         );
       })()}
       {draft && sheet && (
-        <OrderDialog storeId={storeId} block={{ ...draft.block, robot: draft.block.robot || (isAdmin && draft.block.robotTest) }} lang={lang} initial={draft.qty} robotOnline={!!sheet.robotSeenAt && Date.now() - Date.parse(sheet.robotSeenAt) < 5 * 60_000}
+        <OrderDialog storeId={storeId} block={{ ...draft.block, robot: draft.block.robot || (isAdmin && draft.block.robotTest) }} lang={lang} initial={draft.qty} mates={sheet.suppliers.flatMap(b => b.items.filter(i => i.groupName).map(i => ({ ...i, supplier: b.supplierName })))} robotOnline={!!sheet.robotSeenAt && Date.now() - Date.parse(sheet.robotSeenAt) < 5 * 60_000}
           onClose={sent => { setDraft(null); if (sent) { setOrderQty(o => { const n = { ...o }; draft.block.items.forEach(i => delete n[i.productId]); return n; }); setAnyway(a => { const n = new Set(a); draft.block.items.forEach(i => n.delete(i.productId)); return n; }); } }} />
       )}
     </div>
@@ -551,7 +555,7 @@ function UsageInput({ label, value, hint, active, onSave, testId }: {
   );
 }
 
-function OrderDialog({ storeId, block, lang, initial, robotOnline, onClose }: { storeId: string; block: SupplierBlock; lang: Lang; initial: Record<string, string>; robotOnline: boolean; onClose: (sent?: boolean) => void }) {
+function OrderDialog({ storeId, block, lang, initial, robotOnline, mates, onClose }: { storeId: string; block: SupplierBlock; lang: Lang; initial: Record<string, string>; robotOnline: boolean; mates: (Item & { supplier: string })[]; onClose: (sent?: boolean) => void }) {
   const t = T[lang];
   const { toast } = useToast();
   const [qty, setQty] = useState(initial);
@@ -559,6 +563,7 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, onClose }: { 
   const [preview, setPreview] = useState<{ to: string | null; subject: string; body: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const isSms = !block.robot && block.orderMethod === "sms" && !!block.orderTarget; // order by text from Crew's number
+  const isWeb = block.robot || block.orderMethod === "website"; // ordered on the supplier's site: a check list, not an email
   const payload = () => ({
     supplierId: block.supplierId, note,
     lines: block.items.map(i => ({ productId: i.productId, qty: Number(qty[i.productId] || 0), stock: i.stock })).filter(l => l.qty > 0),
@@ -609,6 +614,9 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, onClose }: { 
     if (!preview) return;
     try { await navigator.clipboard.writeText(preview.body); } catch { toast({ title: t.copyFail, variant: "destructive" }); return; }
     if (!window.confirm(t.copyAsk)) return;
+    await record();
+  };
+  const record = async () => {
     setBusy(true);
     try { await apiRequest("POST", `/api/ordering/${storeId}/record`, payload()); done(); toast({ title: t.recorded }); onClose(true); }
     catch (e: any) { toast({ title: t.saveFail, description: e?.message, variant: "destructive" }); }
@@ -640,7 +648,51 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, onClose }: { 
               <Textarea rows={2} value={note} onChange={e => { setNote(e.target.value); setPreview(null); }} placeholder="e.g. Please deliver before 10am Friday" />
             </div>
           </div>
-        ) : (
+        ) : isWeb ? (() => {
+          const lines = block.items.map(i => ({ i, q: effQty(i, qty[i.productId] || 0) })).filter(l => l.q > 0);
+          const noPrice = lines.filter(l => l.i.price == null).length;
+          return (
+            <div className="space-y-2 text-sm">
+              <div className="divide-y rounded-md border">
+                {lines.map(({ i, q }) => {
+                  // the owner's own pick is never called "cheaper elsewhere"
+                  const isPick = mates.some(m => m.groupName === i.groupName && m.pickedOther?.supplier === block.supplierName && [i.name, i.officialName].includes(m.pickedOther.name));
+                  const cheap = i.pickedOther || isPick ? null : cheaperMate(i, mates);
+                  const flags = [
+                    muchMore(q, i.prevQty) ? t.flagMore(i.prevQty!, itemUnit(i)) : null,
+                    i.pickedOther ? t.pickedOther(i.pickedOther.supplier, i.pickedOther.name) : null,
+                    cheap ? t.flagCheaper(cheap.name, cheap.supplier, unitPriceLabel(cheap.price, cheap.pack, t.each) ?? "") : null,
+                  ].filter(Boolean);
+                  return (
+                    <div key={i.productId} className="flex items-start gap-2 px-2 py-2" data-testid={`row-check-${i.productId}`}>
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-muted/40">
+                        {i.photoUrl && <img src={i.photoUrl} alt="" loading="lazy" className="h-full w-full object-cover" />}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="leading-snug">{i.name}</p>
+                        {flags.map(f => <p key={f} className="text-[11px] font-medium leading-snug text-amber-700 dark:text-amber-300">⚠ {f}</p>)}
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <p className="font-medium">{q} {itemUnit(i)}</p>
+                        {i.staffPer ? <p className="text-[11px] text-muted-foreground">{toSupplier(i, String(q))}</p> : null}
+                        <p className="text-[11px] text-muted-foreground">{i.price == null ? "—" : `${i.staffPer ? "≈" : ""}$${(q * i.price).toFixed(2)}`}</p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+              <p className="flex justify-between px-2 font-medium" data-testid="text-order-total"><span>{t.estTotal}</span><span>≈ ${lines.reduce((s, l) => s + l.q * (l.i.price ?? 0), 0).toFixed(2)}</span></p>
+              {noPrice > 0 && <p className="px-2 text-[11px] text-muted-foreground">{t.noPrice(noPrice)}</p>}
+              <div>
+                <p className="text-xs mb-1">{t.note}</p>
+                <Textarea rows={2} value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. Please deliver before 10am Friday" data-testid="input-order-note" />
+              </div>
+              <p className="text-[11px] text-muted-foreground">{block.robot ? t.robotHelp : t.siteHelp}</p>
+              {block.robot && !robotOnline && <p className="text-[11px] text-amber-700 dark:text-amber-300">{t.robotOff}</p>}
+              <button type="button" className="text-[11px] text-muted-foreground underline" disabled={busy} onClick={copy} data-testid="button-order-copy">{t.copy}</button>
+            </div>
+          );
+        })() : (
           <div className="space-y-2 text-sm">
             {isSms ? <p><span className="text-muted-foreground">{t.smsTo}:</span> {preview.to}</p>
               : !block.robot && <p><span className="text-muted-foreground">{t.to}:</span> {preview.to ?? <span className="text-destructive">{t.noTo}</span>}</p>}
@@ -666,8 +718,12 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, onClose }: { 
           ) : (
             <>
               <Button variant="outline" disabled={busy} onClick={() => setPreview(null)}>{t.back}</Button>
-              <Button variant="outline" disabled={busy} onClick={copy} data-testid="button-order-copy">{t.copy}</Button>
-              {isSms ? (
+              {!isWeb && <Button variant="outline" disabled={busy} onClick={copy} data-testid="button-order-copy">{t.copy}</Button>}
+              {isWeb && !block.robot ? (
+                <Button disabled={busy} onClick={record} data-testid="button-order-site-done">
+                  {busy && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />}{t.siteDone}
+                </Button>
+              ) : isSms ? (
                 <Button disabled={busy || !preview.to} onClick={doSms} data-testid="button-order-sms">
                   {busy && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />}{t.smsBtn}
                 </Button>

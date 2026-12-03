@@ -8,4 +8,15 @@ assert.equal(robotSite("https://orders.pearlseafoods.au/Main/DefaultPantry"), "p
 assert.equal(robotSite("https://escalatehospitality.com.au"), null);
 assert.equal(robotSite(""), null);
 assert.equal(robotSite("not a url %%"), null);
+
+// order check screen flags
+import { muchMore, cheaperMate } from "./orderQty";
+assert.equal(muchMore(6, 3), true);
+assert.equal(muchMore(2, 1), false); // one more is not "much more"
+assert.equal(muchMore(5, 3), false);
+assert.equal(muchMore(9, null), false);
+const kg = (productId: string, price: number | null, qty: number, groupName: string | null = "g", unit = "kg") => ({ productId, groupName, price, pack: { qty, unit } });
+assert.equal(cheaperMate(kg("a", 10, 1), [kg("a", 10, 1), kg("b", 18, 2), kg("c", 9.8, 1)])?.productId, "b"); // $9/kg beats $10/kg; 2% cheaper is ignored
+assert.equal(cheaperMate(kg("a", 10, 1), [kg("b", 1, 1, "other"), kg("c", 1, 1, "g", "L"), kg("d", null, 1)]), null);
+assert.equal(cheaperMate(kg("a", 10, 1, null), [kg("b", 1, 1, null)]), null); // no group, nothing to compare
 console.log("orderRobot ok");

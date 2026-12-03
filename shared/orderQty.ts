@@ -29,3 +29,17 @@ export function onOrderList(it: { lastOrdered: string | null; pinnedOn: string |
     || (!!it.pinnedOn && it.pinnedOn >= dayShift(o.today, -30))
     || o.typed;
 }
+
+/** Order check screen: "much more than last time" = at least double the last order and 2 or more above it. */
+export const muchMore = (qty: number, last: number | null | undefined) => last != null && last > 0 && qty >= last * 2 && qty - last >= 2;
+
+type Priced = { productId: string; groupName: string | null; price: number | null; pack: { qty: number; unit: string } | null };
+/** Cheapest other member of the same group, when it is over 5% cheaper per kg / L / each (same kind of size only). */
+export function cheaperMate<T extends Priced>(it: Priced, all: T[]): T | null {
+  const per = (x: Priced) => (x.price != null && x.pack && x.pack.qty > 0 ? x.price / x.pack.qty : null);
+  const mine = per(it);
+  if (mine == null || !it.groupName) return null;
+  const best = all.filter(m => m.groupName === it.groupName && m.productId !== it.productId && m.pack?.unit === it.pack!.unit && per(m) != null)
+    .sort((a, b) => per(a)! - per(b)!)[0];
+  return best && per(best)! < mine * 0.95 ? best : null;
+}
