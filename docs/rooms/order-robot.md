@@ -343,7 +343,7 @@ node run.mjs try <site> CODE=QTY # Crew 없이 담아 보기
 
 **안 눌렀을 때**: 빨간 띠에 "NOT ordered — 무엇이 다른지. 보낸 것 없음, 물건은 장바구니에 있음. 고친 뒤 Try robot again / 사이트에서 주문하고 Ordered on site / Cancel"이 뜨고, 사람이 처리할 때까지 알림이 계속된다. 버튼을 누른 뒤 결과가 불분명하면 다시 누르지 않고 주문 기록으로 가린다(그대로).
 
-**Nippon을 최종 허락 전까지 지키는 것**: Auto-order는 기본이 꺼짐, 직원 버튼도 꺼짐 — 사장님만 로봇을 쓸 수 있고 켤 때를 사장님이 정한다. (12-03 15:30 현재 Nippon Auto-order는 시험 때 켠 채로 **켜져 있다** — 켜져 있으면 사장님의 Nippon 로봇 주문은 진짜로 들어간다.)
+**Nippon을 최종 허락 전까지 지키는 것**: Auto-order는 기본이 꺼짐, 직원 버튼도 꺼짐 — 사장님만 로봇을 쓸 수 있고 켤 때를 사장님이 정한다. (12-03 15:45 확인: 세 공급처 모두 Auto-order·직원 버튼 꺼져 있음. Auto-order를 켜면 사장님의 로봇 주문은 진짜로 들어간다.)
 
 **없앤 것**
 - Nippon "시험 주문만" 잠금: `NIPPON_TEST_ONLY`, `NIPPON_TEST_NOTE`, 낱말 비교(`sameWords`, 로봇·`shared/orderWatch.ts` 양쪽), 그 안내문.
