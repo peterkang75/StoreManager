@@ -70,14 +70,38 @@ async function runJob(ctx, job, getLogin) {
     // what Crew compares with its own prices; sold-out lines are left out and the rest still goes ahead
     const extra = { cart: await site.readCart(page).catch(() => []), unavailable: unavailable.map(l => l.code) };
     if (job.autoPlace && site.place) {
-      const p = await pressOrder(site, page, job, async () => (await crew(`/api/robot/orders/${job.id}/pressing`)).go === true);
-      if (!p.pressed) return { ok: false, final: true, message: p.message, screenshot: await snap() };
+      const p = await pressOrder(site, page, job, async () => (await crew(`/api/robot/orders/${job.id}/pressing`)).go === true, stepGate(site, page, job, snap));
+      // not pressed: nothing was ordered and the cart is full — a person finishes on the supplier's site (red band "In cart")
+      if (!p.pressed) return { ok: true, message: [`Not ordered by the robot: ${p.message}. The items are in the supplier cart — order on their site`, soldOut].filter(Boolean).join("; "), screenshot: await snap(), ...extra };
       return { ...p, message: [p.message, soldOut].filter(Boolean).join("; ") || null, screenshot: await snap() };
     }
     return { ok: true, message: soldOut, screenshot: await snap(), ...extra };
   } catch (e) {
     return { ok: false, final: !!e?.final, message: String(e?.message ?? e).split("\n")[0].slice(0, 300), screenshot: await snap() };
   } finally { await page.close().catch(() => {}); }
+}
+
+/**
+ * Pause for a person. On a site still being tried (site.stepwise) every step of the order shows in Crew with a picture,
+ * and the robot goes on only when the owner presses Continue there; Stop or 30 minutes of silence ends the run.
+ * Every step's page is also kept in out/step-<site>-<n>.html/.png (to write the script from what the site really showed).
+ */
+function stepGate(site, page, job, snap) {
+  let n = 0;
+  const save = async label => { n++; try { fs.writeFileSync(path.join(out, `step-${job.site}-${n}.html`), `<!-- ${label} -->\n` + await page.content()); await page.screenshot({ path: path.join(out, `step-${job.site}-${n}.png`) }); } catch {} };
+  return Object.assign(async (label, next) => {
+    await save(label);
+    if (!site.stepwise) return;
+    await crew(`/api/robot/orders/${job.id}/step`, { text: `${label} → next: ${next}`.slice(0, 500), screenshot: await snap() });
+    log("WAITING for a person —", label, "→ next:", next);
+    for (let i = 0; i < 360; i++) {
+      await new Promise(r => setTimeout(r, 5000));
+      const { go } = await crew(`/api/robot/orders/${job.id}/step`).catch(() => ({ go: null })); // also tells Crew the robot is still on it
+      if (go === true) { log("continue"); return; }
+      if (go === false) throw new Error(`Stopped by a person at: ${label}`);
+    }
+    throw new Error(`Nobody answered within 30 minutes at: ${label}`);
+  }, { save });
 }
 
 /** Read one supplier's order history (Crew asked for it). Read-only: it opens the history and order pages, nothing else. */

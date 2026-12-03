@@ -208,8 +208,8 @@ export async function placeResult(id: string, r: { placed: boolean; orderNo: str
   const [o] = await q(sql`UPDATE purchase_orders SET
       status = ${sure ? "sent" : "placing"}, sent_at = CASE WHEN ${sure} THEN now() ELSE sent_at END,
       supplier_order_no = coalesce(${r.orderNo}, supplier_order_no), supplier_total = coalesce(${r.total}, supplier_total), supplier_delivery = coalesce(${r.delivery}, supplier_delivery),
-      placed_shot = coalesce(${r.shot}, placed_shot), last_alert_at = NULL,
-      error = ${sure ? r.message?.slice(0, 500) ?? null : "The order button was pressed but the result is not clear. Checking the supplier's order history — do not order again yet."}
+      placed_shot = coalesce(${r.shot}, placed_shot), last_alert_at = NULL, step_go = coalesce(step_go, false),
+      error = ${sure ? r.message?.slice(0, 500) ?? null : `The robot pressed the order button but did not finish (${r.message?.slice(0, 300) ?? "no order number seen"}). Look at the supplier's site: if the order is not in their order history, finish it there.`}
     WHERE id = ${id} AND channel = 'robot' AND status = 'placing' RETURNING status`);
   return (o?.status as string | undefined) ?? null;
 }
@@ -265,11 +265,25 @@ export function registerRobotWatch(app: Express, robotOk: (req: Request) => bool
     const status = await placeResult(req.params.id, { placed: b.placed === true, orderNo: str(b.orderNo, 60), total: numOrNull(b.total), delivery: str(b.delivery, 60), shot: await saveShot(b.screenshot, "robot-placed"), message: str(b.message) });
     status ? res.json({ status }) : res.status(409).json({ error: "The order button was not pressed for this order" });
   }));
+  // a site still being tried: the robot shows a step (with a picture) and asks again every few seconds whether to go on
+  app.post("/api/robot/orders/:id/step", robot(async (req, res) => {
+    const text = str(req.body?.text), shot = await saveShot(req.body?.screenshot, "robot-step");
+    await db.execute(sql`UPDATE order_robot_heartbeat SET seen_at = now() WHERE id = 'mac'`); // waiting for a person is not "robot off"
+    const [o] = text
+      ? await q(sql`UPDATE purchase_orders SET step_text = ${text}, step_shot = ${shot}, step_go = NULL, robot_claimed_at = now() WHERE id = ${req.params.id} AND channel = 'robot' AND status IN ('working', 'placing') RETURNING step_go`)
+      : await q(sql`UPDATE purchase_orders SET robot_claimed_at = now() WHERE id = ${req.params.id} AND channel = 'robot' AND status IN ('working', 'placing') RETURNING step_go`);
+    o ? res.json({ go: o.step_go ?? null }) : res.json({ go: false }); // the order was closed in Crew meanwhile: stop
+  }));
   // owner: what the supplier sites show against Crew's orders; read a site now; resume paused logins
   const admin = (fn: (req: Request, res: Response) => Promise<unknown>) => async (req: Request, res: Response) => {
     if (req.user?.role !== "ADMIN") return res.status(403).json({ error: "FORBIDDEN_ADMIN_ONLY" });
     try { await fn(req, res); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   };
+  app.post("/api/ordering/:storeId/orders/:orderId/step", admin(async (req, res) => {
+    const ok = (await q(sql`UPDATE purchase_orders SET step_go = ${req.body?.go === true} WHERE id = ${req.params.orderId} AND store_id = ${req.params.storeId}
+      AND status IN ('working', 'placing') AND step_text IS NOT NULL AND step_go IS NULL RETURNING id`)).length > 0;
+    ok ? res.json({ ok: true }) : res.status(409).json({ error: "The robot is not waiting on this order now" });
+  }));
   app.get("/api/ordering/:storeId/watch", admin(async (req, res) => { res.json(await watchView(req.params.storeId)); }));
   app.post("/api/ordering/:storeId/watch/check", admin(async (req, res) => {
     const a = (await accounts()).find(a => a.storeId === req.params.storeId && a.site === req.body?.site);

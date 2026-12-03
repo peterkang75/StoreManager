@@ -90,19 +90,26 @@ export function isoDay(t) {
 }
 
 /**
- * The supplier's own order button. It is pressed at most once per order, ever:
- * Crew is asked first (ask() is true exactly once per order); after the press nothing is retried —
- * an unclear result is settled later from the supplier's order history, never by pressing again.
- * site.place(page, job) must throw before its final click if anything looks wrong, and after the click only read:
- * it returns { orderNo, total, delivery } from the confirmation page.
+ * The supplier's own order button. It is pressed at most once per order, ever.
+ * site.place(page, job, { press, step }) must call press() right before its first click that could commit the order:
+ * press() asks Crew, which says yes exactly once per order. Before press() a throw means "not ordered" (the cart is left as it is);
+ * after it nothing is retried — an unclear result is settled from the supplier's order history, never by pressing again.
+ * step(label, next) is a pause for a person on sites still being tried (it throws when the person says stop).
+ * place() returns { orderNo, total, delivery, message } read from the confirmation.
  */
-export async function pressOrder(site, page, job, ask) {
-  if (!(await ask())) return { pressed: false, message: "The order button was already pressed once for this order — not pressed again. Check the supplier's order history." };
+export async function pressOrder(site, page, job, ask, step = async () => {}) {
+  let pressed = false;
+  const press = async () => {
+    if (pressed) throw new Error("The order script tried to press twice");
+    if (!(await ask())) throw new Error("The order button was already pressed once for this order — not pressed again. Check the supplier's order history.");
+    pressed = true;
+  };
   try {
-    const r = (await site.place(page, job)) ?? {};
-    return { pressed: true, placed: !!r.orderNo, orderNo: r.orderNo ?? null, total: r.total ?? null, delivery: r.delivery ?? null, message: null };
+    const r = (await site.place(page, job, { press, step })) ?? {};
+    if (!pressed) throw new Error("The order script ended without pressing the order button");
+    return { pressed, placed: !!r.orderNo, orderNo: r.orderNo ?? null, total: r.total ?? null, delivery: r.delivery ?? null, message: r.message ?? null };
   } catch (e) {
-    return { pressed: true, placed: false, orderNo: null, total: null, delivery: null, message: String(e?.message ?? e).split("\n")[0].slice(0, 300) };
+    return { pressed, placed: false, orderNo: null, total: null, delivery: null, message: String(e?.message ?? e).split("\n")[0].slice(0, 300) };
   }
 }
 

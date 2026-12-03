@@ -439,6 +439,10 @@ const STATEMENTS: string[] = [
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS placed_shot text`,
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS watch_at timestamptz`,
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS price_over boolean NOT NULL DEFAULT false`,
+  // a site still being tried: the robot shows each step and waits for the owner (step_go: null = waiting, true = continue, false = stop)
+  `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS step_text text`,
+  `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS step_shot text`,
+  `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS step_go boolean`,
   // robot logins: two failures in a row pause a site until a person resumes it
   `CREATE TABLE IF NOT EXISTS robot_sites (site text PRIMARY KEY, login_fails int NOT NULL DEFAULT 0, locked_at timestamptz)`,
   // reads of a supplier's own order history (queued by the server, done by the robot) and what they found

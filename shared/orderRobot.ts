@@ -8,6 +8,9 @@ export const ROBOT_SITES: Record<string, string> = {
 /** Sites whose script has been written and tried. Staff see the robot button only for these. */
 export const ROBOT_READY = new Set<string>([]);
 
+/** Sites whose script can also press the supplier's order button. With the owner's auto-order switch on, staff orders go to the robot there. */
+export const ROBOT_PLACE = new Set<string>(["pearl"]);
+
 /** The robot script for an order link, ready or not. */
 export function robotSiteOf(target: string | null | undefined): string | null {
   if (!target) return null;
@@ -21,4 +24,10 @@ export function robotSiteOf(target: string | null | undefined): string | null {
 export function robotSite(target: string | null | undefined): string | null {
   const site = robotSiteOf(target);
   return site && ROBOT_READY.has(site) ? site : null;
+}
+
+/** The robot for staff: a ready site, or one that can order by itself once the owner switched auto-order on for it. */
+export function robotSiteFor(target: string | null | undefined, autoPlace: boolean): string | null {
+  const site = robotSiteOf(target);
+  return site && (ROBOT_READY.has(site) || (autoPlace && ROBOT_PLACE.has(site))) ? site : null;
 }

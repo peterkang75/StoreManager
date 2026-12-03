@@ -6,7 +6,7 @@ import { parsePack } from "@shared/packSize";
 import { INCLUSIVE_FAMILIES } from "./lineItemParser";
 import { coverDays } from "@shared/orderQty";
 import { seal, unseal } from "./gmailInbox";
-import { robotSite, robotSiteOf } from "@shared/orderRobot";
+import { robotSiteFor, robotSite, robotSiteOf } from "@shared/orderRobot";
 import { staffToOrder, orderToStaff, invoiceToStaff, priceToStaff, type UnitConv } from "@shared/orderUnits";
 
 // Ordering stage C-1/2: per store, how much of each product is used a week in
@@ -162,9 +162,9 @@ export async function orderingSheet(storeId: string) {
     const sup = suppliers.get(r.supplier_id) ?? suppliers.set(r.supplier_id, { supplierId: r.supplier_id, supplierName: r.supplier_name, orderEmail: (how.get(r.supplier_id)?.order_method === "email" && how.get(r.supplier_id)?.order_target) || r.order_email || null, coverWeeks: coverFor(r.supplier_id), gapDays: gapFor(r.supplier_id), coverAuto: !cover.has(r.supplier_id) && autoCover.has(r.supplier_id),
       orderDays: orderDays.get(r.supplier_id) ?? [], placeDays: (how.get(r.supplier_id)?.place_days ?? []).map(Number),
       orderMethod: how.get(r.supplier_id)?.order_method ?? null, orderTarget: how.get(r.supplier_id)?.order_target ?? null, orderLogin: how.get(r.supplier_id)?.order_login ?? null, hasPassword: !!how.get(r.supplier_id)?.has_password,
-      robot: how.get(r.supplier_id)?.order_method === "website" && !!robotSite(how.get(r.supplier_id)?.order_target),
+      robot: how.get(r.supplier_id)?.order_method === "website" && !!robotSiteFor(how.get(r.supplier_id)?.order_target, !!how.get(r.supplier_id)?.robot_auto_place),
       // script written but not switched on for staff yet: the owner can try it
-      robotTest: how.get(r.supplier_id)?.order_method === "website" && !robotSite(how.get(r.supplier_id)?.order_target) && !!robotSiteOf(how.get(r.supplier_id)?.order_target), autoPlace: !!how.get(r.supplier_id)?.robot_auto_place,
+      robotTest: how.get(r.supplier_id)?.order_method === "website" && !robotSiteFor(how.get(r.supplier_id)?.order_target, !!how.get(r.supplier_id)?.robot_auto_place) && !!robotSiteOf(how.get(r.supplier_id)?.order_target), autoPlace: !!how.get(r.supplier_id)?.robot_auto_place,
       minOrder: numOrNull(how.get(r.supplier_id)?.min_order), freightBelow: numOrNull(how.get(r.supplier_id)?.freight_below), freightFee: numOrNull(how.get(r.supplier_id)?.freight_fee),
       prevOrderDate: prevOf(r.supplier_id)?.day ?? null, items: [] }).get(r.supplier_id)!;
     const conv = convOf(r);
@@ -387,8 +387,8 @@ const ALERT_EVERY_MIN = 30;
 
 /** Staff hand a website order to the robot. Every line needs the supplier's code, so it never guesses by name. */
 export async function queueRobotOrder(storeId: string, supplierId: string, lines: OrderLineInput[], note: string | null, senderId: string | null, owner = false) {
-  const [how] = ((await db.execute(sql`SELECT order_method, order_target FROM ordering_supplier_settings WHERE store_id = ${storeId} AND supplier_id = ${supplierId}`)) as any).rows;
-  const site = how?.order_method === "website" ? (owner ? robotSiteOf : robotSite)(how.order_target) : null; // the owner may try a script before staff get it
+  const [how] = ((await db.execute(sql`SELECT order_method, order_target, robot_auto_place FROM ordering_supplier_settings WHERE store_id = ${storeId} AND supplier_id = ${supplierId}`)) as any).rows;
+  const site = how?.order_method === "website" ? (owner ? robotSiteOf(how.order_target) : robotSiteFor(how.order_target, !!how.robot_auto_place)) : null; // the owner may try a script before staff get it
   if (!site) throw new Error("The order robot can't order from this supplier's website yet");
   const mail = await buildOrderEmail(storeId, supplierId, lines, note, senderId);
   const noCode = mail.items.filter(i => !i.sku?.trim());
@@ -459,12 +459,12 @@ export async function robotResult(id: string, r: { ok: boolean; placed?: boolean
 export async function resolveRobotOrder(storeId: string, id: string, action: "placed" | "retry" | "cancel" | "cleared", reason: string | null) {
   const r: any = await db.execute(
     action === "cleared" ? sql`UPDATE purchase_orders SET status = 'cancelled', robot_note = NULL WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status = 'cancel_failed' RETURNING id` :
-    action === "placed" ? sql`UPDATE purchase_orders SET status = 'sent', sent_at = now() WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status IN ('in_cart', 'failed', 'queued') RETURNING id`
+    action === "placed" ? sql`UPDATE purchase_orders SET status = 'sent', sent_at = now() WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status IN ('in_cart', 'failed', 'queued', 'placing') RETURNING id`
     : action === "retry" ? sql`UPDATE purchase_orders SET status = 'queued', attempts = 0, next_try_at = now(), error = NULL, last_alert_at = NULL WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status IN ('failed', 'in_cart') RETURNING id`
     // cancel: nothing was added yet → done; otherwise the robot takes this order's items back out of the supplier cart
     : sql`UPDATE purchase_orders SET error = ${reason}, attempts = 0, next_try_at = now(), last_alert_at = NULL,
             status = CASE WHEN status = 'queued' THEN 'cancelled' ELSE 'cancelling' END
-          WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status IN ('in_cart', 'failed', 'queued') RETURNING id`);
+          WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status IN ('in_cart', 'failed', 'queued', 'placing') RETURNING id`);
   return (r.rows ?? r).length > 0;
 }
 
@@ -488,22 +488,26 @@ export async function setAutoPlace(storeId: string, supplierId: string, on: bool
 export async function alertRobotOrders(send: (to: string, text: string, ref: string) => Promise<{ ok: boolean }>, quiet: boolean) {
   if (quiet) return 0;
   const rows: any[] = ((await db.execute(sql`
-    SELECT o.id, o.status, s.name AS supplier, st.name AS store, e.phone AS sender_phone
+    SELECT o.id, o.status, s.name AS supplier, st.name AS store, e.phone AS sender_phone, (o.status IN ('working', 'placing') AND o.step_text IS NOT NULL AND o.step_go IS NULL) AS waiting
     FROM purchase_orders o JOIN suppliers s ON s.id = o.supplier_id JOIN stores st ON st.id = o.store_id
     LEFT JOIN employees e ON e.id = o.sent_by
     WHERE o.channel = 'robot' AND o.created_at > now() - interval '7 days'
       AND (o.last_alert_at IS NULL OR o.last_alert_at < now() - make_interval(mins => ${ALERT_EVERY_MIN}))
       AND (o.status IN ('failed', 'cancel_failed')
         OR (o.status = 'in_cart' AND o.robot_claimed_at < now() - interval '15 minutes')
+        OR (o.status = 'placing' AND o.robot_claimed_at < now() - interval '10 minutes')
+        OR (o.status IN ('working', 'placing') AND o.step_text IS NOT NULL AND o.step_go IS NULL)
         OR (o.status IN ('queued', 'working', 'cancelling', 'clearing') AND o.created_at < now() - make_interval(mins => ${ROBOT_DOWN_MIN})
             AND coalesce((SELECT seen_at FROM order_robot_heartbeat WHERE id = 'mac'), 'epoch') < now() - make_interval(mins => ${ROBOT_DOWN_MIN}))))`)) as any).rows;
   if (!rows.length) return 0;
   const owners = ((await db.execute(sql`SELECT phone FROM employees WHERE role = 'ADMIN' AND phone IS NOT NULL`)) as any).rows.map((r: any) => r.phone as string);
   for (const o of rows) {
     // one short text (fits one SMS): what is wrong + where to fix it
-    const what = o.status === "cancel_failed" ? "cancelled, but still in their cart — remove it on their site"
+    const what = o.waiting ? "the robot is waiting for the owner's OK to go on"
+      : o.status === "cancel_failed" ? "cancelled, but still in their cart — remove it on their site"
       : o.status === "cancelling" || o.status === "clearing" ? "cancelled, but the order robot is off — still in their cart"
       : o.status === "in_cart" ? "in their cart, order button not pressed yet"
+      : o.status === "placing" ? "the robot started ordering but did not finish — check their site"
       : o.status === "failed" ? "the robot could not add it — order by hand"
       : "the order robot is off — not added, order by hand";
     const text = `[Crew] ${o.store} ${o.supplier} order: ${what}. Crew > Order. Repeats every ${ALERT_EVERY_MIN} min until sorted.`;
@@ -583,6 +587,7 @@ export async function recentOrders(storeId: string, withPrices = false, limit = 
   await autoMatch(storeId);
   const orders: any[] = ((await db.execute(sql`
     SELECT o.id, o.supplier_id, s.name AS supplier_name, o.status, o.channel, o.to_email, o.subject, o.error, o.sent_at, o.created_at, o.robot_shot, o.note, o.robot_note,
+           o.supplier_order_no, o.supplier_delivery, o.placed_shot, o.step_text, o.step_shot, o.step_go,
            o.invoice_id, o.match_mode, i.invoice_number, i.invoice_date, i.amount AS invoice_amount,
            coalesce(nullif(e.nickname, ''), e.first_name) AS sent_by_name
     FROM purchase_orders o JOIN suppliers s ON s.id = o.supplier_id LEFT JOIN employees e ON e.id = o.sent_by
@@ -592,7 +597,10 @@ export async function recentOrders(storeId: string, withPrices = false, limit = 
   for (const o of orders) {
     const c = o.status === "sent" || o.channel === "robot" ? await compareOrder(o, withPrices && o.status === "sent") : { check: "pending" as OrderCheck, lines: [] };
     out.push({ id: o.id, supplierId: o.supplier_id, supplierName: o.supplier_name, status: o.status, channel: o.channel, toEmail: o.to_email,
-      subject: o.subject, error: o.error, robotNote: o.robot_note, robotShot: o.robot_shot, note: o.note, sentAt: o.sent_at, createdAt: o.created_at, sentByName: o.sent_by_name,
+      subject: o.subject, error: o.error, robotNote: o.robot_note, robotShot: o.robot_shot, note: o.note,
+      supplierOrderNo: o.supplier_order_no ?? null, supplierDelivery: o.supplier_delivery ?? null, placedShot: o.placed_shot ?? null,
+      // the robot is waiting for the owner at this step (sites still being tried)
+      step: ["working", "placing"].includes(o.status) && o.step_text && o.step_go == null ? { text: o.step_text as string, shot: (o.step_shot as string | null) ?? null } : null, sentAt: o.sent_at, createdAt: o.created_at, sentByName: o.sent_by_name,
       invoice: o.invoice_id ? { id: o.invoice_id, number: o.invoice_number, date: o.invoice_date, ...(withPrices ? { amount: Number(o.invoice_amount) } : {}), mode: o.match_mode } : null,
       check: c.check, lines: c.lines });
   }
