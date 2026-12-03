@@ -61,6 +61,7 @@
 18. **주문 글 형식** (12-03 사장님 지정, 메일·문자 공통): 첫 줄 "Sushime Kogarah (Acc 00040)"(고객번호는 있을 때만) → 주문 줄 → "Note: …"(있을 때만) → "No need to reply. If there is any problem with this order, please reply to this email."(문자는 "reply here"). 인사말·서명 없음. 규칙 `shared/orderText.ts`.
 19. **Maru는 메일 주문** (12-03): `order@maru-food.com`. 일상 문의는 Crew 밖 WhatsApp 단톡방. Green Star는 문자(0406262343) 그대로.
 20. **메일 주문 화면**: 웹사이트 주문과 같은 확인 목록 → Send email. 사장님만 "Send a test email to me"(주문 기록 없이 회사 메일함으로). 실패한 메일·문자 주문은 맨 위 빨간 띠에 "Send again / Dismiss".
+21. **주문 문의는 WhatsApp으로** (12-03): Settings의 '문의용 WhatsApp 링크'가 있으면 주문 글 마지막 줄이 "…please message us on WhatsApp: <링크>"가 된다. 링크는 사장님이 직접 붙여 넣는다(Maru 단톡방을 만든 뒤). 비어 있으면 기본 문구.
 
 ## 진행 중 · 미결
 - **거래처 답장이 갈 곳** — 사장님 결정 대기. 지금은 보내는 메일함으로 감(Reply-To 설정 안 함). 문자 답장은 Crew가 못 읽음.

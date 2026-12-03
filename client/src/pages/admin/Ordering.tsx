@@ -20,7 +20,7 @@ type Item = {
   termWeekly: number | null; holidayWeekly: number | null; hintTerm: number | null; hintHoliday: number | null;
   stock: number | null; stockAt: string | null; stockBy: string | null;
 };
-type SupplierBlock = { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; prevOrderDate: string | null; items: Item[] };
+type SupplierBlock = { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; prevOrderDate: string | null; items: Item[] };
 type Check = "pending" | "match" | "diff" | "no_items" | "unmatched";
 type CheckLine = { name: string; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null };
 type SentOrder = { id: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "placing" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot" | "sms"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null; supplierOrderNo: string | null; supplierDelivery: string | null; placedShot: string | null; step: { text: string; shot: string | null } | null;
@@ -74,7 +74,7 @@ const T = {
     minBlock: (sup: string, min: string, incl: string, ex: string, short: string) => `${incl}(GST 포함)은 GST를 빼면 ${ex}입니다 — ${sup}의 최소 주문 금액 ${min}(GST 제외)에 ${short} 모자랍니다. 이대로는 공급처가 주문을 받지 않습니다. 물품을 더 담거나, 다음 주문 때 같이 주문하세요.`, coverAutoNote: "인보이스로 본 평소 간격", orderDays: "배달 요일", dows: ["일", "월", "화", "수", "목", "금", "토"], orderDaysHelp: "배달이 가능한 요일입니다. 추천 수량은 다음 배달까지 남은 날 + 주문 간격만큼 버틸 양입니다.", placeDays: "주문 요일", how: "주문 방식", methods: { "": "정하지 않음", sms: "문자", website: "웹사이트", email: "이메일", ordermentum: "Ordermentum" } as Record<string, string>, phone: "전화번호", site: "웹사이트 주소", mail: "메일 주소", login: "아이디", password: "비밀번호", pwSaved: "저장됨 · 바꾸려면 새로 입력", savedHow: "주문 방식을 저장했습니다", orderEmail: "주문 메일", noEmail: "주문 메일 없음 (사장님께 요청)", makeOrder: "주문 보내기",
     savedEmail: "주문 메일 주소를 저장했습니다", saveFail: "저장하지 못했습니다", badNum: "0 이상의 숫자로 넣어 주세요", badCover: "주문 간격은 1~84일로 넣어 주세요",
     dlgTitle: (s: string) => `${s} 주문서`, dlgHelp: "추천 주문량이 채워져 있습니다. 필요하면 고치세요. 비우거나 0이면 빠집니다.", note: "메모 (선택)",
-    acctLabel: "우리 고객번호", nameLabel: "거래처에 보일 매장 이름", nameNote: "모든 거래처 공통", emailTo: (to: string) => `${to} 로 메일을 보냅니다.`, testMail: "나에게 시험 메일 보내기", testSent: (to: string) => `시험 메일을 ${to} 로 보냈습니다`, again: "다시 보내기", drop: "지우기", dropAsk: "이 실패한 주문을 목록에서 지울까요? (거래처에는 아무것도 가지 않았습니다)", againOk: "주문을 보냈습니다", to: "받는 곳", subject: "제목", noTo: "주문 메일 주소 없음 — 메일로는 못 보냅니다. 복사해서 Ordermentum이나 문자로 보내세요.",
+    acctLabel: "우리 고객번호", waLabel: "문의용 WhatsApp 링크", waHint: "https://chat.whatsapp.com/… 또는 https://wa.me/61…", nameLabel: "거래처에 보일 매장 이름", nameNote: "모든 거래처 공통", emailTo: (to: string) => `${to} 로 메일을 보냅니다.`, testMail: "나에게 시험 메일 보내기", testSent: (to: string) => `시험 메일을 ${to} 로 보냈습니다`, again: "다시 보내기", drop: "지우기", dropAsk: "이 실패한 주문을 목록에서 지울까요? (거래처에는 아무것도 가지 않았습니다)", againOk: "주문을 보냈습니다", to: "받는 곳", subject: "제목", noTo: "주문 메일 주소 없음 — 메일로는 못 보냅니다. 복사해서 Ordermentum이나 문자로 보내세요.",
     fromNote: "회사 메일 계정에서 나가고, 공급처 답장도 그 메일함으로 옵니다.", cancel: "취소", preview: (n: number) => `주문서 미리보기 (${n})`,
     back: "고치기", copy: "복사해서 직접 보내기", send: "메일 보내기", sent: "주문 메일을 보냈습니다", sendFail: "메일을 보내지 못했습니다 — 주문은 기록해 두었습니다",
     copyAsk: "복사했습니다. Ordermentum이나 문자로 이 주문을 넣으시나요?\n'확인'을 누르면 보낸 주문으로 기록해서 나중에 인보이스와 맞춰 봅니다.",
@@ -120,7 +120,7 @@ const T = {
     minBlock: (sup: string, min: string, incl: string, ex: string, short: string) => `${incl} incl. GST is only ${ex} ex GST — ${short} short of ${sup}'s ${min} minimum (ex GST). The supplier will not take this order. Add more items, or order these with the next order.`, coverAutoNote: "usual gap from invoices", orderDays: "Delivery days", dows: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] /* two letters fit seven buttons on a phone */, orderDaysHelp: "Days the supplier can deliver. The suggestion lasts the days to the next delivery plus the order gap.", placeDays: "Order days", how: "Order by", methods: { "": "Not set", sms: "Text", website: "Website", email: "Email", ordermentum: "Ordermentum" } as Record<string, string>, phone: "Phone number", site: "Website address", mail: "Email address", login: "Login ID", password: "Password", pwSaved: "Saved · type a new one to change", savedHow: "Order method saved", orderEmail: "Order email", noEmail: "No order email (ask the owner)", makeOrder: "Send order",
     savedEmail: "Order email saved", saveFail: "Couldn't save", badNum: "Enter a number of 0 or more", badCover: "Order gap must be 1 to 84 days",
     dlgTitle: (s: string) => `Order: ${s}`, dlgHelp: "Suggested quantities are filled in — change them if needed. Blank or 0 is left out.", note: "Note (optional)",
-    acctLabel: "Our customer no.", nameLabel: "Store name shown to suppliers", nameNote: "same for every supplier", emailTo: (to: string) => `Goes by email to ${to}.`, testMail: "Send a test email to me", testSent: (to: string) => `Test email sent to ${to}`, again: "Send again", drop: "Dismiss", dropAsk: "Remove this failed order from the list? (Nothing reached the supplier.)", againOk: "Order sent", to: "To", subject: "Subject", noTo: "No order email — can't send by email. Copy it into Ordermentum or a text message.",
+    acctLabel: "Our customer no.", waLabel: "WhatsApp link for questions", waHint: "https://chat.whatsapp.com/… or https://wa.me/61…", nameLabel: "Store name shown to suppliers", nameNote: "same for every supplier", emailTo: (to: string) => `Goes by email to ${to}.`, testMail: "Send a test email to me", testSent: (to: string) => `Test email sent to ${to}`, again: "Send again", drop: "Dismiss", dropAsk: "Remove this failed order from the list? (Nothing reached the supplier.)", againOk: "Order sent", to: "To", subject: "Subject", noTo: "No order email — can't send by email. Copy it into Ordermentum or a text message.",
     fromNote: "Sent from the company mailbox; supplier replies come back there.", cancel: "Cancel", preview: (n: number) => `Preview order (${n})`,
     back: "Edit", copy: "Copy & send myself", send: "Send email", sent: "Order emailed", sendFail: "Email failed — the order is kept",
     copyAsk: "Copied. Are you placing this order in Ordermentum or by text?\nOK records it as sent so it can be checked against the invoice.",
@@ -234,9 +234,9 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
     try { await apiRequest("PUT", `${key}/order-min`, { supplierId: b.supplierId, ...next }); refresh(); } catch (e) { fail(e); }
   };
   // who we are to suppliers: our customer number at this supplier, or (no supplier) the store's name on orders
-  const saveIdent = async (supplierId: string | null, value: string, was: string | null) => {
+  const saveIdent = async (supplierId: string | null, value: string, was: string | null, field?: "whatsapp") => {
     if (value.trim() === (was ?? "")) return;
-    try { await apiRequest("PUT", `${key}/order-ident`, { supplierId, value }); refresh(); } catch (e) { fail(e); }
+    try { await apiRequest("PUT", `${key}/order-ident`, { supplierId, value, field }); refresh(); } catch (e) { fail(e); }
   };
   const toggleOrderDay = async (b: SupplierBlock, d: number, kind: "delivery" | "order" = "delivery") => {
     const cur = kind === "order" ? b.placeDays : b.orderDays;
@@ -398,6 +398,9 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                     <span>{t.acctLabel}</span>
                     <Input key={`${b.supplierId}-acct-${b.accountNo}`} className="h-8 w-32" aria-label={t.acctLabel} defaultValue={b.accountNo ?? ""}
                       onBlur={e => saveIdent(b.supplierId, e.target.value, b.accountNo)} data-testid={`input-account-no-${b.supplierId}`} />
+                    <span>{t.waLabel}</span>
+                    <Input key={`${b.supplierId}-wa-${b.whatsappLink}`} className="h-8 w-full" inputMode="url" aria-label={t.waLabel} placeholder={t.waHint} defaultValue={b.whatsappLink ?? ""}
+                      onBlur={e => saveIdent(b.supplierId, e.target.value, b.whatsappLink, "whatsapp")} data-testid={`input-whatsapp-link-${b.supplierId}`} />
                     <span>{t.nameLabel}</span>
                     <label className="flex flex-wrap items-center gap-1.5">
                       <Input key={`name-${sheet?.orderName}`} className="h-8 w-44" aria-label={t.nameLabel} defaultValue={sheet?.orderName ?? ""}

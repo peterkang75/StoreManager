@@ -102,7 +102,7 @@ export async function orderingSheet(storeId: string) {
   };
 
   const settings: any[] = ((await db.execute(sql`
-    SELECT supplier_id, cover_weeks, order_days, place_days, order_method, order_target, order_login, order_password IS NOT NULL AS has_password, robot_auto_place, robot_staff, min_order, freight_below, freight_fee, account_no FROM ordering_supplier_settings WHERE store_id = ${storeId}`)) as any).rows;
+    SELECT supplier_id, cover_weeks, order_days, place_days, order_method, order_target, order_login, order_password IS NOT NULL AS has_password, robot_auto_place, robot_staff, min_order, freight_below, freight_fee, account_no, whatsapp_link FROM ordering_supplier_settings WHERE store_id = ${storeId}`)) as any).rows;
   const cover = new Map<string, number>(settings.filter(r => r.cover_weeks != null).map(r => [r.supplier_id, Number(r.cover_weeks)]));
   const orderDays = new Map<string, number[]>(settings.filter(r => r.order_days?.length).map(r => [r.supplier_id, r.order_days.map(Number)]));
   const how = new Map<string, any>(settings.map(r => [r.supplier_id, r]));
@@ -159,7 +159,7 @@ export async function orderingSheet(storeId: string) {
     return b && (!a || b.day >= a.day) ? b : a;
   };
 
-  const suppliers = new Map<string, { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; prevOrderDate: string | null; items: any[] }>();
+  const suppliers = new Map<string, { supplierId: string; supplierName: string; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; prevOrderDate: string | null; items: any[] }>();
   for (const r of rows) {
     const sup = suppliers.get(r.supplier_id) ?? suppliers.set(r.supplier_id, { supplierId: r.supplier_id, supplierName: r.supplier_name, orderEmail: (how.get(r.supplier_id)?.order_method === "email" && how.get(r.supplier_id)?.order_target) || r.order_email || null, coverWeeks: coverFor(r.supplier_id), gapDays: gapFor(r.supplier_id), coverAuto: !cover.has(r.supplier_id) && autoCover.has(r.supplier_id),
       orderDays: orderDays.get(r.supplier_id) ?? [], placeDays: (how.get(r.supplier_id)?.place_days ?? []).map(Number),
@@ -167,7 +167,7 @@ export async function orderingSheet(storeId: string) {
       robot: how.get(r.supplier_id)?.order_method === "website" && !!robotSiteFor(how.get(r.supplier_id)?.order_target, !!how.get(r.supplier_id)?.robot_staff),
       // script written but not switched on for staff yet: the owner can try it
       robotTest: how.get(r.supplier_id)?.order_method === "website" && !robotSiteFor(how.get(r.supplier_id)?.order_target, !!how.get(r.supplier_id)?.robot_staff) && !!robotSiteOf(how.get(r.supplier_id)?.order_target), autoPlace: !!how.get(r.supplier_id)?.robot_auto_place, robotStaff: !!how.get(r.supplier_id)?.robot_staff,
-      minOrder: numOrNull(how.get(r.supplier_id)?.min_order), freightBelow: numOrNull(how.get(r.supplier_id)?.freight_below), freightFee: numOrNull(how.get(r.supplier_id)?.freight_fee), accountNo: how.get(r.supplier_id)?.account_no ?? null,
+      minOrder: numOrNull(how.get(r.supplier_id)?.min_order), freightBelow: numOrNull(how.get(r.supplier_id)?.freight_below), freightFee: numOrNull(how.get(r.supplier_id)?.freight_fee), accountNo: how.get(r.supplier_id)?.account_no ?? null, whatsappLink: how.get(r.supplier_id)?.whatsapp_link ?? null,
       prevOrderDate: prevOf(r.supplier_id)?.day ?? null, items: [] }).get(r.supplier_id)!;
     const conv = convOf(r);
     const staff = !!conv.staffPer; // staff count in their own unit (e.g. fillets); invoices are converted to it
@@ -226,12 +226,16 @@ export async function setOrderDays(storeId: string, supplierId: string, days: nu
     ON CONFLICT (store_id, supplier_id) DO UPDATE SET ${col} = EXCLUDED.${col}`);
 }
 
-/** Who we are to suppliers: the store's name on orders (no supplierId), or our customer number at one supplier. Empty clears. */
-export async function setOrderIdent(storeId: string, supplierId: string | null, value: string | null) {
+/**
+ * Who we are to suppliers: the store's name on orders (no supplierId), or, at one supplier, our
+ * customer number / the WhatsApp link for questions about an order. Empty clears.
+ */
+export async function setOrderIdent(storeId: string, supplierId: string | null, value: string | null, whatsapp = false) {
+  const col = sql.raw(whatsapp ? "whatsapp_link" : "account_no");
   if (!supplierId) await db.execute(sql`UPDATE stores SET order_name = ${value} WHERE id = ${storeId}`);
   else await db.execute(sql`
-    INSERT INTO ordering_supplier_settings (store_id, supplier_id, cover_weeks, account_no) VALUES (${storeId}, ${supplierId}, NULL, ${value})
-    ON CONFLICT (store_id, supplier_id) DO UPDATE SET account_no = EXCLUDED.account_no`);
+    INSERT INTO ordering_supplier_settings (store_id, supplier_id, cover_weeks, ${col}) VALUES (${storeId}, ${supplierId}, NULL, ${value})
+    ON CONFLICT (store_id, supplier_id) DO UPDATE SET ${col} = EXCLUDED.${col}`);
 }
 
 export const ORDER_METHODS = ["sms", "website", "email", "ordermentum"] as const;
@@ -276,7 +280,7 @@ export async function buildOrderEmail(storeId: string, supplierId: string, lines
   const [store] = ((await db.execute(sql`SELECT name, order_name, body_aliases FROM stores WHERE id = ${storeId}`)) as any).rows;
   // the store's own email setting (Order by: Email) wins over the older supplier-wide order email
   const [sup] = ((await db.execute(sql`
-    SELECT s.name, o.account_no, coalesce(CASE WHEN o.order_method = 'email' THEN o.order_target END, s.order_email) AS order_email
+    SELECT s.name, o.account_no, o.whatsapp_link, coalesce(CASE WHEN o.order_method = 'email' THEN o.order_target END, s.order_email) AS order_email
     FROM suppliers s LEFT JOIN ordering_supplier_settings o ON o.supplier_id = s.id AND o.store_id = ${storeId} WHERE s.id = ${supplierId}`)) as any).rows;
   if (!store || !sup) throw new Error("Unknown store or supplier");
   const wanted = lines.filter(l => l.qty > 0);
@@ -297,8 +301,8 @@ export async function buildOrderEmail(storeId: string, supplierId: string, lines
     return { productId: l.productId, name: p.name as string, sku: (p.sku as string | null) ?? null, unit: (conv.staffPer ? conv.orderUnit ?? p.unit : p.last_unit ?? p.unit) as string | null,
       qty: staffToOrder(l.qty, conv), stock: l.stock ?? null };
   });
-  const body = orderText({ store: storeLabel, acc: sup.account_no ?? null, items, note });
-  return { to: (sup.order_email as string | null) ?? null, subject: `Order - ${storeLabel} - ${today}`, body, items, store: storeLabel as string, acc: (sup.account_no as string | null) ?? null };
+  const body = orderText({ store: storeLabel, acc: sup.account_no ?? null, items, note, whatsapp: sup.whatsapp_link ?? null });
+  return { to: (sup.order_email as string | null) ?? null, subject: `Order - ${storeLabel} - ${today}`, body, items, store: storeLabel as string, acc: (sup.account_no as string | null) ?? null, whatsapp: (sup.whatsapp_link as string | null) ?? null };
 }
 
 /**
@@ -361,7 +365,7 @@ export async function retryOrder(storeId: string, id: string, drop: boolean,
 
 /** The order as a short text: the supplier's own wording and codes, the store, the note, who sent it. */
 export const orderSmsText = (mail: Awaited<ReturnType<typeof buildOrderEmail>>, note: string | null) =>
-  orderText({ store: mail.store, acc: mail.acc, items: mail.items, note, sms: true });
+  orderText({ store: mail.store, acc: mail.acc, items: mail.items, note, sms: true, whatsapp: mail.whatsapp });
 
 /** Where this store texts the supplier (Settings → order by SMS). */
 async function smsTarget(storeId: string, supplierId: string) {

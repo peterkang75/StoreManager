@@ -26,6 +26,7 @@ import { registerRobotWatch, claimCheck, siteLocked, siteOfOrder, cartNotes, res
 import { robotSiteOf } from "@shared/orderRobot";
 import { orderingSheet, orderingPerms, pinItem, setPhoto, queueRobotOrder, previewOrderSms, sendOrderSms, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, setAutoPlace, setRobotStaff, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, setOrderMin, setOrderIdent, retryOrder, orderReminder, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
 import { sendPlainEmail } from "./mailer";
+import { whatsappLink } from "@shared/orderText";
 import {
   insertStoreSchema,
   insertCandidateSchema,
@@ -4599,12 +4600,14 @@ export async function registerRoutes(
       return res.status(400).json({ error: "supplierId and days (weekday numbers 0-6) are required" });
     try { await setOrderDays(req.params.storeId, req.body.supplierId, Array.from(new Set<number>(days)).sort(), req.body?.kind === "order" ? "order" : "delivery"); res.json({ ok: true }); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
-  // the store's name on orders (no supplierId) or our customer number at a supplier; empty clears
+  // the store's name on orders (no supplierId), or at a supplier our customer number / WhatsApp link for questions (field: "whatsapp"); empty clears
   app.put("/api/ordering/:storeId/order-ident", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "usage"); if (deny) return res.status(403).json({ error: deny });
-    const b = req.body ?? {}, v = typeof b.value === "string" ? b.value.trim().slice(0, 80) : "";
+    const b = req.body ?? {}, v = typeof b.value === "string" ? b.value.trim().slice(0, 200) : "";
     if (b.supplierId != null && typeof b.supplierId !== "string") return res.status(400).json({ error: "supplierId must be text" });
-    try { await setOrderIdent(req.params.storeId, b.supplierId ?? null, v || null); res.json({ ok: true }); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
+    const wa = b.field === "whatsapp", link = wa && v ? whatsappLink(v) : null;
+    if (wa && (!b.supplierId || (v && !link))) return res.status(400).json({ error: "A WhatsApp link must start with https://chat.whatsapp.com/ or https://wa.me/" });
+    try { await setOrderIdent(req.params.storeId, b.supplierId ?? null, wa ? link : v || null, wa); res.json({ ok: true }); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
   // how this store orders from a supplier; the password is write-only
   app.put("/api/ordering/:storeId/order-method", async (req: Request, res: Response) => {
