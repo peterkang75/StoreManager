@@ -14,7 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { SITES } from "./sites/index.mjs";
-import { syncCart } from "./sites/common.mjs";
+import { syncCart, pressOrder } from "./sites/common.mjs";
 import { compareCart } from "./sites/check.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -67,15 +67,39 @@ async function runJob(ctx, job, getLogin) {
     if (problems.length) return { ok: false, message: `Cart does not match the order: ${problems.join("; ")}`, screenshot: await snap() };
     if (job.note && site.setNote) await site.setNote(page, job.note);
     const soldOut = unavailable.length ? `Out of stock, not in the cart: ${unavailable.map(l => `${l.name} (${l.code})`).join(", ")}` : null;
-    if (job.autoPlace && site.place && !unavailable.length) {
-      const ref = await site.place(page, job);
-      return { ok: true, placed: true, message: ref ? `Supplier order ${ref}` : null, screenshot: await snap() };
+    // what Crew compares with its own prices; sold-out lines are left out and the rest still goes ahead
+    const extra = { cart: await site.readCart(page).catch(() => []), unavailable: unavailable.map(l => l.code) };
+    if (job.autoPlace && site.place) {
+      const p = await pressOrder(site, page, job, async () => (await crew(`/api/robot/orders/${job.id}/pressing`)).go === true);
+      if (!p.pressed) return { ok: false, final: true, message: p.message, screenshot: await snap() };
+      return { ...p, message: [p.message, soldOut].filter(Boolean).join("; ") || null, screenshot: await snap() };
     }
-    return { ok: true, message: soldOut, screenshot: await snap() };
+    return { ok: true, message: soldOut, screenshot: await snap(), ...extra };
   } catch (e) {
     return { ok: false, final: !!e?.final, message: String(e?.message ?? e).split("\n")[0].slice(0, 300), screenshot: await snap() };
   } finally { await page.close().catch(() => {}); }
 }
+
+/** Read one supplier's order history (Crew asked for it). Read-only: it opens the history and order pages, nothing else. */
+async function runCheck(ctx, job, getLogin) {
+  const site = SITES[job.site];
+  if (!site?.readOrders) return { ok: false, message: `No order-history script for ${job.site} yet`, orders: [] };
+  const page = await ctx.newPage();
+  // pages are kept (overwritten each time) so a script can be fixed from what the site really showed
+  const save = async label => { try { fs.writeFileSync(path.join(out, `orders-${job.site}-${label}.html`), await page.content()); await page.screenshot({ path: path.join(out, `orders-${job.site}-${label}.png`), fullPage: true }); } catch {} };
+  try {
+    await site.ensureLogin(page, getLogin);
+    const since = new Date(Date.now() - job.days * 86400_000).toISOString().slice(0, 10);
+    const r = await site.readOrders(page, { since, known: new Set(job.known ?? []), save });
+    return { ok: true, from: r.from ?? since, orders: r.orders };
+  } catch (e) {
+    await save("error");
+    return { ok: false, message: String(e?.message ?? e).split("\n")[0].slice(0, 300), orders: [] };
+  } finally { await page.close().catch(() => {}); }
+}
+
+// the login saved in Crew for the job in hand; each typed login is reported (two refusals in a row pause the site)
+const loginFor = (pathname, site) => Object.assign(() => crew(pathname).catch(() => null), { report: ok => crew("/api/robot/login-result", { site, ok }).catch(() => {}) });
 
 async function crew(pathname, body) {
   const r = await fetch(`${CREW}${pathname}`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${TOKEN}` }, body: JSON.stringify(body ?? {}) });
@@ -202,11 +226,23 @@ if (cmd === "login") {
     try {
       const { job } = await crew("/api/robot/next", { info: `${os.hostname()} pid ${process.pid}` });
       if (job) {
+        if (job.kind === "orders") {
+          log("read orders", job.site);
+          const ctx = await browser();
+          let r;
+          try { r = await runCheck(ctx, job, loginFor(`/api/robot/checks/${job.id}/login`, job.site)); } finally { await ctx.close().catch(() => {}); }
+          await crew(`/api/robot/checks/${job.id}/result`, r);
+          log("→", r.ok ? `${r.orders.length} orders since ${r.from}` : `failed: ${r.message}`);
+          continue;
+        }
         log("job", job.id, job.site, `try ${job.attempt}`, `${job.lines.length} lines`);
         const ctx = await browser(); // only while working
         let r;
-        try { r = await runJob(ctx, job, () => crew(`/api/robot/orders/${job.id}/login`).catch(() => null)); } finally { await ctx.close().catch(() => {}); }
-        const back = await crew(`/api/robot/orders/${job.id}/result`, { ok: r.ok, placed: !!r.placed, final: !!r.final, message: r.message ?? null, screenshot: r.screenshot ?? null });
+        try { r = await runJob(ctx, job, loginFor(`/api/robot/orders/${job.id}/login`, job.site)); } finally { await ctx.close().catch(() => {}); }
+        // once the order button was pressed the order has its own way back (never the retry path)
+        const back = r.pressed
+          ? await crew(`/api/robot/orders/${job.id}/placed`, { placed: !!r.placed, orderNo: r.orderNo, total: r.total, delivery: r.delivery, message: r.message ?? null, screenshot: r.screenshot ?? null })
+          : await crew(`/api/robot/orders/${job.id}/result`, { ok: r.ok, placed: false, final: !!r.final, message: r.message ?? null, screenshot: r.screenshot ?? null, cart: r.cart, unavailable: r.unavailable });
         log("→", back.status, r.message ?? "");
         continue;
       }

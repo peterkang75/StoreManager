@@ -43,6 +43,7 @@ export async function loginForm(page, getLogin) {
   const user = page.locator('input[type="email"], input[name*="email" i], input[name*="user" i], input[id*="email" i]').first();
   const pass = page.locator('input[type="password"]').first();
   const creds = await getLogin();
+  if (creds?.locked) throw Object.assign(new Error("Logins to this supplier are paused after two failed tries — check the login saved in Crew, then resume"), { final: true });
   if (!creds) throw Object.assign(new Error("Login needed and no login is saved in Crew for this supplier"), { final: true });
   await user.fill(creds.login);
   await pass.fill(creds.password);
@@ -54,7 +55,7 @@ export async function loginForm(page, getLogin) {
   if (await passwordShown(page)) {
     const said = (await page.locator('[class*="error" i], [class*="alert" i], [role="alert"], .validation-summary-errors, .text-danger').allInnerTexts().catch(() => []))
       .map(t => t.trim()).filter(Boolean).join(" / ").slice(0, 200);
-    throw Object.assign(new Error(`Login was refused${said ? `: "${said}"` : ""} — check the login saved in Crew`), { final: true });
+    throw Object.assign(new Error(`Login was refused${said ? `: "${said}"` : ""} — check the login saved in Crew`), { final: true, refused: true });
   }
 }
 
@@ -63,9 +64,46 @@ export async function ensureLogin(site, page, getLogin) {
   await go(page, site.home);
   if (await site.loggedIn(page)) return;
   await go(page, site.loginUrl);
-  if (await passwordShown(page)) await loginForm(page, getLogin);
+  // every typed login is reported to Crew: two refusals in a row pause that site (accounts lock after repeated failures)
+  let typed = false;
+  if (await passwordShown(page)) {
+    typed = true;
+    try { await loginForm(page, getLogin); } catch (e) { if (e?.refused) await getLogin.report?.(false); throw e; }
+  }
   await go(page, site.home);
-  if (!(await site.loggedIn(page))) throw Object.assign(new Error("Could not log in — check the login saved in Crew"), { final: true });
+  const ok = await site.loggedIn(page);
+  if (typed) await getLogin.report?.(ok);
+  if (!ok) throw Object.assign(new Error("Could not log in — check the login saved in Crew"), { final: true });
+}
+
+/** "$1,234.50 excluding Tax" → 1234.5; null when there is no amount. */
+export const money = t => { const m = /-?\d[\d,]*(\.\d+)?/.exec(String(t ?? "")); return m ? Number(m[0].replace(/,/g, "")) : null; };
+
+/** "27 Nov 2026", "29-11-2026", "01/12/2026" → "2026-11-27" (supplier sites write the day first). */
+export function isoDay(t) {
+  const s = String(t ?? "").trim();
+  let m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})/.exec(s);
+  if (m) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+  m = /^(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?,?\s+(\d{4})/.exec(s);
+  const mon = m ? "jan feb mar apr may jun jul aug sep oct nov dec".split(" ").indexOf(m[2].toLowerCase()) : -1;
+  return mon >= 0 ? `${m[3]}-${String(mon + 1).padStart(2, "0")}-${m[1].padStart(2, "0")}` : null;
+}
+
+/**
+ * The supplier's own order button. It is pressed at most once per order, ever:
+ * Crew is asked first (ask() is true exactly once per order); after the press nothing is retried —
+ * an unclear result is settled later from the supplier's order history, never by pressing again.
+ * site.place(page, job) must throw before its final click if anything looks wrong, and after the click only read:
+ * it returns { orderNo, total, delivery } from the confirmation page.
+ */
+export async function pressOrder(site, page, job, ask) {
+  if (!(await ask())) return { pressed: false, message: "The order button was already pressed once for this order — not pressed again. Check the supplier's order history." };
+  try {
+    const r = (await site.place(page, job)) ?? {};
+    return { pressed: true, placed: !!r.orderNo, orderNo: r.orderNo ?? null, total: r.total ?? null, delivery: r.delivery ?? null, message: null };
+  } catch (e) {
+    return { pressed: true, placed: false, orderNo: null, total: null, delivery: null, message: String(e?.message ?? e).split("\n")[0].slice(0, 300) };
+  }
 }
 
 /** Make the cart equal the order: only adds what is missing, so running it again never doubles anything. */

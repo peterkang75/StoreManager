@@ -22,3 +22,18 @@ assert.deepEqual(s1.cart, [{ code: "A", qty: 3 }, { code: "B", qty: 1 }]);
 await assert.rejects(syncCart(fake([{ code: "Z", qty: 1 }]), null, job, () => {}), e => e.final === true);
 await assert.rejects(syncCart(fake([{ code: "A", qty: 9 }]), null, job, () => {}), e => e.final === true);
 console.log("syncCart ok");
+
+// the order button: asked once, pressed once, an unclear result is never pressed again
+import { pressOrder, money, isoDay } from "./common.mjs";
+let presses = 0;
+const shop = { async place() { presses++; return { orderNo: "SO-1", total: 12.5, delivery: "2026-12-04" }; } };
+assert.deepEqual(await pressOrder(shop, null, {}, async () => true), { pressed: true, placed: true, orderNo: "SO-1", total: 12.5, delivery: "2026-12-04", message: null });
+const no = await pressOrder(shop, null, {}, async () => false); // Crew says it was pressed before
+assert.equal(no.pressed, false); assert.equal(presses, 1);
+const broke = await pressOrder({ async place() { presses++; throw new Error("page went blank"); } }, null, {}, async () => true);
+assert.deepEqual([broke.pressed, broke.placed, broke.message, presses], [true, false, "page went blank", 2]); // reported as pressed + unclear, not retried here
+await assert.rejects(pressOrder(shop, null, {}, async () => { throw new Error("Crew unreachable"); })); // could not ask → not pressed
+assert.equal(presses, 2);
+assert.equal(money("$1,234.50 excluding Tax"), 1234.5); assert.equal(money("(44.95 / EA)"), 44.95); assert.equal(money("Free"), null);
+assert.deepEqual(["27 Nov 2026", "9 Nov 2026", "29-11-2026", "01/12/2026", "soon"].map(isoDay), ["2026-11-27", "2026-11-09", "2026-11-29", "2026-12-01", null]);
+console.log("pressOrder ok");

@@ -22,6 +22,8 @@ import { startAutoPaySweep } from "./autoPay";
 import { syncProducts, startProductSync, listProducts, productHistory, createManualProduct, addManualPrice, updateProduct, listGroups, createGroup, renameGroup, deleteGroup, suggestGroups, hiddenSuggestions, setSuggestionHidden, groupSiblings, setGroupPick } from "./productStore";
 import { fetchLinkedPdfs, backfillLinkedPdfs } from "./linkedPdf";
 import { gmailConfigured, gmailAuthUrl, gmailCallback, gmailDisconnect, gmailStatus, pollGmail, startGmailPoll, backfillGmail, claimMessageId } from "./gmailInbox";
+import { registerRobotWatch, claimCheck, siteLocked, siteOfOrder, cartNotes, resumeLogin } from "./robotWatch";
+import { robotSiteOf } from "@shared/orderRobot";
 import { orderingSheet, orderingPerms, pinItem, setPhoto, queueRobotOrder, previewOrderSms, sendOrderSms, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, setAutoPlace, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, setOrderMin, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
 import { sendPlainEmail } from "./mailer";
 import {
@@ -4610,7 +4612,11 @@ export async function registerRoutes(
     if (target && method === "sms" && !/^\+?[\d\s()-]{8,20}$/.test(target)) return res.status(400).json({ error: "Not a phone number" });
     const login = method === "website" || method === "ordermentum" ? str(b.login) : null;
     const password = method === "website" || method === "ordermentum" ? (typeof b.password === "string" ? b.password.slice(0, 200) : undefined) : "";
-    try { await setOrderMethod(req.params.storeId, b.supplierId, { method, target, login, password }); res.json({ ok: true }); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
+    try {
+      await setOrderMethod(req.params.storeId, b.supplierId, { method, target, login, password });
+      if (password && robotSiteOf(target)) await resumeLogin(robotSiteOf(target)!); // a new password lifts the pause after failed logins
+      res.json({ ok: true });
+    } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
   // the supplier's minimum order and freight rule (ex GST); empty clears
   app.put("/api/ordering/:storeId/order-min", async (req: Request, res: Response) => {
@@ -4715,14 +4721,25 @@ export async function registerRoutes(
     const want = process.env.ORDER_ROBOT_TOKEN ?? "", got = (req.headers.authorization ?? "").replace(/^Bearer /, "");
     return want.length >= 32 && got.length === want.length && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want));
   };
+  const saveRobotShot = async (b64: unknown, tag: string) => {
+    if (typeof b64 !== "string" || !b64 || b64.length >= 8_000_000) return null;
+    const name = `${Date.now()}-${Math.round(Math.random() * 1e9)}-${tag}.png`;
+    await fs.promises.writeFile(path.join(uploadDir, name), Buffer.from(b64, "base64"));
+    return `/uploads/${name}`;
+  };
+  registerRobotWatch(app, robotOk, saveRobotShot);
   app.post("/api/robot/next", async (req: Request, res: Response) => {
     if (!robotOk(req)) return res.status(401).json({ error: "Bad robot token" });
-    try { res.json({ job: await claimRobotJob(typeof req.body?.info === "string" ? req.body.info.slice(0, 200) : null) }); }
+    // an order first; with none waiting, a read of a supplier's order history when one is due
+    try { res.json({ job: (await claimRobotJob(typeof req.body?.info === "string" ? req.body.info.slice(0, 200) : null)) ?? (await claimCheck()) }); }
     catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
   app.post("/api/robot/orders/:id/login", async (req: Request, res: Response) => {
     if (!robotOk(req)) return res.status(401).json({ error: "Bad robot token" });
-    try { const l = await robotLogin(req.params.id); l ? res.json(l) : res.status(404).json({ error: "No saved login for this order" }); }
+    try {
+      if (await siteLocked(await siteOfOrder(req.params.id))) return res.json({ locked: true }); // paused after two failed logins
+      const l = await robotLogin(req.params.id); l ? res.json(l) : res.status(404).json({ error: "No saved login for this order" });
+    }
     catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
   // first sign-in of the robot browser: only while ROBOT_SETUP_UNTIL (a time the owner sets) has not passed
@@ -4735,13 +4752,10 @@ export async function registerRoutes(
   app.post("/api/robot/orders/:id/result", async (req: Request, res: Response) => {
     if (!robotOk(req)) return res.status(401).json({ error: "Bad robot token" });
     const b = req.body ?? {};
-    let shot: string | null = null;
     try {
-      if (typeof b.screenshot === "string" && b.screenshot.length < 8_000_000) {
-        const name = `${Date.now()}-${Math.round(Math.random() * 1e9)}-robot-cart.png`;
-        await fs.promises.writeFile(path.join(uploadDir, name), Buffer.from(b.screenshot, "base64"));
-        shot = `/uploads/${name}`;
-      }
+      const shot = await saveRobotShot(b.screenshot, "robot-cart");
+      // the cart is in: say (never stop) when prices are over 10% off or something is sold out
+      if (b.ok === true && (Array.isArray(b.cart) || Array.isArray(b.unavailable))) setTimeout(() => cartNotes(req.params.id, b.cart, b.unavailable).catch(e => console.error("cart notes failed", e)), 0);
       const status = await robotResult(req.params.id, { ok: b.ok === true, placed: b.placed === true, final: b.final === true, message: typeof b.message === "string" ? b.message : null, shot });
       status ? res.json({ status }) : res.status(409).json({ error: "Not a running robot job" });
     } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }

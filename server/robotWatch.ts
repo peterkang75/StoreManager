@@ -1,0 +1,284 @@
+// Website order robot, second half: it reads the supplier's own order history (a "check" job the server
+// hands out, never something the robot asks for), Crew pairs that with its own orders, and the pieces the
+// supplier's order button will need are kept here: the press-once lock, the proof of the order, the login pause.
+import type { Express, Request, Response } from "express";
+import { sql } from "drizzle-orm";
+import { db } from "./db";
+import { unseal } from "./gmailInbox";
+import { robotSiteOf } from "@shared/orderRobot";
+import { matchOrders, priceCheck, loginAfter, type CrewOrder, type SiteOrder, type WatchRow } from "@shared/orderWatch";
+
+const q = async (s: any) => ((await db.execute(s)) as any).rows as any[];
+const ms = (t: any) => (t ? new Date(t).getTime() : 0);
+
+const CHECK_EVERY_H = 24;     // once a day each site is read even with no order (finds orders placed outside Crew)
+const AFTER_ORDER_MIN = 5;    // after the order button: look the order up in the supplier's history
+const CHECK_GAP_MIN = 10;     // never read one site more often than this
+const CHECKS_A_DAY = 8;       // …nor more than this many times a day on its own
+const CHECK_STALE_MIN = 10;
+const WATCH_DAYS = 30;
+
+/** Website suppliers the robot has a script for, per store (login kept sealed). */
+async function accounts() {
+  const r = await q(sql`SELECT x.store_id, x.supplier_id, x.order_target, x.order_login, x.order_password, s.name AS supplier_name
+    FROM ordering_supplier_settings x JOIN suppliers s ON s.id = x.supplier_id WHERE x.order_method = 'website'`);
+  return r.map(x => ({ storeId: x.store_id as string, supplierId: x.supplier_id as string, supplierName: x.supplier_name as string,
+    site: robotSiteOf(x.order_target), login: x.order_login as string | null, sealed: x.order_password as string | null })).filter(x => x.site) as
+    { storeId: string; supplierId: string; supplierName: string; site: string; login: string | null; sealed: string | null }[];
+}
+
+export async function siteLocked(site: string | null | undefined) {
+  if (!site) return false;
+  return (await q(sql`SELECT 1 FROM robot_sites WHERE site = ${site} AND locked_at IS NOT NULL`)).length > 0;
+}
+
+/** The saved login for a site, or { locked } while its logins are paused. */
+async function siteLogin(site: string) {
+  if (await siteLocked(site)) return { locked: true as const };
+  const a = (await accounts()).find(a => a.site === site && a.login && a.sealed);
+  return a ? { login: a.login!, password: unseal(a.sealed!) } : null;
+}
+
+/** The robot typed a login: count failures; the second in a row pauses that site until a person resumes it. */
+export async function loginResult(site: string, ok: boolean) {
+  const [r] = await q(sql`INSERT INTO robot_sites (site) VALUES (${site}) ON CONFLICT (site) DO UPDATE SET site = excluded.site RETURNING login_fails`);
+  const n = loginAfter(Number(r.login_fails), ok);
+  await db.execute(sql`UPDATE robot_sites SET login_fails = ${n.fails}, locked_at = ${n.locked ? sql`coalesce(locked_at, now())` : null} WHERE site = ${site}`);
+  return n;
+}
+export async function resumeLogin(site: string) {
+  await db.execute(sql`UPDATE robot_sites SET login_fails = 0, locked_at = NULL WHERE site = ${site}`);
+}
+
+/** Queue the reads that are due: after a pressed order button, and once a day per site. */
+export async function queueChecks() {
+  const acc = (await accounts()).filter(a => a.login && a.sealed);
+  for (const site of Array.from(new Set(acc.map(a => a.site)))) {
+    const [st] = await q(sql`SELECT
+      (SELECT locked_at FROM robot_sites WHERE site = ${site}) AS locked,
+      (SELECT max(created_at) FROM robot_checks WHERE site = ${site}) AS last,
+      (SELECT max(done_at) FROM robot_checks WHERE site = ${site} AND status = 'done') AS done,
+      (SELECT count(*)::int FROM robot_checks WHERE site = ${site} AND reason <> 'manual' AND created_at > now() - interval '24 hours') AS today,
+      EXISTS (SELECT 1 FROM purchase_orders WHERE channel = 'robot' AND robot_site = ${site} AND watch_at IS NULL
+              AND place_pressed_at BETWEEN now() - interval '2 days' AND now() - make_interval(mins => ${AFTER_ORDER_MIN})) AS after_order`);
+    if (st.locked || st.today >= CHECKS_A_DAY || (st.last && Date.now() - ms(st.last) < CHECK_GAP_MIN * 60_000)) continue;
+    const daily = !st.done || Date.now() - ms(st.done) > CHECK_EVERY_H * 3600_000;
+    if (st.after_order || daily) await db.execute(sql`INSERT INTO robot_checks (site, reason) VALUES (${site}, ${st.after_order ? "after-order" : "daily"})`);
+  }
+}
+
+/** The robot has no order to work on: give it a read of one site's order history, if one is due. */
+export async function claimCheck() {
+  await queueChecks();
+  await db.execute(sql`UPDATE robot_checks SET status = 'failed', done_at = now(), error = 'The order robot did not finish in time'
+    WHERE status = 'working' AND claimed_at < now() - make_interval(mins => ${CHECK_STALE_MIN})`);
+  const [c] = await q(sql`UPDATE robot_checks SET status = 'working', claimed_at = now()
+    WHERE id = (SELECT id FROM robot_checks WHERE status = 'queued' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id, site`);
+  if (!c) return null;
+  // orders whose items are already stored need not be opened again
+  const known = (await q(sql`SELECT order_no FROM supplier_site_orders WHERE site = ${c.site} AND lines IS NOT NULL`)).map(r => r.order_no as string);
+  return { id: c.id as string, kind: "orders" as const, site: c.site as string, days: WATCH_DAYS, known };
+}
+
+/** Login for a read the robot is doing right now (never otherwise). */
+export async function checkLogin(id: string) {
+  const [c] = await q(sql`SELECT site FROM robot_checks WHERE id = ${id} AND status = 'working'`);
+  return c ? siteLogin(c.site) : null;
+}
+
+const isDay = (s: any) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s);
+const numOrNull = (v: any) => (typeof v === "number" && isFinite(v) ? v : null);
+
+/** The robot reports what the supplier's order history shows. */
+export async function checkResult(id: string, r: { ok: boolean; message: string | null; from: string | null; orders: any[] }) {
+  const orders = (Array.isArray(r.orders) ? r.orders : []).filter(o => typeof o?.no === "string" && o.no.trim() && o.no.length <= 60 && isDay(o.date)).slice(0, 300);
+  const [c] = await q(sql`UPDATE robot_checks SET status = ${r.ok ? "done" : "failed"}, done_at = now(), error = ${r.message?.slice(0, 500) ?? null},
+      found = ${orders.length}, covers_from = ${r.ok && isDay(r.from) ? r.from : null}
+    WHERE id = ${id} AND status = 'working' RETURNING site`);
+  if (!c) return null;
+  for (const o of orders) {
+    const lines = Array.isArray(o.lines) ? JSON.stringify(o.lines.filter((l: any) => typeof l?.code === "string" && l.code && isFinite(Number(l.qty)))
+      .slice(0, 200).map((l: any) => ({ code: String(l.code).trim().slice(0, 60), qty: Number(l.qty) }))) : null;
+    await db.execute(sql`INSERT INTO supplier_site_orders (site, order_no, order_date, total, status, delivery, lines)
+      VALUES (${c.site}, ${o.no.trim()}, ${o.date}, ${numOrNull(o.total)}, ${typeof o.status === "string" ? o.status.slice(0, 60) : null}, ${typeof o.delivery === "string" ? o.delivery.slice(0, 60) : null}, ${lines}::jsonb)
+      ON CONFLICT (site, order_no) DO UPDATE SET order_date = excluded.order_date, total = coalesce(excluded.total, supplier_site_orders.total), status = coalesce(excluded.status, supplier_site_orders.status),
+        delivery = coalesce(excluded.delivery, supplier_site_orders.delivery), lines = coalesce(excluded.lines, supplier_site_orders.lines), seen_at = now()`);
+  }
+  if (r.ok) await settle(c.site);
+  return { site: c.site as string, found: orders.length };
+}
+
+type CrewRow = CrewOrder & { storeId: string; supplierId: string; status: string; pressed: boolean; channel: string; sentBy: string | null };
+
+/** Crew's orders and the supplier's own list for one site, paired. null = the site has never been read. */
+async function watch(site: string): Promise<{ checkedAt: Date; from: string; rows: (WatchRow & { crew?: CrewRow })[] } | null> {
+  const [last] = await q(sql`SELECT done_at, covers_from::text AS covers_from FROM robot_checks WHERE site = ${site} AND status = 'done' ORDER BY done_at DESC LIMIT 1`);
+  if (!last) return null;
+  const [{ floor }] = await q(sql`SELECT ((now() AT TIME ZONE 'Australia/Sydney')::date - ${WATCH_DAYS}::int)::text AS floor`);
+  const from = last.covers_from && last.covers_from > floor ? last.covers_from : floor;
+  const crew: CrewRow[] = [];
+  for (const a of (await accounts()).filter(a => a.site === site)) {
+    const rows = await q(sql`
+      SELECT o.id, o.status, o.channel, o.supplier_order_no, o.place_pressed_at IS NOT NULL AS pressed, e.nickname AS sent_by,
+             ((coalesce(o.place_pressed_at AT TIME ZONE 'UTC', o.sent_at, o.created_at) AT TIME ZONE 'UTC') AT TIME ZONE 'Australia/Sydney')::date::text AS day,
+             coalesce((SELECT json_agg(json_build_object('code', l.sku, 'qty', l.qty)) FROM purchase_order_lines l WHERE l.order_id = o.id AND l.qty > 0 AND coalesce(l.sku, '') <> ''), '[]'::json) AS lines
+      FROM purchase_orders o LEFT JOIN employees e ON e.id = o.sent_by
+      WHERE o.store_id = ${a.storeId} AND o.supplier_id = ${a.supplierId} AND o.status IN ('sent', 'placing')`);
+    for (const r of rows) crew.push({ id: r.id, date: r.day, no: r.supplier_order_no, lines: (r.lines ?? []).map((l: any) => ({ code: String(l.code), qty: Number(l.qty) })),
+      storeId: a.storeId, supplierId: a.supplierId, status: r.status, pressed: !!r.pressed, channel: r.channel, sentBy: r.sent_by ?? null });
+  }
+  const siteOrders: SiteOrder[] = (await q(sql`SELECT order_no, order_date::text AS d, total, status, lines FROM supplier_site_orders WHERE site = ${site} AND order_date >= ${from}`))
+    .map(r => ({ no: r.order_no, date: r.d, total: r.total == null ? null : Number(r.total), status: r.status, lines: r.lines ?? null }));
+  return { checkedAt: new Date(last.done_at), from, rows: matchOrders(crew, siteOrders, from) as (WatchRow & { crew?: CrewRow })[] };
+}
+
+/**
+ * After a read: an order whose button was pressed and whose items are found unchanged in the supplier's
+ * history is done (this is how an unclear press is settled — never by pressing again). Anything else stays with a person.
+ */
+async function settle(site: string) {
+  const w = await watch(site);
+  if (!w) return;
+  for (const r of w.rows) {
+    if (r.kind !== "match" || !r.crew || !r.site?.lines || r.crew.no) continue; // only a sure pairing is written down
+    await db.execute(sql`UPDATE purchase_orders SET supplier_order_no = ${r.site.no}, supplier_total = coalesce(supplier_total, ${r.site.total}),
+        status = CASE WHEN status = 'placing' THEN 'sent' ELSE status END, sent_at = coalesce(sent_at, now()),
+        error = CASE WHEN status = 'placing' THEN NULL ELSE error END
+      WHERE id = ${r.crew.id} AND supplier_order_no IS NULL`);
+  }
+  await db.execute(sql`UPDATE purchase_orders SET watch_at = now() WHERE robot_site = ${site} AND place_pressed_at IS NOT NULL AND watch_at IS NULL AND status <> 'placing'`);
+}
+
+/** Owner's view for one store: per website supplier, when it was last read and what does not pair up. */
+export async function watchView(storeId: string) {
+  const out: any[] = [];
+  for (const a of (await accounts()).filter(a => a.storeId === storeId)) {
+    const [st] = await q(sql`SELECT
+      (SELECT locked_at FROM robot_sites WHERE site = ${a.site}) AS locked,
+      (SELECT status FROM robot_checks WHERE site = ${a.site} ORDER BY created_at DESC LIMIT 1) AS last_status,
+      (SELECT error FROM robot_checks WHERE site = ${a.site} ORDER BY created_at DESC LIMIT 1) AS last_error`);
+    const w = await watch(a.site);
+    const [{ recent }] = await q(sql`SELECT ((now() AT TIME ZONE 'Australia/Sydney')::date - 14)::text AS recent`);
+    out.push({
+      site: a.site, supplierId: a.supplierId, supplierName: a.supplierName, hasLogin: !!(a.login && a.sealed), loginPaused: !!st.locked,
+      checkedAt: w?.checkedAt ?? null, from: w?.from ?? null, busy: st.last_status === "queued" || st.last_status === "working",
+      error: st.last_status === "failed" ? st.last_error ?? "Failed" : null,
+      rows: (w?.rows ?? []).filter(r => (r.crew ? r.crew.storeId === storeId && r.crew.supplierId === a.supplierId : true) && (r.crew?.date ?? r.site!.date) >= recent)
+        .map(r => ({ kind: r.kind, date: r.crew?.date ?? r.site!.date, no: r.site?.no ?? r.crew?.no ?? null, total: r.site?.total ?? null, siteStatus: r.site?.status ?? null,
+          crewId: r.crew?.id ?? null, sentBy: r.crew?.sentBy ?? null, channel: r.crew?.channel ?? null, diffs: r.diffs ?? [] }))
+        .sort((x, y) => y.date.localeCompare(x.date)),
+    });
+  }
+  return out;
+}
+
+/**
+ * For the alerts room (texts / group chat): what a person should hear about, in plain English. Nothing sends these yet.
+ * Each has a stable key so one problem is told once.
+ */
+export async function watchProblems() {
+  const out: { key: string; storeId: string | null; text: string }[] = [];
+  const acc = await accounts();
+  for (const site of Array.from(new Set(acc.map(a => a.site)))) {
+    const name = acc.find(a => a.site === site)!.supplierName;
+    if (await siteLocked(site)) out.push({ key: `login:${site}`, storeId: null, text: `[Order] ${name}: website login failed twice, so logins are paused. Check the saved login, then resume.` });
+    const w = await watch(site);
+    for (const r of w?.rows ?? []) {
+      if (r.kind === "site_only") out.push({ key: `site:${site}:${r.site!.no}`, storeId: null, text: `[Order] ${name}: order ${r.site!.no} (${r.site!.date}) is on their website but was not recorded here.` });
+      else if (r.kind === "differs" && r.crew?.pressed) out.push({ key: `diff:${r.crew.id}`, storeId: r.crew.storeId, text: `[Order] ${name}: order ${r.site!.no} on their website differs from what was sent — ${r.diffs!.join("; ")}` });
+      else if (r.kind === "crew_only" && r.crew?.pressed) out.push({ key: `missing:${r.crew.id}`, storeId: r.crew.storeId, text: `[Order] ${name}: the order sent on ${r.crew.date} is not in their website's order history.` });
+    }
+  }
+  for (const o of await q(sql`SELECT o.id, o.store_id, s.name FROM purchase_orders o JOIN suppliers s ON s.id = o.supplier_id WHERE o.status = 'placing' AND o.place_pressed_at < now() - interval '30 minutes'`))
+    out.push({ key: `placing:${o.id}`, storeId: o.store_id, text: `[Order] ${o.name}: the order may or may not have gone through. Check their website before ordering again.` });
+  for (const o of await q(sql`SELECT o.id, o.store_id, s.name FROM purchase_orders o JOIN suppliers s ON s.id = o.supplier_id WHERE o.price_over AND o.created_at > now() - interval '2 days'`))
+    out.push({ key: `price:${o.id}`, storeId: o.store_id, text: `[Order] ${o.name}: the order costs over 10% more or less than expected. It was still sent.` });
+  return out;
+}
+
+/** The one moment before the supplier's order button: true exactly once per order. After this the order is never run again. */
+export async function pressing(id: string) {
+  return (await q(sql`UPDATE purchase_orders SET place_pressed_at = now(), status = 'placing'
+    WHERE id = ${id} AND channel = 'robot' AND status = 'working' AND place_pressed_at IS NULL RETURNING id`)).length > 0;
+}
+
+/** Result of an order whose button was pressed. Sure (order number read) → sent with its proof; unsure → stays 'placing' for the history check. null = not such an order. */
+export async function placeResult(id: string, r: { placed: boolean; orderNo: string | null; total: number | null; delivery: string | null; shot: string | null; message: string | null }) {
+  const sure = r.placed && !!r.orderNo;
+  const [o] = await q(sql`UPDATE purchase_orders SET
+      status = ${sure ? "sent" : "placing"}, sent_at = CASE WHEN ${sure} THEN now() ELSE sent_at END,
+      supplier_order_no = coalesce(${r.orderNo}, supplier_order_no), supplier_total = coalesce(${r.total}, supplier_total), supplier_delivery = coalesce(${r.delivery}, supplier_delivery),
+      placed_shot = coalesce(${r.shot}, placed_shot), last_alert_at = NULL,
+      error = ${sure ? r.message?.slice(0, 500) ?? null : "The order button was pressed but the result is not clear. Checking the supplier's order history — do not order again yet."}
+    WHERE id = ${id} AND channel = 'robot' AND status = 'placing' RETURNING status`);
+  return (o?.status as string | undefined) ?? null;
+}
+
+/** After the cart is filled: say (never stop) when prices are off or something is sold out, with the same-group products to use instead. */
+export async function cartNotes(id: string, cart: any[], unavailable: any[]) {
+  const lines = await q(sql`
+    SELECT l.sku, l.name, l.qty, p.group_id, p.id AS product_id, o.store_id, coalesce(p.weighed, false) AS weighed,
+           (SELECT x.unit_price FROM product_prices x WHERE x.product_id = l.product_id AND x.store_id = o.store_id AND x.unit_price IS NOT NULL ORDER BY x.price_date DESC LIMIT 1) AS price
+    FROM purchase_order_lines l JOIN purchase_orders o ON o.id = l.order_id LEFT JOIN supplier_products p ON p.id = l.product_id
+    WHERE l.order_id = ${id} AND l.qty > 0`);
+  const seen = (Array.isArray(cart) ? cart : []).filter(c => typeof c?.code === "string").map(c => ({ code: c.code as string, price: numOrNull(c.price) }));
+  // sold by weight: the site's price is per fish/box while the invoice is per kg — not comparable
+  const pc = priceCheck(lines.filter(l => !l.weighed).map(l => ({ code: String(l.sku ?? ""), name: l.name, qty: Number(l.qty), price: l.price == null ? null : Number(l.price) })), seen);
+  const gone = new Set((Array.isArray(unavailable) ? unavailable : []).map(c => String(c).trim().toUpperCase()));
+  const alts: string[] = [];
+  for (const l of lines.filter(l => gone.has(String(l.sku ?? "").trim().toUpperCase()) && l.group_id)) {
+    const m = await q(sql`SELECT coalesce(nullif(p.nickname, ''), p.name) AS name, s.name AS supplier FROM supplier_products p JOIN suppliers s ON s.id = p.supplier_id
+      WHERE p.group_id = ${l.group_id} AND p.id <> ${l.product_id} AND NOT p.hidden
+      ORDER BY EXISTS (SELECT 1 FROM group_picks gp WHERE gp.group_id = p.group_id AND gp.product_id = p.id AND gp.store_id = ${l.store_id}) DESC, p.name LIMIT 3`);
+    if (m.length) alts.push(`Instead of ${l.name}: ${m.map(x => `${x.name} (${x.supplier})`).join(", ")}`);
+  }
+  const note = [pc.note, ...alts].filter(Boolean).join("; ");
+  if (note || pc.over) await db.execute(sql`UPDATE purchase_orders SET price_over = ${pc.over}, error = left(concat_ws('; ', nullif(error, ''), ${note || null}), 900) WHERE id = ${id}`);
+  return { over: pc.over, note: note || null };
+}
+
+async function siteOfOrder(id: string) {
+  return ((await q(sql`SELECT robot_site FROM purchase_orders WHERE id = ${id}`))[0]?.robot_site as string | undefined) ?? null;
+}
+
+export function registerRobotWatch(app: Express, robotOk: (req: Request) => boolean, saveShot: (b64: unknown, tag: string) => Promise<string | null>) {
+  const robot = (fn: (req: Request, res: Response) => Promise<unknown>) => async (req: Request, res: Response) => {
+    if (!robotOk(req)) return res.status(401).json({ error: "Bad robot token" });
+    try { await fn(req, res); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
+  };
+  const str = (v: unknown, n = 500) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : null);
+  app.post("/api/robot/checks/:id/login", robot(async (req, res) => { const l = await checkLogin(req.params.id); l ? res.json(l) : res.status(404).json({ error: "No saved login for this check" }); }));
+  app.post("/api/robot/checks/:id/result", robot(async (req, res) => {
+    const b = req.body ?? {};
+    const r = await checkResult(req.params.id, { ok: b.ok === true, message: str(b.message), from: str(b.from, 10), orders: b.orders });
+    r ? res.json(r) : res.status(409).json({ error: "Not a running check" });
+  }));
+  app.post("/api/robot/login-result", robot(async (req, res) => {
+    const site = str(req.body?.site, 40);
+    if (!site) return res.status(400).json({ error: "site is required" });
+    res.json(await loginResult(site, req.body?.ok === true));
+  }));
+  // the single gate in front of the supplier's order button
+  app.post("/api/robot/orders/:id/pressing", robot(async (req, res) => { res.json({ go: await pressing(req.params.id) }); }));
+  app.post("/api/robot/orders/:id/placed", robot(async (req, res) => {
+    const b = req.body ?? {};
+    const status = await placeResult(req.params.id, { placed: b.placed === true, orderNo: str(b.orderNo, 60), total: numOrNull(b.total), delivery: str(b.delivery, 60), shot: await saveShot(b.screenshot, "robot-placed"), message: str(b.message) });
+    status ? res.json({ status }) : res.status(409).json({ error: "The order button was not pressed for this order" });
+  }));
+  // owner: what the supplier sites show against Crew's orders; read a site now; resume paused logins
+  const admin = (fn: (req: Request, res: Response) => Promise<unknown>) => async (req: Request, res: Response) => {
+    if (req.user?.role !== "ADMIN") return res.status(403).json({ error: "FORBIDDEN_ADMIN_ONLY" });
+    try { await fn(req, res); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
+  };
+  app.get("/api/ordering/:storeId/watch", admin(async (req, res) => { res.json(await watchView(req.params.storeId)); }));
+  app.post("/api/ordering/:storeId/watch/check", admin(async (req, res) => {
+    const a = (await accounts()).find(a => a.storeId === req.params.storeId && a.site === req.body?.site);
+    if (!a) return res.status(400).json({ error: "No such website supplier in this store" });
+    if (req.body?.resume === true) await resumeLogin(a.site);
+    if (!(await q(sql`SELECT 1 FROM robot_checks WHERE site = ${a.site} AND status IN ('queued', 'working')`)).length)
+      await db.execute(sql`INSERT INTO robot_checks (site, reason) VALUES (${a.site}, 'manual')`);
+    res.json({ ok: true });
+  }));
+}
+
+export { siteOfOrder };

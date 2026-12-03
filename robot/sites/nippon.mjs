@@ -1,4 +1,4 @@
-import { ensureLogin, go } from "./common.mjs";
+import { ensureLogin, go, money } from "./common.mjs";
 const BASE = "https://www.nipponfoodsupplies.com.au";
 export default {
   hosts: ["nipponfoodsupplies.com.au"],
@@ -24,9 +24,18 @@ export default {
     const out = [];
     for (let i = 0; i < (await rows.count()); i++) {
       const r = rows.nth(i);
-      out.push({ code: (await r.locator(".code .value").innerText()).trim(), qty: Number(await r.locator("input.quantity").inputValue()) });
+      out.push({ code: (await r.locator(".code .value").innerText()).trim(), qty: Number(await r.locator("input.quantity").inputValue()),
+        price: money(await r.locator("td.price").first().innerText().catch(() => "")) }); // "$15.50 excluding Tax"
     }
     return out;
+  },
+  // shortcut: not written yet — saves the history page and one order page (plain links only, never RE-ORDER) so the script can be written from them
+  async readOrders(page, { save }) {
+    await go(page, `${BASE}/account/order`);
+    await save("list");
+    const href = await page.locator("a[href]").evaluateAll(as => as.map(a => a.href).find(h => /\/account\/order\/\d+$/.test(h)) ?? null);
+    if (href) { await go(page, href); await save("detail"); }
+    throw new Error("Nippon: order-history script not written yet (pages saved)");
   },
   async removeItems(page, codes) { for (const c of codes) await this.removeItem(page, c); },
   async removeItem(page, code) {

@@ -431,6 +431,21 @@ const STATEMENTS: string[] = [
   `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS freight_below real`,
   `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS freight_fee real`,
   `CREATE TABLE IF NOT EXISTS order_robot_heartbeat (id text PRIMARY KEY, seen_at timestamptz NOT NULL DEFAULT now(), info text)`,
+  // the supplier's order button: pressed once per order (place_pressed_at), and the proof it went through
+  `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS place_pressed_at timestamptz`,
+  `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS supplier_order_no text`,
+  `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS supplier_total numeric`,
+  `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS supplier_delivery text`,
+  `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS placed_shot text`,
+  `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS watch_at timestamptz`,
+  `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS price_over boolean NOT NULL DEFAULT false`,
+  // robot logins: two failures in a row pause a site until a person resumes it
+  `CREATE TABLE IF NOT EXISTS robot_sites (site text PRIMARY KEY, login_fails int NOT NULL DEFAULT 0, locked_at timestamptz)`,
+  // reads of a supplier's own order history (queued by the server, done by the robot) and what they found
+  `CREATE TABLE IF NOT EXISTS robot_checks (id varchar PRIMARY KEY DEFAULT gen_random_uuid(), site text NOT NULL, reason text NOT NULL, status text NOT NULL DEFAULT 'queued',
+     created_at timestamptz NOT NULL DEFAULT now(), claimed_at timestamptz, done_at timestamptz, error text, found int, covers_from date)`,
+  `CREATE TABLE IF NOT EXISTS supplier_site_orders (site text NOT NULL, order_no text NOT NULL, order_date date NOT NULL, total numeric, status text, delivery text, lines jsonb,
+     seen_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (site, order_no))`,
   // managers place the orders: give the new screen a row in the Access Control matrix
   `INSERT INTO admin_permissions (role, route, label, allowed) VALUES
      ('ADMIN', '/admin/ordering', 'Ordering', true),

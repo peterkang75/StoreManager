@@ -1,4 +1,4 @@
-import { ensureLogin, go, typeQty, dbg, confirmBox } from "./common.mjs";
+import { ensureLogin, go, typeQty, dbg, confirmBox, money } from "./common.mjs";
 const BASE = "https://orders.pearlseafoods.au";
 export default {
   hosts: ["orders.pearlseafoods.au"],
@@ -31,9 +31,20 @@ export default {
     const out = [];
     for (let i = 0; i < (await rows.count()); i++) {
       const r = rows.nth(i);
-      out.push({ code: (await r.getAttribute("id")).replace(/^cartitem_/, ""), qty: Number(await r.locator("input.cartWidth").first().inputValue()) });
+      out.push({ code: (await r.getAttribute("id")).replace(/^cartitem_/, ""), qty: Number(await r.locator("input.cartWidth").first().inputValue()),
+        price: money(await r.locator("li.center").first().innerText().catch(() => "")) }); // the price column
     }
     return out;
+  },
+  // shortcut: not written yet — saves the history page and one order page (a plain OrderDetails link only, never the re-order cart icon)
+  async readOrders(page, { save }) {
+    await go(page, `${BASE}/Main/OrderHistory`);
+    await closePopups(page);
+    await page.waitForTimeout(2000);
+    await save("list");
+    const href = await page.locator("a[href]").evaluateAll(as => as.map(a => a.href).find(h => /\/Main\/OrderDetails\?/i.test(h)) ?? null);
+    if (href) { await go(page, href); await closePopups(page); await page.waitForTimeout(1500); await save("detail"); }
+    throw new Error("Pearl: order-history script not written yet (pages saved)");
   },
   async removeItems(page, codes) { for (const c of codes) await this.removeItem(page, c); },
   async removeItem(page, code) {

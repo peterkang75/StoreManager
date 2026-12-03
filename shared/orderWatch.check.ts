@@ -1,0 +1,47 @@
+import assert from "node:assert/strict";
+import { matchOrders, lineDiffs, priceCheck, mayPress, loginAfter, type CrewOrder, type SiteOrder } from "./orderWatch";
+
+const L = (s: string) => s.split(" ").map(x => { const [code, qty] = x.split("="); return { code, qty: Number(qty) }; });
+assert.deepEqual(lineDiffs(L("a=1 b=2"), L("A=1 B=2")), []);
+assert.deepEqual(lineDiffs(L("a=1 b=2"), L("a=3 c=1")), ["a qty 3 (ordered 1)", "b missing", "C not ordered"]);
+
+const crew = (id: string, date: string, lines: string, no: string | null = null): CrewOrder => ({ id, date, no, lines: L(lines) });
+const site = (no: string, date: string, lines: string | null, total: number | null = null): SiteOrder => ({ no, date, total, status: null, lines: lines ? L(lines) : null });
+const kinds = (rows: ReturnType<typeof matchOrders>) => rows.map(r => `${r.kind}:${r.crew?.id ?? "-"}:${r.site?.no ?? "-"}`).sort();
+
+// by order number, whatever the day
+assert.deepEqual(kinds(matchOrders([crew("c1", "2026-12-01", "a=1", "SO-1")], [site("SO-1", "2026-12-09", "a=1")], "2026-11-01")), ["match:c1:SO-1"]);
+// a known number that is not on the site = not there (never paired with another order by date)
+assert.deepEqual(kinds(matchOrders([crew("c1", "2026-12-01", "a=1", "SO-9")], [site("SO-1", "2026-12-01", "a=1")], "2026-11-01")), ["crew_only:c1:-", "site_only:-:SO-1"]);
+// no number: same items within a day wins over another order that day
+assert.deepEqual(kinds(matchOrders([crew("c1", "2026-12-01", "a=1")], [site("X", "2026-12-01", "b=5"), site("Y", "2026-12-02", "a=1")], "2026-11-01")), ["match:c1:Y", "site_only:-:X"]);
+// the only order that day with other amounts = found but different
+const d = matchOrders([crew("c1", "2026-12-01", "a=1")], [site("X", "2026-12-01", "a=2")], "2026-11-01");
+assert.equal(d[0].kind, "differs"); assert.deepEqual(d[0].diffs, ["a qty 2 (ordered 1)"]);
+// site shows no items: the only one that day is taken; two that day are not guessed
+assert.deepEqual(kinds(matchOrders([crew("c1", "2026-12-01", "a=1")], [site("X", "2026-12-01", null)], "2026-11-01")), ["match:c1:X"]);
+assert.deepEqual(kinds(matchOrders([crew("c1", "2026-12-01", "a=1")], [site("X", "2026-12-01", null), site("Y", "2026-12-01", null)], "2026-11-01")), ["crew_only:c1:-", "site_only:-:X", "site_only:-:Y"]);
+// two days apart is not the same order; Crew orders older than the site list covers are left out
+assert.deepEqual(kinds(matchOrders([crew("c1", "2026-12-01", "a=1"), crew("old", "2026-10-01", "a=1")], [site("X", "2026-12-03", "a=1")], "2026-11-01")), ["crew_only:c1:-", "site_only:-:X"]);
+// one site order is never used twice
+assert.deepEqual(kinds(matchOrders([crew("c1", "2026-12-01", "a=1"), crew("c2", "2026-12-01", "a=1")], [site("X", "2026-12-01", "a=1")], "2026-11-01")), ["crew_only:c2:-", "match:c1:X"]);
+
+// prices: within 10% says nothing; GST-inclusive expectation is not a price rise
+const exp = [{ code: "A", name: "Eel Sauce", qty: 2, price: 15.5 }, { code: "B", name: "Ginger", qty: 1, price: 11 }, { code: "C", name: "No price", qty: 1, price: null }];
+assert.equal(priceCheck(exp, [{ code: "a", price: 15.5 }, { code: "B", price: 10 }]).note, null); // 10 = 11 / 1.1
+const up = priceCheck(exp, [{ code: "A", price: 20 }, { code: "B", price: 10 }]);
+assert.equal(up.over, true);
+assert.match(up.note!, /Order total \$50\.00 vs about \$41\.00 expected \(\+22%\); Eel Sauce: \$20\.00, was about \$15\.50 \(\+29%\)/);
+const one = priceCheck([...exp, { code: "D", name: "Rice", qty: 10, price: 50 }], [{ code: "A", price: 15.5 }, { code: "B", price: 13 }, { code: "D", price: 50 }]);
+assert.equal(one.over, false); assert.match(one.note!, /^Ginger: \$13\.00/); // one line up, the order as a whole is not
+assert.equal(priceCheck(exp, []).note, null); // nothing to compare
+
+// the order button: once only
+assert.equal(mayPress({ pressedAt: null, status: "working" }), true);
+assert.equal(mayPress({ pressedAt: "2026-12-03T01:00:00Z", status: "working" }), false);
+assert.equal(mayPress({ pressedAt: null, status: "placing" }), false);
+// logins: second failure in a row pauses, a success clears the count
+assert.deepEqual(loginAfter(0, false), { fails: 1, locked: false });
+assert.deepEqual(loginAfter(1, false), { fails: 2, locked: true });
+assert.deepEqual(loginAfter(1, true), { fails: 0, locked: false });
+console.log("orderWatch ok");

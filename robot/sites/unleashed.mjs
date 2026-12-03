@@ -1,4 +1,4 @@
-import { ensureLogin, go, typeQty, dbg, confirmBox } from "./common.mjs";
+import { ensureLogin, go, typeQty, dbg, confirmBox, money, isoDay } from "./common.mjs";
 const BASE = "https://ehs.store.unleashedsoftware.com";
 export default {
   hosts: ["ehs.store.unleashedsoftware.com"],
@@ -36,9 +36,32 @@ export default {
     for (let i = 0; i < (await rows.count()); i++) {
       const r = rows.nth(i);
       const code = (await r.locator(".description-cell .cart-cell-header").first().getAttribute("title"))?.trim();
-      if (code) out.push({ code, qty: Number(await r.locator('input[name="quantityInput"]:visible').first().inputValue()) });
+      if (code) out.push({ code, qty: Number(await r.locator('input[name="quantityInput"]:visible').first().inputValue()),
+        price: money(await r.locator(".single-price").first().innerText().catch(() => "")) }); // "(44.95 / EA)"
     }
     return out;
+  },
+  // order history: one unl-order-history-row per order, its items already in the page (no click needed).
+  // Never touches Reorder. Page 1 (the newest 10) is enough: this supplier is ordered every week or two.
+  async readOrders(page, { since, save }) {
+    await go(page, `${BASE}/orderHistory`);
+    await page.locator("unl-order-history-row").first().waitFor({ state: "attached", timeout: 30_000 });
+    await page.waitForTimeout(2000);
+    await save("list");
+    const got = await page.locator("unl-order-history-row").evaluateAll(rows => rows.map(r => {
+      const t = sel => r.querySelector(sel)?.textContent?.trim() ?? "";
+      const dates = Array.from(r.querySelectorAll(".order-history-grid-row .date-cell")).map(d => d.textContent.trim());
+      return { no: t(".so-number-cell"), date: dates[0] ?? "", delivery: dates[1] ?? "", total: t(".total-cell"), status: t(".status-cell"),
+        lines: Array.from(r.querySelectorAll(".details-dropdown .order-line-row:not(.header)")).map(l => ({
+          name: l.querySelector(".product-name-cell")?.textContent?.trim() ?? "", qty: l.querySelector(".quantity-cell")?.textContent?.trim() ?? "" })) };
+    }));
+    const orders = got.filter(o => /^SO-\d+$/.test(o.no)).map(o => ({ no: o.no, date: isoDay(o.date), delivery: isoDay(o.delivery), total: money(o.total), status: o.status || null,
+      // "PT-L002L - PET Lid For PET Sauce Cup 60ml (2000/CTN)": the code is what is before the first " - "
+      lines: o.lines.length ? o.lines.map(l => ({ code: l.name.split(" - ")[0].trim(), qty: Number(l.qty) })) : null }));
+    if (!orders.length) throw new Error("Escalate: no orders found on the order history page");
+    if (orders.some(o => !o.date)) throw new Error("Escalate: an order date could not be read");
+    const oldest = orders.map(o => o.date).sort()[0];
+    return { from: oldest > since ? oldest : since, orders: orders.filter(o => o.date >= since) };
   },
   // the bin icon ignores the robot's click; "Clear Cart" works — used only when everything in the cart is ours to remove
   async removeItems(page, codes) {

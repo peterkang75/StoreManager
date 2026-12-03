@@ -1,0 +1,88 @@
+// Watching website orders: does the supplier's own order history agree with what Crew sent,
+// and does the cart cost what Crew expected. Pure logic (checked in orderWatch.check.ts).
+
+export type WatchLine = { code: string; qty: number };
+export type SiteOrder = { no: string; date: string /* YYYY-MM-DD */; total: number | null; status: string | null; lines: WatchLine[] | null };
+export type CrewOrder = { id: string; date: string; no: string | null /* supplier order number, once known */; lines: WatchLine[] };
+export type WatchRow = { kind: "match" | "differs" | "crew_only" | "site_only"; crew?: CrewOrder; site?: SiteOrder; diffs?: string[] };
+
+const norm = (c: string) => c.trim().toUpperCase();
+const dayGap = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86400000;
+
+/** What differs between two orders, by supplier code. Empty = the same order. */
+export function lineDiffs(want: WatchLine[], got: WatchLine[]): string[] {
+  const have = new Map(got.map(g => [norm(g.code), Number(g.qty)]));
+  const out: string[] = [];
+  for (const w of want) {
+    const q = have.get(norm(w.code));
+    if (q == null) out.push(`${w.code} missing`);
+    else if (q !== Number(w.qty)) out.push(`${w.code} qty ${q} (ordered ${w.qty})`);
+    have.delete(norm(w.code));
+  }
+  have.forEach((_q, code) => out.push(`${code} not ordered`));
+  return out;
+}
+
+/**
+ * Pair Crew's orders with the supplier's order history.
+ * By supplier order number when Crew has it; otherwise the site order within a day whose items are the same
+ * (or, when the site shows no items, the only one that day). `from` = the oldest day the site list covers:
+ * older Crew orders are left out rather than called missing.
+ */
+export function matchOrders(crew: CrewOrder[], site: SiteOrder[], from: string): WatchRow[] {
+  const free = new Set(site);
+  const rows: WatchRow[] = [];
+  const pair = (c: CrewOrder, s: SiteOrder) => {
+    free.delete(s);
+    const diffs = s.lines ? lineDiffs(c.lines, s.lines) : [];
+    rows.push(diffs.length ? { kind: "differs", crew: c, site: s, diffs } : { kind: "match", crew: c, site: s });
+  };
+  const todo: CrewOrder[] = [];
+  for (const c of crew.filter(c => c.date >= from)) {
+    const s = c.no ? site.find(s => norm(s.no) === norm(c.no!)) : undefined;
+    if (s && free.has(s)) pair(c, s); else if (c.no) rows.push({ kind: "crew_only", crew: c }); else todo.push(c);
+  }
+  for (const c of todo) {
+    const near = site.filter(s => free.has(s) && dayGap(s.date, c.date) <= 1);
+    const same = near.find(s => s.lines && lineDiffs(c.lines, s.lines).length === 0);
+    const s = same ?? (near.length === 1 ? near[0] : undefined);
+    if (s) pair(c, s); else rows.push({ kind: "crew_only", crew: c });
+  }
+  site.forEach(s => { if (free.has(s)) rows.push({ kind: "site_only", site: s }); });
+  return rows;
+}
+
+export type PriceLine = { code: string; name: string; qty: number; price: number | null };
+/**
+ * Cart price against the price Crew expected (the latest invoice). The order is never stopped for this:
+ * it only says so. `over` = the whole order is more than 10% off, which is what the owner is told about.
+ * shortcut: Crew's invoice price may or may not include GST while supplier sites show ex-GST, so a cart price
+ * counts as unchanged when it is near the expected price either way; upgrade once every price is stored ex-GST.
+ */
+export function priceCheck(expected: PriceLine[], cart: { code: string; price: number | null }[], limit = 0.1) {
+  const seen = new Map(cart.map(c => [norm(c.code), c.price]));
+  let exp = 0, got = 0;
+  const lines: { name: string; expected: number; cart: number; pct: number }[] = [];
+  for (const e of expected) {
+    const p = seen.get(norm(e.code));
+    if (e.price == null || !(e.price > 0) || p == null) continue;
+    const base = Math.abs(p - e.price / 1.1) < Math.abs(p - e.price) ? e.price / 1.1 : e.price;
+    exp += base * e.qty; got += p * e.qty;
+    const pct = (p - base) / base;
+    if (Math.abs(pct) > limit) lines.push({ name: e.name, expected: Math.round(base * 100) / 100, cart: p, pct });
+  }
+  const pct = exp > 0 ? (got - exp) / exp : 0;
+  const pc = (n: number) => `${n > 0 ? "+" : ""}${Math.round(n * 100)}%`;
+  const note = [
+    Math.abs(pct) > limit ? `Order total $${got.toFixed(2)} vs about $${exp.toFixed(2)} expected (${pc(pct)})` : null,
+    ...lines.map(l => `${l.name}: $${l.cart.toFixed(2)}, was about $${l.expected.toFixed(2)} (${pc(l.pct)})`),
+  ].filter(Boolean).join("; ");
+  return { over: Math.abs(pct) > limit, pct, note: note || null };
+}
+
+/** The supplier's order button may be pressed once per order, ever. true = this caller may press it now. */
+export const mayPress = (o: { pressedAt: string | Date | null; status: string }) => !o.pressedAt && o.status === "working";
+
+/** Two failed logins in a row pause that site's logins until a person resumes them (accounts lock after repeated failures). */
+export const LOGIN_FAILS_MAX = 2;
+export const loginAfter = (fails: number, ok: boolean) => (ok ? { fails: 0, locked: false } : { fails: fails + 1, locked: fails + 1 >= LOGIN_FAILS_MAX });

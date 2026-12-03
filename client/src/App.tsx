@@ -22,6 +22,7 @@ import { AdminCash } from "@/pages/admin/Cash";
 import { AdminSuppliers } from "@/pages/admin/Suppliers";
 import { AdminProducts } from "@/pages/admin/Products";
 import { AdminOrdering } from "@/pages/admin/Ordering";
+import { AdminOrderWatch } from "@/pages/admin/OrderWatch";
 import { AdminSupplierInvoices } from "@/pages/admin/SupplierInvoices";
 import { AdminAccountsPayable } from "@/pages/admin/AccountsPayable";
 import { AdminFinance } from "@/pages/admin/Finance";
@@ -83,6 +84,7 @@ function Router() {
       <Route path="/admin/suppliers"><Admin><AdminSuppliers /></Admin></Route>
       <Route path="/admin/products"><Admin><AdminProducts /></Admin></Route>
       <Route path="/admin/ordering"><Admin><AdminOrdering /></Admin></Route>
+      <Route path="/admin/order-watch"><Admin><AdminOrderWatch /></Admin></Route>
       <Route path="/admin/suppliers/invoices"><Admin><AdminSupplierInvoices /></Admin></Route>
       <Route path="/admin/accounts-payable"><Admin><AdminAccountsPayable /></Admin></Route>
       <Route path="/admin/finance"><Admin><AdminFinance /></Admin></Route>
