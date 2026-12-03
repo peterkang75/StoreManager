@@ -105,6 +105,8 @@
     - 서버 `recentInvoices`(`GET /api/ordering/:storeId/invoices`): 거래처별 최근 3장, 120일 이내, 삭제된 것·물품이 없는(서비스) 인보이스 제외. 인보이스·짝짓기 데이터는 읽기만 한다. PC 화면은 그대로.
     - "Same again"·"last N"의 근거는 바뀌지 않았다: 그 거래처의 가장 최근 것(인보이스 날 vs Crew 주문 날, 같은 날이면 Crew 주문). 단위는 `shared/orderUnits.ts`로 주문 단위에 맞춘다 — 무게로 청구되는데 낱개 무게를 모르는 물품은 비워 둔다.
 
+32. **아이폰 아래쪽 홈 막대 자리** (12-03): `client/index.html`의 viewport에 `viewport-fit=cover`가 있어야 `env(safe-area-inset-bottom)`이 0이 아니다. 빠져 있어서 홈 화면 앱(standalone)에서 Send order 고정 줄과 포털 하단 메뉴가 화면 끝에 붙어 보였다(여백 코드는 원래 있었음). 고정 줄은 목록과 같은 스크롤 안의 sticky라 마지막 물품을 가리지 않는다. 실제 아이폰 확인은 사장님 몫.
+
 ## 진행 중 · 미결
 - Yangzi 문자 번호 임시 변경은 끝남 (12-03 저녁): 사장님 시험 두 번(6:09, 6:22) 뒤 원래 번호(끝 373)로 되돌렸고, 시험 주문은 사본(`data/deleted-test-orders-2026-12-03*.json`)을 뜬 뒤 지움. 지금 Sushi 최근 주문은 Nippon 537641 하나.
 - **거래처 답장이 갈 곳** — 사장님 결정 대기. 지금은 보내는 메일함으로 감(Reply-To 설정 안 함). 문자 답장은 Crew가 못 읽음.
