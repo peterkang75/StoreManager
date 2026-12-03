@@ -41,7 +41,11 @@ export async function orderingSheet(storeId: string) {
                       WHERE pl.product_id = p.id AND po.store_id = ${storeId} AND po.status = 'sent' AND pl.qty > 0))::text AS last_ordered,
            ((pin.pinned_at AT TIME ZONE 'UTC') AT TIME ZONE 'Australia/Sydney')::date::text AS pinned_on,
            -- the owner picked another member of this group for this store (still a member, not hidden)
-           (SELECT json_build_object('name', coalesce(nullif(pk.nickname, ''), pk.name), 'supplier', pks.name)
+           (SELECT json_build_object('name', coalesce(nullif(pk.nickname, ''), pk.name), 'supplier', pks.name,
+                     -- for the "order anyway?" comparison: its latest price (this store's first), size, and whether staff count it in their own unit
+                     'price', (SELECT x.unit_price FROM product_prices x WHERE x.product_id = pk.id AND x.unit_price IS NOT NULL ORDER BY (x.store_id = ${storeId}) DESC, x.price_date DESC LIMIT 1),
+                     'unit', coalesce((SELECT x.unit FROM product_prices x WHERE x.product_id = pk.id ORDER BY (x.store_id = ${storeId}) DESC, x.price_date DESC LIMIT 1), pk.unit),
+                     'pack_qty', pk.pack_qty, 'pack_unit', pk.pack_unit, 'raw', coalesce(pk.raw_description, pk.name), 'staff', pk.staff_per IS NOT NULL)
               FROM group_picks gp JOIN supplier_products pk ON pk.id = gp.product_id AND pk.group_id = gp.group_id AND NOT pk.hidden
               JOIN suppliers pks ON pks.id = pk.supplier_id
              WHERE gp.group_id = p.group_id AND gp.store_id = ${storeId} AND gp.product_id <> p.id) AS picked_other
@@ -161,7 +165,9 @@ export async function orderingSheet(storeId: string) {
       holidayWeekly: r.holiday_weekly == null ? null : Number(r.holiday_weekly),
       hintTerm: hintIn(h.TERM), hintHoliday: hintIn(h.HOLIDAY),
       stock: r.stock_qty == null ? null : Number(r.stock_qty), stockAt: r.stock_at, stockBy: r.stock_by,
-      pickedOther: (r.picked_other ?? null) as { name: string; supplier: string } | null,
+      // shortcut: no price for a pick counted in a staff unit (e.g. fillets), convert like `price` above if one is ever picked
+      pickedOther: r.picked_other ? ((k: any) => ({ name: k.name as string, supplier: k.supplier as string, price: k.staff || k.price == null ? null : Number(k.price),
+        pack: k.staff ? null : k.pack_qty > 0 && k.pack_unit ? { qty: Number(k.pack_qty), unit: k.pack_unit } : parsePack(k.raw, k.unit) }))(r.picked_other) : null,
     });
   }
   const [hb] = ((await db.execute(sql`SELECT seen_at FROM order_robot_heartbeat WHERE id = 'mac'`)) as any).rows;

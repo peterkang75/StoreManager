@@ -13,3 +13,19 @@ export function coverDays(dow: number, deliveryDays: number[], gapDays = 7) {
   for (let k = 1; k <= 7; k++) if (deliveryDays.includes((dow + k) % 7)) return k + gapDays;
   return gapDays; // no delivery days
 }
+
+const dayShift = (d: string, n: number) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+
+/**
+ * Upper (order) list or the lower one. Normally: ordered within a month of the supplier's latest
+ * order, or put back with "+" in the last month, or typed into just now. A product the owner did
+ * NOT pick (another member of its group is picked for this store) always sits below, whatever its
+ * history or pins, until staff say "order anyway" on this visit.
+ */
+export function onOrderList(it: { lastOrdered: string | null; pinnedOn: string | null; notPicked: boolean },
+  o: { supplierLatest: string; today: string; typed: boolean; anyway: boolean }): boolean {
+  if (it.notPicked) return o.anyway;
+  return (!!it.lastOrdered && !!o.supplierLatest && it.lastOrdered >= dayShift(o.supplierLatest, -30))
+    || (!!it.pinnedOn && it.pinnedOn >= dayShift(o.today, -30))
+    || o.typed;
+}
