@@ -22,7 +22,7 @@ export function orderText(o: { store: string; acc: string | null; items: OrderTe
     ...(o.note?.trim() ? [...gap, `Note: ${o.note.trim()}`] : []), ...gap,
     // Questions go to WhatsApp when the owner gave a link for this supplier; the link ends the text (on its own line in a text) so it stays clickable.
     // A text never invites a reply: Crew's number cannot receive one (replies only land on the SMS provider's site).
-    o.sms ? (wa ? `This number cannot receive replies.\n\nQuestions about this order: WhatsApp\n${wa}`
+    o.sms ? (wa ? `This number cannot receive replies. Questions about this order: WhatsApp\n\n${wa}`
         : `This number cannot receive replies. If there is any problem with this order, please contact ${o.store} directly.`)
       : wa ? `No need to reply. If you have any question about this order, please message us on WhatsApp: ${wa}`
       : `No need to reply. If there is any problem with this order, please reply to this email.`,

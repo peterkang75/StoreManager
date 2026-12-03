@@ -11,7 +11,7 @@ assert.equal(orderText({ store: "Sushime Kogarah", acc: "SUIME", items, note: "t
   "Sushime Kogarah (Acc SUIME)\n\n2 x SUSHI RICE 20KG (AE10260)\n10 x CTN NORI 100S\n\nNote: thanks\n\nThis number cannot receive replies. If there is any problem with this order, please contact Sushime Kogarah directly.");
 const wa = "https://chat.whatsapp.com/AbC123";
 assert.ok(orderText({ store: "S", acc: null, items, note: null, whatsapp: wa }).endsWith("\n\nNo need to reply. If you have any question about this order, please message us on WhatsApp: https://chat.whatsapp.com/AbC123"));
-assert.ok(orderText({ store: "S", acc: null, items, note: null, sms: true, whatsapp: wa }).endsWith("10 x CTN NORI 100S\n\nThis number cannot receive replies.\n\nQuestions about this order: WhatsApp\nhttps://chat.whatsapp.com/AbC123"));
+assert.ok(orderText({ store: "S", acc: null, items, note: null, sms: true, whatsapp: wa }).endsWith("10 x CTN NORI 100S\n\nThis number cannot receive replies. Questions about this order: WhatsApp\n\nhttps://chat.whatsapp.com/AbC123"));
 assert.ok(!/reply here|reply to this number/i.test(orderText({ store: "S", acc: null, items, note: null, sms: true }))); // a text never invites a reply
 for (const sms of [true, false]) assert.ok(orderText({ store: "S", acc: null, items, note: null, sms, whatsapp: wa + "?mode=gi_t" }).endsWith(wa)); // the invite's tail is dropped
 assert.ok(orderText({ store: "S", acc: null, items, note: null, sms: true, whatsapp: "https://wa.me/61400000000?text=Hi" }).endsWith("https://wa.me/61400000000?text=Hi"));
