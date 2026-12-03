@@ -412,6 +412,7 @@ All tables use `varchar` UUID primary keys (`gen_random_uuid()`).
     - 주문 기록의 "Supplier cancelled this order" 버튼을 화면에서 뺌 (12-03, 사장님: 공급처가 취소하는 일은 거의 없고, 잘못 누르면 진짜 주문이 취소로 바뀜). 서버 쪽 처리와 글자는 남겨 둠 — 다시 필요하면 버튼 한 줄만 되살리면 됨.
     - 주문↔인보이스 자동 짝짓기 규칙 고침 (12-03, 사장님 승인: "금액이 제일 중요"). ① 인보이스 날짜는 주문한 날 ~ 7일 뒤(주문 전날 것은 안 됨) ② 금액이 Crew 예상 주문 금액의 ±20% 안 ③ 주문 줄의 60% 이상이 인보이스에 있음 — 셋 다 맞아야 자동. 금액이 멀면 자동으로 안 붙이고 'Use another invoice' 목록에 "(likely this one)"으로만 표시. 예상 금액을 못 내는 주문(가격 없는 줄·무게로 파는 것)은 ①③만. 규칙은 `shared/orderMatch.ts`, 점검 `npx tsx shared/orderMatch.check.ts`.
     - 모바일(Staff Portal) 주문 화면 개편 (12-03, 사장님 승인 "이대로 가자"): 첫 화면 = 고정 헤더(Order + School term 칩 + Sushi/Sandwich 스위치), 거래처 큰 카드를 Every day / Order today / Other suppliers로 묶음, 맨 아래 회색 띠에 Recent orders 3건 + See all. 주문서 = 고정 헤더(뒤로·이름·Contact·Settings 아이콘), 줄마다 스테퍼(+ → − n +), Last order 카드 + Same again, 맨 아래 고정 줄(N items·합계·Send order), 주문서 안에서는 하단 메뉴 숨김. 전송·서버·로봇은 그대로. PC 화면은 그대로.
+    - 모바일 거래처 Settings도 같은 모양으로 (12-03): 묶음별 둥근 카드(주문·배달 요일 / 최소 주문·배송비 / 주문 방법 / 로봇 / 주간 사용량), 요일은 칩, 로봇 두 스위치는 따로 떨어진 카드에 경고 문구 그대로, 칸마다 바로 저장되고 헤더에 "✓ Saved"가 잠깐 뜸. 주문서 헤더의 긴 거래처 이름은 두 줄까지, 묶음 제목은 보통 글씨.
     - 문자 길이: 물품 3개 + 링크 ≈ 270자(2통 분량), 7개 ≈ 400자(3통 분량). 링크 유무로는 거의 차이 없음.
     - [ ] 매장 자체 연락처(전화·메일) 칸은 Crew에 없음 — 링크 없는 문자 글은 매장 이름만 댐. 필요하면 사장님 결정 후 칸 추가.
     - [ ] 미정(사장님 결정 대기): 거래처 답장이 어디로 갈지(지금은 보내는 메일함 `SMTP_USER`으로 감, Reply-To 안 건드림) / 문자 답장은 Crew가 아직 못 읽음 — 문자 글에도 "reply here"가 들어가므로 주의.

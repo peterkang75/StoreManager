@@ -91,6 +91,11 @@
     - 맨 아래 고정 줄: N items · 합계 · Send order(담은 것이 없으면 회색·눌리지 않음, 있으면 빨강). 최소 주문 안내는 이 줄 위에. 주문서 안에서는 포털 하단 메뉴를 숨긴다(`onSheet`).
     - 움직임은 누른 것에 대한 반응만(스테퍼 펼침, 숫자 튐, Send order 색, 스위치 미끄러짐), `prefers-reduced-motion`이면 끔.
     - 주문 권한이 없는 직원(재고만 세는 화면)과 Settings 화면은 새 헤더 아래에 예전 내용을 그대로 쓴다.
+29. **모바일 거래처 Settings** (12-03, 주문서 톱니): 항목·저장 동작·서버는 PC와 같고 모양만 카드 묶음.
+    - 묶음: ① Order & delivery days(주문 요일 칩, 배달 요일 칩, Order every N days) ② Minimum order & freight ③ How to order(Order by, 번호/주소, Login·Password, Our customer no., WhatsApp link, Store name) ④ Robot(Auto-order, Open the robot button to staff — 사장님에게만, 로봇 거래처만, 빨간 테두리의 별도 카드, 경고 문구는 그대로) ⑤ Weekly usage(물품별 Term/Holidays).
+    - 저장 버튼은 없다: 칸을 벗어나면(요일·스위치는 누르면) 바로 저장되고, 헤더 둘째 줄에 "✓ Saved"가 2초 뜬다. 모바일에서는 "Order method saved" 알림창 대신 이 표시 하나로 통일.
+    - 뺀 문구: 맨 위 안내 문장(settingsHelp), 배달 요일 설명(orderDaysHelp, 원래 PC에서만 마우스를 올리면 보이던 것), Weekly usage 긴 설명 → "Blank = the grey number (invoice average) is used." 한 줄, "Not ordered in a month" 목록(주문서에 있음), 빨간 Action needed 띠(Settings에서는 숨김).
+    - 주문서 헤더의 거래처 이름은 두 줄까지 보이고(17px), 묶음 제목은 대문자가 아닌 보통 글씨(13px 굵게).
 
 ## 진행 중 · 미결
 - Yangzi 문자 번호 임시 변경은 끝남 (12-03 저녁): 사장님 시험 두 번(6:09, 6:22) 뒤 원래 번호(끝 373)로 되돌렸고, 시험 주문은 사본(`data/deleted-test-orders-2026-12-03*.json`)을 뜬 뒤 지움. 지금 Sushi 최근 주문은 Nippon 537641 하나.

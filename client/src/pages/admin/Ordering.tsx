@@ -4,6 +4,7 @@ import { AdminLayout } from "@/components/layouts/AdminLayout";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ArrowLeft, Calculator, Camera, ChevronDown, ChevronRight, Loader2, Mail, Minus, Phone, Plus, Send, Settings as SettingsIcon } from "lucide-react";
 import { SiWhatsapp } from "react-icons/si";
@@ -160,8 +161,10 @@ const usd = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
 // the order against the supplier's minimum (ex GST); "none" when no minimum is set
 // The phone (staff portal) screen's own words.
 const M = {
-  ko: { everyDay: "매일 주문", others: "다른 거래처", seeAll: "모두 보기", less: "접기", items: (n: number) => `${n}개 품목`, sameAgain: "지난번과 같게", lastOrder: "지난 주문", idle: (n: number) => `요즘 주문 안 한 물품 · ${n}`, settings: "설정" },
-  en: { everyDay: "Every day", others: "Other suppliers", seeAll: "See all", less: "Show less", items: (n: number) => `${n} item${n === 1 ? "" : "s"}`, sameAgain: "Same again", lastOrder: "Last order", idle: (n: number) => `Not ordered lately · ${n}`, settings: "Settings" },
+  ko: { everyDay: "매일 주문", others: "다른 거래처", seeAll: "모두 보기", less: "접기", items: (n: number) => `${n}개 품목`, sameAgain: "지난번과 같게", lastOrder: "지난 주문", idle: (n: number) => `요즘 주문 안 한 물품 · ${n}`, settings: "설정",
+    daysTitle: "주문 · 배달 요일", moneyTitle: "최소 주문 · 배송비", howTitle: "주문 방법", robotTitle: "로봇", usageLine: "비워 두면 회색 숫자(인보이스 평균)를 씁니다.", saved: "저장됨" },
+  en: { everyDay: "Every day", others: "Other suppliers", seeAll: "See all", less: "Show less", items: (n: number) => `${n} item${n === 1 ? "" : "s"}`, sameAgain: "Same again", lastOrder: "Last order", idle: (n: number) => `Not ordered lately · ${n}`, settings: "Settings",
+    daysTitle: "Order & delivery days", moneyTitle: "Minimum order & freight", howTitle: "How to order", robotTitle: "Robot", usageLine: "Blank = the grey number (invoice average) is used.", saved: "Saved" },
 };
 const CARD_SHADOW = "rgba(0,0,0,0.02) 0px 0px 0px 1px, rgba(0,0,0,0.04) 0px 2px 6px, rgba(0,0,0,0.1) 0px 4px 8px"; // DESIGN.md card
 const minOf = (b: SupplierBlock, lines: { it: Item; q: string | number }[]) =>
@@ -216,7 +219,9 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet }
   useEffect(() => { setCounts({}); setOrderQty({}); setStockTouched(new Set()); setSupplierPick(null); }, [storeId]);
   useEffect(() => { onSheet?.(!!supplierPick); return () => onSheet?.(false); }, [supplierPick]);
 
-  const refresh = () => queryClient.invalidateQueries({ queryKey: [key] });
+  const [savedAt, setSavedAt] = useState(0); // phone Settings: every field saves on its own; the header says "Saved" for a moment
+  useEffect(() => { if (!savedAt) return; const id = setTimeout(() => setSavedAt(0), 2000); return () => clearTimeout(id); }, [savedAt]);
+  const refresh = () => { setSavedAt(Date.now()); return queryClient.invalidateQueries({ queryKey: [key] }); };
   const fail = (e: any) => toast({ title: t.saveFail, description: e?.message, variant: "destructive" });
   const saveStock = async (it: Item, v: number | null) => {
     if (v === it.stock) return;
@@ -264,7 +269,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet }
   const saveHow = async (b: SupplierBlock, patch: { method?: string | null; target?: string; login?: string; password?: string }) => {
     const next = { method: b.orderMethod, target: b.orderTarget ?? "", login: b.orderLogin ?? "", ...patch };
     if (patch.password === undefined && next.method === b.orderMethod && next.target === (b.orderTarget ?? "") && next.login === (b.orderLogin ?? "")) return;
-    try { await apiRequest("PUT", `${key}/order-method`, { supplierId: b.supplierId, ...next }); refresh(); toast({ title: t.savedHow }); } catch (e) { fail(e); }
+    try { await apiRequest("PUT", `${key}/order-method`, { supplierId: b.supplierId, ...next }); refresh(); if (!mobile) toast({ title: t.savedHow }); } catch (e) { fail(e); }
   };
   const dayButtons = (b: SupplierBlock, kind: "delivery" | "order") => [1, 2, 3, 4, 5, 6, 0].map(d => {
     const on = (kind === "order" ? b.placeDays : b.orderDays).includes(d);
@@ -604,7 +609,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet }
         <LastOrderCard storeId={storeId} lang={lang} b={b} fmtDay={fmtDay}
           onSameAgain={() => setOrderQty(o => ({ ...o, ...Object.fromEntries(b.items.filter(i => i.prevQty).map(i => [i.productId, String(i.prevQty)])) }))} />
         {idle.length > 0 && (<>
-          <p className="px-4 pb-1 pt-2 text-[12px] font-bold uppercase tracking-[0.08em] text-[#6a6a6a]">{m.idle(idle.length)}</p>
+          <p className="px-4 pb-1 pt-2 text-[13px] font-semibold text-[#6a6a6a]">{m.idle(idle.length)}</p>
           <div className="divide-y divide-black/[0.06] pb-4">
             {idle.map(it => (
               <div key={it.productId} className="flex items-center gap-3 px-4 py-2 text-[#6a6a6a]">
@@ -634,6 +639,132 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet }
         </div>
       </>);
     };
+    // Settings on the phone: the same fields and saves as the owner's page, grouped into cards. Each field saves on its own.
+    const settingsSheet = (b: SupplierBlock) => {
+      const card = "rounded-[20px] bg-white px-4", line = "border-t border-black/[0.06]";
+      const title = "pl-1 text-[13px] font-semibold text-[#6a6a6a]";
+      const row = "flex min-h-[56px] items-center justify-between gap-3 py-2 text-[15px] font-medium";
+      const stack = "flex flex-col gap-1.5 py-3 text-[15px] font-medium";
+      const box = "h-11 rounded-xl text-[16px]";
+      const sub = "text-[12px] font-normal text-[#6a6a6a]";
+      const chips = (kind: "delivery" | "order") => (
+        <div className="grid grid-cols-7 gap-1.5">
+          {[1, 2, 3, 4, 5, 6, 0].map(d => {
+            const on = (kind === "order" ? b.placeDays : b.orderDays).includes(d);
+            return <button key={d} type="button" aria-pressed={on} onClick={() => toggleOrderDay(b, d, kind)} data-testid={`button-${kind}-day-${b.supplierId}-${d}`}
+              className={`h-11 rounded-full text-[14px] font-semibold transition-colors motion-reduce:transition-none ${on ? "bg-[#222222] text-white" : "bg-[#f2f2f2] text-[#6a6a6a]"}`}>{t.dows[d]}</button>;
+          })}
+        </div>
+      );
+      const target = b.orderMethod === "sms" ? t.phone : b.orderMethod === "email" ? t.mail : t.site;
+      const flip = (path: string) => async (on: boolean) => { try { await apiRequest("PUT", `${key}/${path}`, { supplierId: b.supplierId, on }); refresh(); } catch (err) { fail(err); } };
+      const usage = b.items.filter(it => isActive(it, b));
+      return (
+        <div className="flex flex-col gap-5 px-4 pb-10 pt-4" data-testid="sheet-settings">
+          <section className="flex flex-col gap-2">
+            <p className={title}>{m.daysTitle}</p>
+            <div className={card} style={{ boxShadow: CARD_SHADOW }}>
+              <div className={stack}>{t.placeDays}{chips("order")}</div>
+              <div className={`${stack} ${line}`}>{t.orderDays}{chips("delivery")}</div>
+              <label className={`${row} ${line}`}><span>{t.cover[0]}{b.coverAuto && <span className={`block ${sub}`}>{t.coverAutoNote}</span>}</span>
+                <span className="flex items-center gap-2 font-normal"><Input key={`${b.supplierId}-${b.gapDays}`} className={`${box} w-16 text-center`} inputMode="numeric" defaultValue={String(b.gapDays)}
+                  onBlur={e => saveCover(b, num(e.target.value))} data-testid={`input-cover-${b.supplierId}`} />{t.cover[1]}</span>
+              </label>
+            </div>
+          </section>
+          <section className="flex flex-col gap-2">
+            <p className={title}>{m.moneyTitle}</p>
+            <div className={card} style={{ boxShadow: CARD_SHADOW }}>
+              <label className={row}>{t.minLabel}
+                <span className="flex items-center gap-1.5 font-normal">$<Input key={`${b.supplierId}-min-${b.minOrder}`} className={`${box} w-24 text-center`} inputMode="decimal" defaultValue={b.minOrder ?? ""}
+                  onBlur={e => saveMin(b, { minOrder: num(e.target.value) })} data-testid={`input-min-order-${b.supplierId}`} /><span className={sub}>{t.exGst}</span></span>
+              </label>
+              <label className={`${row} ${line}`}>{t.freightLabel}
+                <span className="flex items-center gap-1.5 font-normal">$<Input key={`${b.supplierId}-fee-${b.freightFee}`} className={`${box} w-24 text-center`} inputMode="decimal" defaultValue={b.freightFee ?? ""}
+                  onBlur={e => saveMin(b, { freightFee: num(e.target.value) })} data-testid={`input-freight-fee-${b.supplierId}`} /><span className={`${sub} invisible`}>{t.exGst}</span></span>
+              </label>
+              <label className={`${row} ${line}`}><span className="font-normal text-[#6a6a6a]">{t.freightUnder}</span>
+                <span className="flex items-center gap-1.5 font-normal">$<Input key={`${b.supplierId}-below-${b.freightBelow}`} className={`${box} w-24 text-center`} inputMode="decimal" aria-label={`${t.freightLabel} ${t.freightUnder}`} defaultValue={b.freightBelow ?? ""}
+                  onBlur={e => saveMin(b, { freightBelow: num(e.target.value) })} data-testid={`input-freight-below-${b.supplierId}`} /><span className={sub}>{t.exGst}</span></span>
+              </label>
+            </div>
+          </section>
+          <section className="flex flex-col gap-2">
+            <p className={title}>{m.howTitle}</p>
+            <div className={card} style={{ boxShadow: CARD_SHADOW }}>
+              <div className={row}>{t.how}
+                <Select value={b.orderMethod ?? ""} onValueChange={v => saveHow(b, { method: v || null })}>
+                  <SelectTrigger className={`${box} w-44 font-normal`} aria-label={t.how} data-testid={`select-order-method-${b.supplierId}`}><SelectValue placeholder={t.methods[""]} /></SelectTrigger>
+                  <SelectContent>{["sms", "website", "email", "ordermentum"].map(x => <SelectItem key={x} value={x}>{t.methods[x]}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+              {(b.orderMethod === "sms" || b.orderMethod === "website" || b.orderMethod === "email") && (
+                <label className={`${stack} ${line}`}>{target}
+                  <Input key={`${b.supplierId}-t-${b.orderTarget}`} className={`${box} w-full font-normal`}
+                    placeholder={b.orderMethod === "sms" ? "04xx xxx xxx" : b.orderMethod === "email" ? "orders@supplier.com.au" : "https://"} type={b.orderMethod === "sms" ? "tel" : b.orderMethod === "email" ? "email" : "url"}
+                    defaultValue={b.orderTarget ?? ""} onBlur={e => saveHow(b, { target: e.target.value.trim() })} data-testid={`input-order-target-${b.supplierId}`} />
+                </label>
+              )}
+              {(b.orderMethod === "website" || b.orderMethod === "ordermentum") && (<>
+                <label className={`${stack} ${line}`}>{t.login}
+                  <Input key={`${b.supplierId}-l-${b.orderLogin}`} className={`${box} w-full font-normal`} autoComplete="off"
+                    defaultValue={b.orderLogin ?? ""} onBlur={e => saveHow(b, { login: e.target.value.trim() })} data-testid={`input-order-login-${b.supplierId}`} />
+                </label>
+                <label className={`${stack} ${line}`}>{t.password}
+                  <Input key={`${b.supplierId}-p-${b.hasPassword}`} className={`${box} w-full font-normal`} type="password" autoComplete="new-password" placeholder={b.hasPassword ? t.pwSaved : ""}
+                    onBlur={e => { const v = e.target.value; if (v) { e.target.value = ""; saveHow(b, { password: v }); } }} data-testid={`input-order-password-${b.supplierId}`} />
+                </label>
+              </>)}
+              <label className={`${row} ${line}`}>{t.acctLabel}
+                <Input key={`${b.supplierId}-acct-${b.accountNo}`} className={`${box} w-36 font-normal`} defaultValue={b.accountNo ?? ""}
+                  onBlur={e => saveIdent(b.supplierId, e.target.value, b.accountNo)} data-testid={`input-account-no-${b.supplierId}`} />
+              </label>
+              <label className={`${stack} ${line}`}>{t.waLabel}
+                <Input key={`${b.supplierId}-wa-${b.whatsappLink}`} className={`${box} w-full font-normal`} inputMode="url" placeholder={t.waHint} defaultValue={b.whatsappLink ?? ""}
+                  onBlur={e => saveIdent(b.supplierId, e.target.value, b.whatsappLink, "whatsapp")} data-testid={`input-whatsapp-link-${b.supplierId}`} />
+              </label>
+              <label className={`${stack} ${line}`}><span>{t.nameLabel} <span className={sub}>· {t.nameNote}</span></span>
+                <Input key={`name-${sheet?.orderName}`} className={`${box} w-full font-normal`} defaultValue={sheet?.orderName ?? ""}
+                  onBlur={e => saveIdent(null, e.target.value, sheet?.orderName ?? null)} data-testid={`input-order-name-${b.supplierId}`} />
+              </label>
+            </div>
+          </section>
+          {(b.robot || b.robotTest) && isAdmin && (
+            <section className="flex flex-col gap-2">
+              <p className={title}>{m.robotTitle}</p>
+              {/* the two switches that let the robot spend money, on their own card, warnings kept word for word */}
+              <div className={card} style={{ boxShadow: `${CARD_SHADOW}, inset 0 0 0 1px rgba(239,68,68,0.35)` }}>
+                <label className="flex min-h-[56px] items-start justify-between gap-3 py-3">
+                  <span className="text-[15px] font-medium">{t.autoPlace}<span className={`mt-0.5 block ${sub}`}>{t.autoPlaceHelp}</span></span>
+                  <Switch className="mt-1 shrink-0" checked={b.autoPlace} onCheckedChange={flip("auto-place")} data-testid={`checkbox-auto-place-${b.supplierId}`} />
+                </label>
+                <label className={`flex min-h-[56px] items-start justify-between gap-3 py-3 ${line}`}>
+                  <span className="text-[15px] font-medium">{t.robotStaff}<span className={`mt-0.5 block ${sub}`}>{t.robotStaffHelp}</span></span>
+                  <Switch className="mt-1 shrink-0" checked={b.robotStaff} onCheckedChange={flip("robot-staff")} data-testid={`checkbox-robot-staff-${b.supplierId}`} />
+                </label>
+              </div>
+            </section>
+          )}
+          {usage.length > 0 && (
+            <section className="flex flex-col gap-2">
+              <p className={title}>{t.usageTitle} <span className="font-normal">· {m.usageLine}</span></p>
+              <div className={`${card} divide-y divide-black/[0.06]`} style={{ boxShadow: CARD_SHADOW }}>
+                {usage.map(it => (
+                  <div key={it.productId} className="flex items-center gap-3 py-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[15px] font-semibold leading-snug">{it.name}</p>
+                      <p className={sub}>{itemUnit(it)}</p>
+                    </div>
+                    <UsageInput big label={t.termWk} value={it.termWeekly} hint={it.hintTerm} active={!holiday} onSave={v => saveUsage(it, v, it.holidayWeekly)} testId={`input-term-${it.productId}`} />
+                    <UsageInput big label={t.holWk} value={it.holidayWeekly} hint={it.hintHoliday} active={holiday} onSave={v => saveUsage(it, it.termWeekly, v)} testId={`input-holiday-${it.productId}`} />
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+        </div>
+      );
+    };
     return (
       <div className="flex min-h-full flex-col bg-white text-[#222222]">
         {!picked ? (<>
@@ -659,7 +790,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet }
               : blocks.length === 0 ? <p className="text-sm text-[#6a6a6a]">{t.empty}</p>
               : groups.filter(([, list]) => list.length > 0).map(([title, list], gi) => (
                 <section key={title} className="flex flex-col gap-2.5">
-                  <p className="pl-1 text-[12px] font-bold uppercase tracking-[0.08em] text-[#6a6a6a]">{title}</p>
+                  <p className="pl-1 text-[13px] font-semibold text-[#6a6a6a]">{title}</p>
                   {list.map(b => (
                     <button key={b.supplierId} type="button" onClick={() => { setSupplierPick(b.supplierId); setMode("order"); }} data-testid={`button-ordering-supplier-${b.supplierId}`}
                       className="flex items-center gap-3 rounded-[20px] bg-white px-4 py-3.5 text-left transition-transform active:scale-[0.98] motion-reduce:transition-none" style={{ boxShadow: CARD_SHADOW }}>
@@ -679,8 +810,8 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet }
           <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-black/[0.06] bg-white/95 px-4 py-3 backdrop-blur">
             <button type="button" className={round} aria-label={t.backToSuppliers} onClick={() => setSupplierPick(null)} data-testid="button-ordering-suppliers"><ArrowLeft className="h-5 w-5" /></button>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[18px] font-semibold leading-tight">{picked.supplierName}</p>
-              <p className="truncate text-[12px] text-[#6a6a6a]">{[stores.find(x => x.id === storeId)?.name, season].filter(Boolean).join(" · ")}</p>
+              <p className="line-clamp-2 break-words text-[17px] font-semibold leading-[1.15]">{picked.supplierName}</p>
+              <p className="truncate text-[12px] text-[#6a6a6a]">{[stores.find(x => x.id === storeId)?.name, mode === "usage" ? m.settings : season].filter(Boolean).join(" · ")}{mode === "usage" && savedAt ? <b className="font-semibold text-emerald-700" data-testid="text-saved"> · ✓ {m.saved}</b> : null}</p>
             </div>
             {contact
               ? <a className={round} href={contact} {...(contact.startsWith("https:") ? { target: "_blank", rel: "noreferrer" } : {})} aria-label={t.contact} title={t.contact} data-testid={`button-contact-${picked.supplierId}`}><ContactIcon className="h-5 w-5" /></a>
@@ -690,9 +821,10 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet }
                 className={`${round} ${mode === "usage" ? "!bg-[#222222] !text-white" : ""}`}><SettingsIcon className="h-5 w-5" /></button>
             )}
           </header>
-          {need && <div className="px-4 pt-3">{need}</div>}
+          {need && mode !== "usage" && <div className="px-4 pt-3">{need}</div>}
           {mode === "order" && perms.canOrder ? orderSheet(picked)
-            : <div className="flex flex-col gap-3 px-4 pb-8 pt-3"><p className="text-xs text-[#6a6a6a]">{mode === "usage" ? t.settingsHelp : t.countHelp}</p>{sheetBody(picked)}</div>}
+            : mode === "usage" ? settingsSheet(picked)
+            : <div className="flex flex-col gap-3 px-4 pb-8 pt-3"><p className="text-xs text-[#6a6a6a]">{t.countHelp}</p>{sheetBody(picked)}</div>}
         </>)}
         {dialogs}
       </div>
@@ -770,12 +902,12 @@ export function AdminOrdering() {
   return <AdminLayout title="Ordering"><OrderingPanel stores={mine} lang="en" isAdmin={user?.role === "ADMIN"} /></AdminLayout>;
 }
 
-function UsageInput({ label, value, hint, active, onSave, testId }: {
-  label: string; value: number | null; hint: number | null; active: boolean; onSave: (v: number | null) => void; testId: string;
+function UsageInput({ label, value, hint, active, onSave, testId, big }: {
+  label: string; value: number | null; hint: number | null; active: boolean; onSave: (v: number | null) => void; testId: string; big?: boolean;
 }) {
   return (
-    <label className={`flex flex-col text-[11px] ${active ? "text-foreground font-medium" : "text-muted-foreground"}`}>{label}
-      <Input key={String(value)} className="h-9 w-20 text-right" inputMode="decimal" defaultValue={value == null ? "" : String(value)}
+    <label className={`flex flex-col ${big ? "gap-0.5 text-[12px]" : "text-[11px]"} ${active ? "text-foreground font-medium" : "text-muted-foreground"}`}>{label}
+      <Input key={String(value)} className={big ? "h-11 w-[4.5rem] rounded-xl text-right text-[16px]" : "h-9 w-20 text-right"} inputMode="decimal" defaultValue={value == null ? "" : String(value)}
         placeholder={hint == null ? "" : String(hint)} onBlur={e => onSave(num(e.target.value))} data-testid={testId} />
     </label>
   );
@@ -1074,7 +1206,7 @@ function LastOrderCard({ storeId, lang, b, fmtDay, onSameAgain }: { storeId: str
       <div className="flex items-center gap-2">
         <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" aria-expanded={open} disabled={!mine.length} onClick={() => setOpen(!open)} data-testid="button-last-order">
           <span className="min-w-0 flex-1">
-            <span className="block text-[12px] font-bold uppercase tracking-[0.08em] text-[#6a6a6a]">{m.lastOrder}</span>
+            <span className="block text-[13px] font-semibold text-[#6a6a6a]">{m.lastOrder}</span>
             {/* the newest of the two: an invoice we received, or an order sent from Crew */}
             <span className="block truncate text-[14px] font-medium">{b.prevOrderDate ? fmtDay(b.prevOrderDate) : "—"}{prev ? ` · ${m.items(prev)}` : ""}</span>
           </span>
