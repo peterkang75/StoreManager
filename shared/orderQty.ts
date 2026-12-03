@@ -1,3 +1,4 @@
+import { unitPriceLabel, type Pack } from "./packSize";
 /** Suggested order: enough for the cover period, minus stock on hand, whole units, never negative. */
 export function suggestQty(weekly: number | null, coverWeeks: number, stock: number | null): number | null {
   if (weekly == null) return null;
@@ -18,16 +19,29 @@ const dayShift = (d: string, n: number) => { const x = new Date(`${d}T00:00:00Z`
 
 /**
  * Upper (order) list or the lower one. Normally: ordered within a month of the supplier's latest
- * order, or put back with "+" in the last month, or typed into just now. A product the owner did
- * NOT pick (another member of its group is picked for this store) always sits below, whatever its
- * history or pins, until staff say "order anyway" on this visit.
+ * order, or put back with "+" in the last month, or typed into just now. Nothing else: a product
+ * the owner did not pick is listed like any other (owner, 2026-12-03) and only carries pickNote.
  */
-export function onOrderList(it: { lastOrdered: string | null; pinnedOn: string | null; notPicked: boolean },
-  o: { supplierLatest: string; today: string; typed: boolean; anyway: boolean }): boolean {
-  if (it.notPicked) return o.anyway;
+export function onOrderList(it: { lastOrdered: string | null; pinnedOn: string | null },
+  o: { supplierLatest: string; today: string; typed: boolean }): boolean {
   return (!!it.lastOrdered && !!o.supplierLatest && it.lastOrdered >= dayShift(o.supplierLatest, -30))
     || (!!it.pinnedOn && it.pinnedOn >= dayShift(o.today, -30))
     || o.typed;
+}
+
+type Pk = Pack | null;
+/**
+ * The notice on a product the owner did not pick: "Owner prefers X from S", plus both prices per
+ * 100g / each when the owner's pick is the cheaper one. A notice only; it never stops an order.
+ */
+export function pickNote(it: { price: number | null; pack: Pk; pickedOther: { name: string; supplier: string; price: number | null; pack: Pk } | null },
+  each: string, text: (supplier: string, name: string) => string = (s, n) => `Owner prefers ${n} from ${s}`): string | null {
+  const p = it.pickedOther;
+  if (!p) return null;
+  const per = (price: number | null, pack: Pk) => (price != null && pack && pack.qty > 0 ? price / pack.qty : null);
+  const mine = per(it.price, it.pack), theirs = per(p.price, p.pack);
+  const cheaper = mine != null && theirs != null && p.pack!.unit === it.pack!.unit && theirs < mine;
+  return text(p.supplier, p.name) + (cheaper ? ` · ${unitPriceLabel(p.price, p.pack!, each)} vs ${unitPriceLabel(it.price, it.pack!, each)}` : "");
 }
 
 /** Order check screen: "much more than last time" = at least double the last order and 2 or more above it. */

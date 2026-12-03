@@ -86,7 +86,7 @@ export function AdminProducts() {
   const products = (supplierId === "all" ? storeProducts : storeProducts.filter(p => p.supplierId === supplierId))
     .slice().sort((a, b) => (b.lastDate ?? "").localeCompare(a.lastDate ?? "")); // newest purchase first, never-bought last
   // same rule as the order page (onOrderList): ordered within a month of ITS SUPPLIER's latest order, dates across both stores
-  const isActive = (p: ProductRow) => onOrderList({ lastOrdered: p.lastOrdered, pinnedOn: null, notPicked: false }, { supplierLatest: p.supplierLatest ?? "", today: "", typed: false, anyway: false });
+  const isActive = (p: ProductRow) => onOrderList({ lastOrdered: p.lastOrdered, pinnedOn: null }, { supplierLatest: p.supplierLatest ?? "", today: "", typed: false });
   const idle = products.filter(p => !isActive(p));
   const { data: suppliers = [] } = useQuery<Supplier[]>({ queryKey: ["/api/suppliers"] });
   const filtersOff = !q.trim() && supplierId === "all" && !includeHidden;

@@ -13,7 +13,7 @@ import { ROBOT_PLACE, robotSiteOf } from "@shared/orderRobot";
 import { useAuth } from "@/contexts/AuthContext";
 import type { Store } from "@shared/schema";
 import { formatPack, unitPriceLabel, type Pack } from "@shared/packSize";
-import { minOrderCheck, onOrderList, suggestQty, muchMore, cheaperMate, type MinOrder } from "@shared/orderQty";
+import { minOrderCheck, onOrderList, pickNote, suggestQty, muchMore, cheaperMate, type MinOrder } from "@shared/orderQty";
 
 type Item = {
   productId: string; photoUrl: string | null; price: number | null; orderUnit: string | null; staffPer: number | null; prevQty: number | null; name: string; officialName: string | null; unit: string | null; groupName: string | null; lastDate: string | null; lastOrdered: string | null; pinnedOn: string | null; exRatio: number | null; gstRate: number | null; pack: Pack | null; pickedOther: { name: string; supplier: string; price: number | null; pack: Pack | null } | null;
@@ -63,7 +63,7 @@ const T = {
     askResult: (n: number, u: string) => `추천 주문: ${n} ${u}`, noUsage: "아직 사용량 숫자가 없습니다. 주문 수량을 직접 넣어 주세요.", useIt: (n: number) => `${n} 넣기`, saveStockOnly: "재고만 저장", addPhoto: "사진 올리기", each: "개", pickedOther: (sup: string, name: string) => `추천: ${sup}의 ${name}`, replacePhoto: "사진 바꾸기", photoSaved: "사진을 올렸습니다", close: "닫기",
     estTotal: "예상 합계", noPrice: (n: number) => `가격 없는 품목 ${n}개`, qty: "주문",
     pickSupplier: "주문할 공급처를 고르세요.", backToSuppliers: "← 공급처 목록", lastOrder: (d: string) => `지난 주문 ${d}`, noOrderYet: "주문 기록 없음",
-    idleTitle: (n: number) => `한 달 넘게 주문 안 했거나 추천이 아닌 물품 · ${n}`, anywayTitle: "사장님 추천은 다른 물품입니다", anywayPick: "사장님 추천", anywayThis: "이 물품", anywayAsk: "그래도 이 물품을 주문할까요?", anywayYes: "그래도 주문", idleHelp: "+를 누르면 한 달 동안 위 목록으로 올라갑니다.", bringUp: "주문 목록으로 올리기",
+    idleTitle: (n: number) => `한 달 넘게 주문 안 한 물품 · ${n}`, idleHelp: "+를 누르면 한 달 동안 위 목록으로 올라갑니다.", bringUp: "주문 목록으로 올리기",
     settingsHelp: "이 공급처의 주문·배달 요일, 주문 방식, 품목별 주당 사용량을 정합니다.", usageTitle: "주당 사용량", usageHelp: "품목마다 한 주에 쓰는 양을 주문 단위로 넣으세요. 비워 두면 회색 숫자(지난 1년 이 매장 인보이스 평균)를 씁니다. 달라졌을 때만 넣으세요.",
     toOrder: (n: number) => `주문할 품목 ${n}개`, stock: "재고", suggest: "추천 주문", termWk: "학기 주당", holWk: "방학 주당",
     cover: ["주문 간격", "일마다"], minLabel: "최소 주문 금액", exGst: "GST 제외", freightLabel: "운임", freightUnder: "· 주문이 이 금액 미만일 때:",
@@ -109,7 +109,7 @@ const T = {
     askResult: (n: number, u: string) => `Suggested order: ${n} ${u}`, noUsage: "No usage figure yet — enter the order yourself.", useIt: (n: number) => `Use ${n}`, saveStockOnly: "Save stock", addPhoto: "Add photo", each: "ea", pickedOther: (sup: string, name: string) => `Owner prefers ${name} from ${sup}`, replacePhoto: "Replace photo", photoSaved: "Photo saved", close: "Close",
     estTotal: "Estimated total", noPrice: (n: number) => `${n} without a price`, qty: "Order",
     pickSupplier: "Pick a supplier to order from.", backToSuppliers: "← Suppliers", lastOrder: (d: string) => `Last order ${d}`, noOrderYet: "No orders yet",
-    idleTitle: (n: number) => `Not ordered in a month, or not the owner's pick · ${n}`, anywayTitle: "The owner picked a different product", anywayPick: "Owner's pick", anywayThis: "This one", anywayAsk: "Order this one anyway?", anywayYes: "Order anyway", idleHelp: "Tap + to put an item back on the list above for a month.", bringUp: "Put back on the order list",
+    idleTitle: (n: number) => `Not ordered in a month · ${n}`, idleHelp: "Tap + to put an item back on the list above for a month.", bringUp: "Put back on the order list",
     settingsHelp: "When this supplier takes orders and delivers, how to order, and each item's weekly usage.", usageTitle: "Weekly usage", usageHelp: "How much of each item the store uses a week, in the order unit. Left blank, the grey number (this store's invoice average, last year) is used — fill in only when it has changed.",
     toOrder: (n: number) => `${n} to order`, stock: "Stock", suggest: "Suggested", termWk: "Term / wk", holWk: "Holidays / wk",
     cover: ["Order every", "days"], minLabel: "Minimum order", exGst: "ex GST", freightLabel: "Freight", freightUnder: "on orders under",
@@ -197,9 +197,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
   const [orderQty, setOrderQty] = useState<Record<string, string>>({}); // order amounts typed by hand
   const [stockTouched, setStockTouched] = useState<Set<string>>(new Set()); // stock entered on this visit → use the suggestion
   const [supplierPick, setSupplierPick] = useState<string | null>(null); // suppliers first, then one supplier's screen
-  const [anyway, setAnyway] = useState<Set<string>>(new Set()); // not the owner's pick, but staff said "order anyway": up for this order only, never saved
-  const [confirmUp, setConfirmUp] = useState<Item | null>(null);
-  useEffect(() => { setCounts({}); setOrderQty({}); setStockTouched(new Set()); setAnyway(new Set()); setSupplierPick(null); }, [storeId]);
+  useEffect(() => { setCounts({}); setOrderQty({}); setStockTouched(new Set()); setSupplierPick(null); }, [storeId]);
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: [key] });
   const fail = (e: any) => toast({ title: t.saveFail, description: e?.message, variant: "destructive" });
@@ -270,10 +268,10 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
     const v = q ?? it.prevQty;
     return v ? String(v) : "";
   };
-  // which list: see onOrderList (not the owner's pick → always below until "order anyway")
-  const isActive = (it: Item, b: SupplierBlock) => onOrderList({ lastOrdered: it.lastOrdered, pinnedOn: it.pinnedOn, notPicked: !!it.pickedOther }, {
+  // which list: see onOrderList (the month rule only; not being the owner's pick is a notice, never a move)
+  const isActive = (it: Item, b: SupplierBlock) => onOrderList({ lastOrdered: it.lastOrdered, pinnedOn: it.pinnedOn }, {
     supplierLatest: b.items.reduce((m, i) => (i.lastOrdered && i.lastOrdered > m ? i.lastOrdered : m), ""),
-    today: sheet?.today ?? "", typed: orderQty[it.productId] !== undefined, anyway: anyway.has(it.productId) });
+    today: sheet?.today ?? "", typed: orderQty[it.productId] !== undefined });
   // tap the photo box: no photo → camera/album; photo → big view with Replace
   const pickPhoto = (it: Item) => { photoFor.current = it; photoInput.current?.click(); };
   const uploadPhoto = async (file: File) => {
@@ -445,7 +443,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                     <div className={`min-w-0 flex-1 ${mode === "usage" ? "basis-48" : ""}`}>
                       <p className="leading-snug">{it.name}</p>
                       {it.officialName && <p className="text-[11px] leading-snug text-muted-foreground">{it.officialName}</p>}
-                      {it.pickedOther && <p className="text-[11px] leading-snug text-amber-700 dark:text-amber-300" data-testid={`text-picked-other-${it.productId}`}>⚠ {t.pickedOther(it.pickedOther.supplier, it.pickedOther.name)}</p>}
+                      {it.pickedOther && <p className="text-[11px] leading-snug text-amber-700 dark:text-amber-300" data-testid={`text-picked-other-${it.productId}`}>⚠ {pickNote(it, t.each, t.pickedOther)}</p>}
                       <p className="text-[11px] text-muted-foreground">
                         {itemUnit(it).toUpperCase()}{it.pack ? ` · ${formatPack(it.pack)}` : ""}{it.staffPer ? ` · ${it.staffPer} = 1 ${it.orderUnit ?? ""}` : ""}
                         {mode === "order" && it.price != null && ` · ${it.staffPer ? "≈" : ""}${money(it.price)}/${itemUnit(it)}`}
@@ -511,11 +509,11 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                     <div key={it.productId} className="flex items-center gap-3 px-3 py-1.5 text-sm text-muted-foreground">
                       <div className="min-w-0 flex-1">
                         <p className="leading-snug">{it.name}</p>
-                        {it.pickedOther && <p className="text-[11px] leading-snug text-amber-700 dark:text-amber-300" data-testid={`text-picked-other-${it.productId}`}>⚠ {t.pickedOther(it.pickedOther.supplier, it.pickedOther.name)}</p>}
+                        {it.pickedOther && <p className="text-[11px] leading-snug text-amber-700 dark:text-amber-300" data-testid={`text-picked-other-${it.productId}`}>⚠ {pickNote(it, t.each, t.pickedOther)}</p>}
                         <p className="text-[11px]">{it.lastOrdered ? t.lastOrder(fmtDay(it.lastOrdered)) : t.noOrderYet}</p>
                       </div>
                       <Button type="button" size="icon" variant="outline" className="h-9 w-9 shrink-0" aria-label={t.bringUp} title={t.bringUp}
-                        onClick={() => it.pickedOther ? setConfirmUp(it) : pin(it)} data-testid={`button-pin-${it.productId}`}><Plus className="h-4 w-4" /></Button>
+                        onClick={() => pin(it)} data-testid={`button-pin-${it.productId}`}><Plus className="h-4 w-4" /></Button>
                     </div>
                   ))}
                 </div>
@@ -528,30 +526,6 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
       {isAdmin && <SmsStatus />}
       <input ref={photoInput} type="file" accept="image/*" className="hidden" data-testid="input-photo-file"
         onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; if (f) uploadPhoto(f); }} />
-      {confirmUp?.pickedOther && (
-        <Dialog open onOpenChange={o => { if (!o) setConfirmUp(null); }}>
-          <DialogContent className="max-w-sm" data-testid="dialog-order-anyway">
-            <DialogHeader><DialogTitle>{t.anywayTitle}</DialogTitle></DialogHeader>
-            <div className="space-y-2 text-sm">
-              <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 dark:border-amber-700 dark:bg-amber-900/20">
-                <p className="text-[11px] font-medium text-amber-800 dark:text-amber-200">★ {t.anywayPick} · {confirmUp.pickedOther.supplier}</p>
-                <p className="leading-snug">{confirmUp.pickedOther.name}</p>
-                {unitPriceLabel(confirmUp.pickedOther.price, confirmUp.pickedOther.pack, t.each) && <p className="text-xs font-medium">{unitPriceLabel(confirmUp.pickedOther.price, confirmUp.pickedOther.pack, t.each)}</p>}
-              </div>
-              <div className="rounded-md border px-3 py-2">
-                <p className="text-[11px] text-muted-foreground">{t.anywayThis}</p>
-                <p className="leading-snug">{confirmUp.name}</p>
-                {unitPriceLabel(confirmUp.price, confirmUp.pack, t.each) && <p className="text-xs font-medium">{unitPriceLabel(confirmUp.price, confirmUp.pack, t.each)}</p>}
-              </div>
-              <p>{t.anywayAsk}</p>
-            </div>
-            <DialogFooter className="gap-2">
-              <Button variant="outline" onClick={() => setConfirmUp(null)} data-testid="button-anyway-cancel">{t.cancel}</Button>
-              <Button onClick={() => { setAnyway(a => new Set(a).add(confirmUp.productId)); setConfirmUp(null); }} data-testid="button-anyway-yes">{t.anywayYes}</Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      )}
       {viewPhoto && (
         <Dialog open onOpenChange={o => { if (!o) setViewPhoto(null); }}>
           <DialogContent className="max-w-md">
@@ -595,7 +569,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
       })()}
       {draft && sheet && (
         <OrderDialog storeId={storeId} block={{ ...draft.block, robot: draft.block.robot || (isAdmin && draft.block.robotTest) }} lang={lang} initial={draft.qty} mates={sheet.suppliers.flatMap(b => b.items.filter(i => i.groupName).map(i => ({ ...i, supplier: b.supplierName })))} robotOnline={!!sheet.robotSeenAt && Date.now() - Date.parse(sheet.robotSeenAt) < 5 * 60_000}
-          onClose={sent => { setDraft(null); if (sent) { setOrderQty(o => { const n = { ...o }; draft.block.items.forEach(i => delete n[i.productId]); return n; }); setAnyway(a => { const n = new Set(a); draft.block.items.forEach(i => n.delete(i.productId)); return n; }); } }} />
+          onClose={sent => { setDraft(null); if (sent) { setOrderQty(o => { const n = { ...o }; draft.block.items.forEach(i => delete n[i.productId]); return n; }); } }} />
       )}
     </div>
   );
@@ -729,7 +703,7 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, mates, onClos
                   const cheap = i.pickedOther || isPick ? null : cheaperMate(i, mates);
                   const flags = [
                     muchMore(q, i.prevQty) ? t.flagMore(i.prevQty!, itemUnit(i)) : null,
-                    i.pickedOther ? t.pickedOther(i.pickedOther.supplier, i.pickedOther.name) : null,
+                    pickNote(i, t.each, t.pickedOther),
                     cheap ? t.flagCheaper(cheap.name, cheap.supplier, unitPriceLabel(cheap.price, cheap.pack, t.each) ?? "") : null,
                   ].filter(Boolean);
                   return (
@@ -763,6 +737,8 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, mates, onClos
           );
         })() : (
           <div className="space-y-2 text-sm">
+            {block.items.filter(i => i.pickedOther && effQty(i, qty[i.productId] || 0) > 0).map(i =>
+              <p key={i.productId} className="text-[11px] font-medium leading-snug text-amber-700 dark:text-amber-300" data-testid={`text-check-picked-other-${i.productId}`}>⚠ {i.name}: {pickNote(i, t.each, t.pickedOther)}</p>)}
             {isSms ? <p><span className="text-muted-foreground">{t.smsTo}:</span> {preview.to}</p>
               : !block.robot && <p><span className="text-muted-foreground">{t.to}:</span> {preview.to ?? <span className="text-destructive">{t.noTo}</span>}</p>}
             {!isSms && <p><span className="text-muted-foreground">{t.subject}:</span> {preview.subject}</p>}

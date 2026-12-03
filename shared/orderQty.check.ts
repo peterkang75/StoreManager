@@ -1,18 +1,21 @@
 import assert from "node:assert/strict";
-import { coverDays, minOrderCheck, onOrderList, suggestQty } from "./orderQty";
+import { coverDays, minOrderCheck, onOrderList, pickNote, suggestQty } from "./orderQty";
 assert.equal(coverDays(1, [1, 5], 7), 11); // Nippon delivers Mon/Fri, ordered weekly: order Mon → arrives Fri (4) + 7
 assert.equal(coverDays(0, [1, 2, 3, 4, 5], 12), 13); // Escalate delivers any weekday, ordered every 12 days: Sun → Mon (1) + 12
 assert.equal(coverDays(5, [5], 7), 14); // Fri-only delivery, ordered Fri: arrives next Fri (7) + 7
 assert.equal(coverDays(2, [], 9), 9); // no delivery days: just the gap
 assert.equal(suggestQty(7, 4 / 7, 1), 3); // 1 a day for 4 days, 1 in stock
-const o = { supplierLatest: "2026-12-01", today: "2026-12-03", typed: false, anyway: false };
-const item = (lastOrdered: string | null, pinnedOn: string | null, notPicked: boolean) => ({ lastOrdered, pinnedOn, notPicked });
-assert.equal(onOrderList(item("2026-11-20", null, false), o), true); // ordered lately
-assert.equal(onOrderList(item("2026-10-28", null, false), o), false); // over a month
-assert.equal(onOrderList(item("2026-10-28", "2026-11-25", false), o), true); // put back with +
-assert.equal(onOrderList(item(null, null, false), { ...o, typed: true }), true); // typed into
-assert.equal(onOrderList(item("2026-12-01", "2026-12-02", true), { ...o, typed: true }), false); // not the owner's pick: below, whatever else
-assert.equal(onOrderList(item("2026-10-28", null, true), { ...o, anyway: true }), true); // "order anyway", this visit
+const o = { supplierLatest: "2026-12-01", today: "2026-12-03", typed: false };
+const item = (lastOrdered: string | null, pinnedOn: string | null) => ({ lastOrdered, pinnedOn });
+assert.equal(onOrderList(item("2026-11-20", null), o), true); // ordered lately
+assert.equal(onOrderList(item("2026-10-28", null), o), false); // over a month
+assert.equal(onOrderList(item("2026-10-28", "2026-11-25"), o), true); // put back with +
+assert.equal(onOrderList(item(null, null), { ...o, typed: true }), true); // typed into
+// not being the owner's pick no longer moves an item (owner, 2026-12-03): the list knows only the month rule
+assert.equal(pickNote({ price: 15, pack: { qty: 1, unit: "kg" }, pickedOther: { name: "Black Sesame 1kg", supplier: "NIPPON", price: 14.8, pack: { qty: 1, unit: "kg" } } }, "ea"), "Owner prefers Black Sesame 1kg from NIPPON · $1.48/100g vs $1.50/100g");
+assert.equal(pickNote({ price: 14, pack: { qty: 1, unit: "kg" }, pickedOther: { name: "X", supplier: "S", price: 14.8, pack: { qty: 1, unit: "kg" } } }, "ea"), "Owner prefers X from S"); // the pick is dearer: no prices
+assert.equal(pickNote({ price: 15, pack: null, pickedOther: { name: "X", supplier: "S", price: 14.8, pack: { qty: 1, unit: "kg" } } }, "ea"), "Owner prefers X from S"); // a size is missing
+assert.equal(pickNote({ price: 15, pack: null, pickedOther: null }, "ea"), null);
 const L = (amount: number | null, exRatio: number | null = 1 / 1.1, gstRate: number | null = 0.1) => ({ amount, exRatio, gstRate }); // default: a GST item, price shown incl. GST
 const free = (amount: number) => L(amount, 1, 0); // GST-free item
 assert.equal(minOrderCheck([L(100)], null).state, "none"); // no minimum set: nothing shown
