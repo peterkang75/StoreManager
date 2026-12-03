@@ -59,7 +59,7 @@ const T = {
     loading: "불러오는 중…", empty: "이 매장 인보이스에서 읽은 상품이 없습니다.", noneSet: "아직 주당 사용량을 정한 상품이 없습니다. '주당 사용량'에서 먼저 정하세요.",
     countHelp: "남은 양을 인보이스 단위(박스, 병 등)로 넣으세요. 넣는 즉시 저장됩니다.",
     counted: (when: string, who: string | null) => `${when}${who ? ` · ${who}` : ""} 셈`, notCounted: "아직 안 셈",
-    orderHelp: "주문 칸엔 바로 전 주문 수량이 들어 있습니다. 추천을 눌러 재고를 넣으면 추천 수량이 들어갑니다. 가격은 최근 인보이스 기준입니다. 비우거나 0이면 주문하지 않습니다.",
+    lastQty: (n: number) => `지난번 ${n}`, orderHelp: "주문 칸은 비어 있습니다. 직접 넣거나, 추천을 눌러 재고를 넣으면 추천 수량이 들어갑니다. 가격은 최근 인보이스 기준입니다. 비우거나 0이면 주문하지 않습니다.",
     suggestBtn: "추천", askStock: (u: string) => `지금 재고가 몇 ${u} 있나요?`, askUse: (w: number, u: string, d: number) => `한 주에 약 ${w} ${u} 씁니다. 이번 주문은 ${d}일을 버텨야 합니다.`,
     askResult: (n: number, u: string) => `추천 주문: ${n} ${u}`, noUsage: "아직 사용량 숫자가 없습니다. 주문 수량을 직접 넣어 주세요.", useIt: (n: number) => `${n} 넣기`, saveStockOnly: "재고만 저장", addPhoto: "사진 올리기", each: "개", pickedOther: (sup: string, name: string) => `추천: ${sup}의 ${name}`, replacePhoto: "사진 바꾸기", photoSaved: "사진을 올렸습니다", close: "닫기",
     estTotal: "예상 합계", noPrice: (n: number) => `가격 없는 품목 ${n}개`, qty: "주문",
@@ -105,7 +105,7 @@ const T = {
     loading: "Loading…", empty: "No items for this store yet.", noneSet: "No weekly usage set yet. Set it under 'Weekly usage' first.",
     countHelp: "Enter what's left, in the invoice unit (cartons, bottles…). Saved straight away.",
     counted: (when: string, who: string | null) => `Counted ${when}${who ? ` by ${who}` : ""}`, notCounted: "Not counted yet",
-    orderHelp: "Order shows the previous order. Tap Suggest, enter the stock, and it fills in a suggested amount. Prices are from the latest invoice. Blank or 0 = not ordered.",
+    lastQty: (n: number) => `last ${n}`, orderHelp: "Order starts empty. Type an amount, or tap Suggest, enter the stock, and it fills in a suggested amount. Prices are from the latest invoice. Blank or 0 = not ordered.",
     suggestBtn: "Suggest", askStock: (u: string) => `How many ${u} are in stock now?`, askUse: (w: number, u: string, d: number) => `Uses about ${w} ${u} a week. This order should last ${d} days.`,
     askResult: (n: number, u: string) => `Suggested order: ${n} ${u}`, noUsage: "No usage figure yet — enter the order yourself.", useIt: (n: number) => `Use ${n}`, saveStockOnly: "Save stock", addPhoto: "Add photo", each: "ea", pickedOther: (sup: string, name: string) => `Owner prefers ${name} from ${sup}`, replacePhoto: "Replace photo", photoSaved: "Photo saved", close: "Close",
     estTotal: "Estimated total", noPrice: (n: number) => `${n} without a price`, qty: "Order",
@@ -274,11 +274,11 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
     .map(b => ({ ...b, items: b.items.slice().sort((x, y) => newestFirst(x.lastDate, y.lastDate)) }))
     .filter(b => b.items.length > 0)
     .sort((x, y) => Number(y.placeDays.includes(today)) - Number(x.placeDays.includes(today)) || newestFirst(x.items[0].lastDate, y.items[0].lastDate)), [sheet]);
-  // order box: typed by hand > suggestion once stock is entered here > last week's amount
+  // order box: typed by hand > suggestion once Suggest was used here. Otherwise EMPTY: the last order is
+  // never carried in (owner, 2026-12-03 — a pre-filled sheet invites a duplicate send); it shows as a "last N" hint only
   const qtyOf = (it: Item, coverWeeks: number) => {
     if (orderQty[it.productId] !== undefined) return orderQty[it.productId];
-    const q = stockTouched.has(it.productId) ? suggestQty(weeklyOf(it), coverWeeks, it.stock) : null;
-    const v = q ?? it.prevQty;
+    const v = stockTouched.has(it.productId) ? suggestQty(weeklyOf(it), coverWeeks, it.stock) : null;
     return v ? String(v) : "";
   };
   // which list: see onOrderList (the month rule only; not being the owner's pick is a notice, never a move)
@@ -485,7 +485,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                         <label className="flex flex-col items-center gap-0.5 text-[11px] font-medium text-foreground">{isSuggested(it, b.coverWeeks) ? t.suggest : t.qty}
                           <Input className="h-10 w-14 px-1 text-center text-base font-semibold" inputMode="decimal" value={q}
                             onChange={e => setOrderQty(o => ({ ...o, [it.productId]: e.target.value }))} data-testid={`input-order-qty-${it.productId}`} />
-                          <span className="h-4 font-normal text-muted-foreground">{it.price != null && Number(q) > 0 ? money(it.price * effQty(it, q)) : ""}</span>
+                          <span className="h-4 whitespace-nowrap font-normal text-muted-foreground" data-testid={`text-order-hint-${it.productId}`}>{Number(q) > 0 ? (it.price != null ? money(it.price * effQty(it, q)) : "") : it.prevQty ? t.lastQty(it.prevQty) : ""}</span>
                           {it.staffPer ? <span className="whitespace-nowrap font-normal text-muted-foreground">{toSupplier(it, q)}</span> : null}
                         </label>
                         {/* the unit staff order in: the invoice unit, or their own (e.g. Fillet) */}
@@ -595,7 +595,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
       })()}
       {draft && sheet && (
         <OrderDialog isAdmin={isAdmin} storeId={storeId} block={{ ...draft.block, robot: draft.block.robot || (isAdmin && draft.block.robotTest) }} lang={lang} initial={draft.qty} mates={sheet.suppliers.flatMap(b => b.items.filter(i => i.groupName).map(i => ({ ...i, supplier: b.supplierName })))} robotOnline={!!sheet.robotSeenAt && Date.now() - Date.parse(sheet.robotSeenAt) < 5 * 60_000}
-          onClose={sent => { setDraft(null); if (sent) { setOrderQty(o => { const n = { ...o }; draft.block.items.forEach(i => delete n[i.productId]); return n; }); } }} />
+          onClose={sent => { setDraft(null); if (sent) { setOrderQty(o => { const n = { ...o }; draft.block.items.forEach(i => delete n[i.productId]); return n; }); setStockTouched(s => { const n = new Set(s); draft.block.items.forEach(i => n.delete(i.productId)); return n; }); } }} />
       )}
     </div>
   );
