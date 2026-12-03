@@ -10,7 +10,11 @@ export function whatsappLink(v: string): string | null {
   try { const u = new URL(v.trim()); return u.protocol === "https:" && ["chat.whatsapp.com", "wa.me"].includes(u.hostname) && u.pathname.length > 1 ? u.toString() : null; } catch { return null; }
 }
 
+/** In an order text a group invite goes without its "?mode=…" tail (the code is in the path); a wa.me link keeps its "?text=". */
+const inText = (v: string) => { try { const u = new URL(v.trim()); return u.hostname === "chat.whatsapp.com" ? u.origin + u.pathname : v.trim(); } catch { return v.trim(); } };
+
 export function orderText(o: { store: string; acc: string | null; items: OrderTextLine[]; note: string | null; sms?: boolean; whatsapp?: string | null }): string {
+  const wa = o.whatsapp?.trim() ? inText(o.whatsapp) : "";
   const gap = [""]; // a blank line between the parts, in a text too (owner, 2026-12-03: easier to read on a phone)
   return [
     orderHead(o.store, o.acc), ...gap,
@@ -18,9 +22,9 @@ export function orderText(o: { store: string; acc: string | null; items: OrderTe
     ...(o.note?.trim() ? [...gap, `Note: ${o.note.trim()}`] : []), ...gap,
     // Questions go to WhatsApp when the owner gave a link for this supplier; the link ends the text (on its own line in a text) so it stays clickable.
     // A text never invites a reply: Crew's number cannot receive one (replies only land on the SMS provider's site).
-    o.sms ? (o.whatsapp?.trim() ? `This number cannot receive replies.\n\nQuestions about this order: WhatsApp\n${o.whatsapp.trim()}`
+    o.sms ? (wa ? `This number cannot receive replies.\n\nQuestions about this order: WhatsApp\n${wa}`
         : `This number cannot receive replies. If there is any problem with this order, please contact ${o.store} directly.`)
-      : o.whatsapp?.trim() ? `No need to reply. If you have any question about this order, please message us on WhatsApp: ${o.whatsapp.trim()}`
+      : wa ? `No need to reply. If you have any question about this order, please message us on WhatsApp: ${wa}`
       : `No need to reply. If there is any problem with this order, please reply to this email.`,
   ].join("\n");
 }

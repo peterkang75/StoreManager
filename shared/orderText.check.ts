@@ -13,6 +13,8 @@ const wa = "https://chat.whatsapp.com/AbC123";
 assert.ok(orderText({ store: "S", acc: null, items, note: null, whatsapp: wa }).endsWith("\n\nNo need to reply. If you have any question about this order, please message us on WhatsApp: https://chat.whatsapp.com/AbC123"));
 assert.ok(orderText({ store: "S", acc: null, items, note: null, sms: true, whatsapp: wa }).endsWith("10 x CTN NORI 100S\n\nThis number cannot receive replies.\n\nQuestions about this order: WhatsApp\nhttps://chat.whatsapp.com/AbC123"));
 assert.ok(!/reply here|reply to this number/i.test(orderText({ store: "S", acc: null, items, note: null, sms: true }))); // a text never invites a reply
+for (const sms of [true, false]) assert.ok(orderText({ store: "S", acc: null, items, note: null, sms, whatsapp: wa + "?mode=gi_t" }).endsWith(wa)); // the invite's tail is dropped
+assert.ok(orderText({ store: "S", acc: null, items, note: null, sms: true, whatsapp: "https://wa.me/61400000000?text=Hi" }).endsWith("https://wa.me/61400000000?text=Hi"));
 assert.equal(whatsappLink(" https://chat.whatsapp.com/AbC123 "), wa);
 assert.equal(whatsappLink("https://wa.me/61400000000"), "https://wa.me/61400000000");
 for (const bad of ["http://wa.me/61400000000", "https://wa.me/", "https://evil.com/chat.whatsapp.com/x", "https://chat.whatsapp.com.evil.com/x", "wa.me/614", ""]) assert.equal(whatsappLink(bad), null, bad);

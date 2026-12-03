@@ -65,6 +65,7 @@
 22. **주문은 버튼 하나, 대화는 WhatsApp** (12-03 사장님 원칙): 직원이 거래처별 차이를 외우지 않게 한다. 문자 주문 글은 답장을 청하지 않고("This number cannot receive replies. …") WhatsApp 링크나 매장 이름을 댄다. "Contact supplier" 버튼(거래처 화면 머리 + 보낸 주문 상세)은 WhatsApp 링크 → 문자 주문 번호 → 주문 메일 순으로 앱을 열 뿐, Crew는 아무것도 보내지 않는다. Guni 기본 발신 번호·웹훅은 DSMall 것이라 손대지 않는다(Crew 번호 61485834235).
 23. **주문 칸은 비어서 시작** (12-03): 지난 주문 수량을 미리 넣지 않는다. 숫자는 직접 입력하거나 Suggest를 썼을 때만. 지난 수량은 칸 아래 "last N" 글로만. 보낸 뒤에는 다시 비움.
 24. **문자 주문 글의 빈 줄** (12-03): 이름 / 빈 줄 / 주문 줄 / 빈 줄 / (Note / 빈 줄) / "This number cannot receive replies." / 빈 줄 / "Questions about this order: WhatsApp" / 링크 혼자 한 줄. 링크가 없으면 마지막은 한 문단.
+25. **주문 글 속 WhatsApp 초대 링크는 뒤꼬리 없이** (12-03): `chat.whatsapp.com` 링크는 `?mode=…`를 떼고 넣는다(문자·메일 둘 다). `wa.me` 링크와 Contact supplier 버튼은 저장된 그대로.
 
 ## 진행 중 · 미결
 - **⚠ Yangzi 문자 번호 임시 변경 중 (12-03, 사장님 시험 주문용)** — Sushi–Yangzi River의 문자 주문 번호를 사장님 본인 번호(직원 기록의 Peter, 끝 184)로 바꿔 둠. **원래 번호: `0423 356 373`** — 기획방이 '시험 끝'이라고 알리면 Settings에서 이 번호로 되돌릴 것. 되돌리기 전에는 실제 Yangzi 주문이 Yangzi가 아니라 사장님께 간다.
