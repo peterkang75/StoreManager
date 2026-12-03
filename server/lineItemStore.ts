@@ -84,7 +84,7 @@ export async function sweepLineItems(apply: boolean) {
       AND (r.invoice_id IS NULL
            OR r.pdf_md5 <> md5(i.raw_extracted_data->>'pdfBase64')
            OR (r.status <> 'OK' AND r.parser_version < ${PARSER_VERSION})
-           OR r.parser_version < ${GST_VERSION}))`);
+           OR r.parser_version < ${GST_VERSION})`);
   const suppliers = await storage.getSuppliers();
   const bySupplier: Record<string, { invoices: number; ok: number; lines: number; failed: Record<string, number> }> = {};
   const byStatus: Record<string, number> = {};
