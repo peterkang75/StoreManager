@@ -1,5 +1,6 @@
 // Crew order robot. Its own Chrome profile (~/.crew-robot/chrome-profile), separate from the owner's Chrome and Aside;
 // opened only while a job runs and closed after (no memory used in between). Only supplier sites may load.
+// Its window opens behind whatever the owner is doing and never takes the keyboard (see browser()).
 // It makes the supplier cart equal the order; it presses the supplier's order button only when the owner turned
 // auto-order on for that supplier in Crew and the script has a place() step.
 //   node run.mjs signin                 log in to every supplier site with the logins saved in Crew
@@ -13,6 +14,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
 import { SITES } from "./sites/index.mjs";
 import { syncCart, pressOrder } from "./sites/common.mjs";
 import { compareCart } from "./sites/check.mjs";
@@ -31,11 +33,43 @@ const log = (...a) => console.log(new Date().toLocaleTimeString("en-AU"), ...a);
 const ALLOWED = Object.values(SITES).flatMap(s => s.hosts);
 const allowed = url => { try { const h = new URL(url).hostname.replace(/^www\./, ""); return ALLOWED.some(a => h === a || h.endsWith(`.${a}`)); } catch { return false; } };
 
-// Shown as a normal window: Nippon refuses windowless Chrome (403). ROBOT_SHOW=0 hides it for sites that allow that.
-async function browser({ show = process.env.ROBOT_SHOW !== "0", guard = true } = {}) {
-  const ctx = await chromium.launchPersistentContext(path.join(os.homedir(), ".crew-robot", "chrome-profile"), {
-    channel: "chrome", headless: !show, viewport: { width: 1280, height: 900 },
-  });
+// A real Chrome window (Nippon refuses windowless Chrome with 403), but opened BEHIND the owner's work: macOS starts it in the
+// background with no window, and every window/tab is then made in the background, so it never comes to the front or takes the keyboard
+// (measured 3 Dec 2026: the app in front did not change once). front: true is the old way — a window that comes forward — only for
+// the owner logging in by hand ("node run.mjs login"), or with ROBOT_FRONT=1 if the quiet way ever fails.
+const PROFILE = path.join(os.homedir(), ".crew-robot", "chrome-profile");
+async function browser({ front = process.env.ROBOT_FRONT === "1", guard = true } = {}) {
+  let ctx;
+  if (front) ctx = await chromium.launchPersistentContext(PROFILE, { channel: "chrome", headless: false, viewport: { width: 1280, height: 900 } });
+  else {
+    const portFile = path.join(PROFILE, "DevToolsActivePort");
+    fs.mkdirSync(PROFILE, { recursive: true }); fs.rmSync(portFile, { force: true });
+    // port 0: Chrome picks a free local port and writes it to the profile folder
+    execFileSync("open", ["-g", "-j", "-n", "-a", "Google Chrome", "--args", `--user-data-dir=${PROFILE}`, "--remote-debugging-port=0", "--no-startup-window", "--no-first-run", "--no-default-browser-check",
+      "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling"]);
+    let b = null;
+    for (let i = 0; i < 60 && !b; i++) {
+      await new Promise(r => setTimeout(r, 500));
+      const port = fs.existsSync(portFile) ? fs.readFileSync(portFile, "utf8").split("\n")[0].trim() : "";
+      if (port) b = await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => null);
+    }
+    if (!b) throw new Error("The robot's Chrome did not start (is another Chrome already open on the robot profile?)");
+    const cdp = await b.newBrowserCDPSession();
+    ctx = b.contexts()[0];
+    let first = true;
+    ctx.newPage = async () => { // made in the background: a plain new tab would bring Chrome to the front
+      const got = ctx.waitForEvent("page");
+      await cdp.send("Target.createTarget", { url: "about:blank", background: true, newWindow: first }); first = false;
+      const page = await got;
+      await page.setViewportSize({ width: 1280, height: 900 });
+      return page;
+    };
+    ctx.close = async () => { // quit that Chrome and wait until it has let go of the profile
+      await cdp.send("Browser.close").catch(() => {});
+      await new Promise(r => { b.once("disconnected", r); setTimeout(r, 10_000); });
+      await new Promise(r => setTimeout(r, 1500));
+    };
+  }
   ctx.setDefaultTimeout(45_000); // generous: the Mac may be busy with other work
   // pages may only go to supplier sites (images/scripts from elsewhere still load)
   if (guard) await ctx.route("**/*", route => {
@@ -117,7 +151,7 @@ async function crew(pathname, body) {
 
 const [cmd, ...args] = process.argv.slice(2);
 if (cmd === "login") {
-  const ctx = await browser({ show: true });
+  const ctx = await browser({ front: true }); // the owner types here himself: this one window must come forward
   for (const s of Object.values(SITES)) await (await ctx.newPage()).goto(s.loginUrl);
   log("Log in on each tab, then close the browser window.");
   await new Promise(r => ctx.on("close", r));
@@ -166,7 +200,7 @@ if (cmd === "login") {
   await ctx.close();
 } else if (cmd === "trial") {
   // owner runs this: put ONE test item in each cart, save the cart page. Never presses an order button.
-  const TEST = { nippon: { code: "AB70013", qty: 1 }, unleashed: { code: "PT-BND20", qty: 1 }, pearl: { code: "FWASCUTTX1", qty: 1 } };
+  const TEST = { nippon: { code: "AB70013", qty: 1 }, unleashed: { code: "PT-BND20", qty: 1 }, pearl: { code: "FWASCUTTX1", qty: 1 }, greenstar: { code: "SNB17", qty: 1 } };
   const only = args[0];
   const ctx = await browser();
   for (const [name, site] of Object.entries(SITES)) {
@@ -190,7 +224,7 @@ if (cmd === "login") {
   await ctx.close();
 } else if (cmd === "untrial") {
   // owner runs this after a trial: read each cart, remove only the trial item, read it again (honest result)
-  const TEST = { nippon: "AB70013", unleashed: "PT-BND20", pearl: "FWASCUTTX1" };
+  const TEST = { nippon: "AB70013", unleashed: "PT-BND20", pearl: "FWASCUTTX1", greenstar: "SNB17" };
   process.env.ROBOT_DEBUG = "1";
   const only = args[0]; // e.g. "node run.mjs untrial nippon" touches only that site
   const ctx = await browser();
