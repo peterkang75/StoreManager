@@ -23,13 +23,13 @@ type Item = {
   termWeekly: number | null; holidayWeekly: number | null; hintTerm: number | null; hintHoliday: number | null;
   stock: number | null; stockAt: string | null; stockBy: string | null;
 };
-type SupplierBlock = { supplierId: string; supplierName: string; shortName?: string | null; about?: string | null; prevFromCrew?: boolean; lastCrewOrder?: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; prevOrderDate: string | null; items: Item[] };
+export type SupplierBlock = { supplierId: string; supplierName: string; shortName?: string | null; about?: string | null; prevFromCrew?: boolean; lastCrewOrder?: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; prevOrderDate: string | null; items: Item[] };
 type Check = "pending" | "match" | "diff" | "no_items" | "unmatched";
 type CheckLine = { name: string; nick?: string | null; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null };
-type SentOrder = { id: string; supplierId: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "placing" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot" | "sms"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null; supplierOrderNo: string | null; supplierDelivery: string | null; supplierTotal?: number | null; crewEstimate?: number | null; placedShot: string | null;
+export type SentOrder = { id: string; supplierId: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "placing" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot" | "sms"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null; supplierOrderNo: string | null; supplierDelivery: string | null; supplierTotal?: number | null; crewEstimate?: number | null; placedShot: string | null;
   sentAt: string | null; createdAt: string; sentByName: string | null; check: Check; lines: CheckLine[];
   invoice: { id: string; number: string; date: string; amount?: number; mode: "auto" | "manual" } | null };
-type Sheet = { season: "TERM" | "HOLIDAY"; weekStart: string; today: string; orderName: string | null; suppliers: SupplierBlock[]; robotSeenAt: string | null; perms: { canOrder: boolean; canSetUsage: boolean } };
+export type Sheet = { season: "TERM" | "HOLIDAY"; weekStart: string; today: string; orderName: string | null; suppliers: SupplierBlock[]; robotSeenAt: string | null; perms: { canOrder: boolean; canSetUsage: boolean } };
 type Mode = "order" | "usage"; // inside one supplier: the order list (stock only without order permission), or its settings
 type Lang = "ko" | "en";
 
@@ -168,7 +168,7 @@ const M = {
     daysTitle: "Order & delivery days", moneyTitle: "Minimum order & freight", howTitle: "How to order", robotTitle: "Robot", usageLine: "Blank = the grey number (invoice average) is used.", saved: "Saved", invoice: "Invoice", lastInvoice: "Last invoice", lastInv: (d: string) => `Last invoice ${d}`, cart: "Cart", proof: "Confirmation", isThis: "is this the one?", yes: "Yes", got: (n: number) => `Got ${n}`, notOrdered: "Not ordered",
     showTitle: "How it shows here", shortLabel: "Short name", aboutLabel: "What they supply", aboutHint: "e.g. Vegetables", showNote: "Only on the order screen. Orders and invoices keep the full name." },
 };
-const CARD_SHADOW = "rgba(0,0,0,0.02) 0px 0px 0px 1px, rgba(0,0,0,0.04) 0px 2px 6px, rgba(0,0,0,0.1) 0px 4px 8px"; // DESIGN.md card
+export const CARD_SHADOW = "rgba(0,0,0,0.02) 0px 0px 0px 1px, rgba(0,0,0,0.04) 0px 2px 6px, rgba(0,0,0,0.1) 0px 4px 8px"; // DESIGN.md card
 const minOf = (b: SupplierBlock, lines: { it: Item; q: string | number }[]) =>
   minOrderCheck(lines.filter(l => Number(l.q) > 0).map(l => ({ amount: l.it.price == null ? null : l.it.price * effQty(l.it, l.q), exRatio: l.it.exRatio, gstRate: l.it.gstRate })), b.minOrder, b.freightBelow);
 /** Small lines under a total: the same order ex GST, how far from the minimum, and from free delivery. Nothing without a minimum. */
@@ -197,11 +197,13 @@ function MinOrderNote({ t, b, mo }: { t: (typeof T)[Lang]; b: SupplierBlock; mo:
 
 /** Count stock / order / weekly usage for one store. Used by the owner's page and the staff portal. */
 /** mobile: the staff portal; Settings shows wherever the user has the usage permission. */
-/** onSheet: told when one supplier's sheet is open (the portal hides its bottom menu there). */
-export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet }: { stores: Store[]; lang: Lang; isAdmin: boolean; mobile?: boolean; onSheet?: (open: boolean) => void }) {
+/** onSheet: told when one supplier's sheet is open (the portal hides its bottom menu there). openAt: arrive on that supplier's sheet (from the portal's Home). */
+/** A supplier ordered from (almost) every day: its own group on the phone, and always on Home's "Orders to send today". */
+export const everyDaySupplier = (b: SupplierBlock) => Math.max(b.placeDays.length, b.orderDays.length) >= 6;
+export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, openAt }: { stores: Store[]; lang: Lang; isAdmin: boolean; mobile?: boolean; onSheet?: (open: boolean) => void; openAt?: { storeId: string; supplierId: string } | null }) {
   const t = T[lang], m = M[lang];
   const { toast } = useToast();
-  const [storeId, setStoreId] = useState("");
+  const [storeId, setStoreId] = useState(openAt?.storeId ?? "");
   useEffect(() => { if (!stores.some(s => s.id === storeId) && stores.length) setStoreId(stores[0].id); }, [storeId, stores]);
   const key = `/api/ordering/${storeId}`;
   const { data: sheet, isLoading } = useQuery<Sheet>({ queryKey: [key], enabled: !!storeId });
@@ -218,7 +220,8 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet }
   const [orderQty, setOrderQty] = useState<Record<string, string>>({}); // order amounts typed by hand
   const [stockTouched, setStockTouched] = useState<Set<string>>(new Set()); // stock entered on this visit → use the suggestion
   const [supplierPick, setSupplierPick] = useState<string | null>(null); // suppliers first, then one supplier's screen
-  useEffect(() => { setCounts({}); setOrderQty({}); setStockTouched(new Set()); setSupplierPick(null); }, [storeId]);
+  const arrived = useRef(false); // openAt is honoured once, on arrival
+  useEffect(() => { setCounts({}); setOrderQty({}); setStockTouched(new Set()); setSupplierPick(!arrived.current && openAt?.storeId === storeId ? openAt.supplierId : null); if (storeId) arrived.current = true; }, [storeId]);
   const [idleOpen, setIdleOpen] = useState(false); // phone: "Not ordered lately" is folded each time a sheet opens
   useEffect(() => { setIdleOpen(false); onSheet?.(!!supplierPick); return () => onSheet?.(false); }, [supplierPick]);
 
@@ -564,7 +567,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet }
 
   if (mobile) {
     // ordered (or delivered) six days a week or more = an every-day supplier: always on top, no "Order today" badge
-    const everyDay = (b: SupplierBlock) => Math.max(b.placeDays.length, b.orderDays.length) >= 6;
+    const everyDay = everyDaySupplier;
     const dueToday = (b: SupplierBlock) => !everyDay(b) && b.placeDays.includes(today);
     const groups: Array<[string, SupplierBlock[]]> = [[m.everyDay, blocks.filter(everyDay)], [t.orderToday, blocks.filter(dueToday)], [m.others, blocks.filter(b => !everyDay(b) && !dueToday(b))]];
     const season = sheet ? (holiday ? t.holiday : t.term) : "";
@@ -1168,9 +1171,9 @@ function Stepper({ value, name, id, onType }: { value: string; name: string; id:
 
 // Phone: suppliers told apart at a glance — the name the shop calls them, and a coloured mark with its initials.
 // No red in the palette (red is "Order today"). The colour comes from the supplier's id, so it never changes.
-const shown = (b: { shortName?: string | null; supplierName: string }) => b.shortName?.trim() || b.supplierName;
+export const shown = (b: { shortName?: string | null; supplierName: string }) => b.shortName?.trim() || b.supplierName;
 const MARKS = [["#EAF3DE", "#27500A"], ["#E6F1FB", "#0C447C"], ["#EEEDFE", "#3C3489"], ["#FAEEDA", "#633806"], ["#FBEAF0", "#72243E"], ["#E1F5EE", "#085041"], ["#F1EFE8", "#444441"]];
-function SupplierMark({ id, name }: { id: string; name: string }) {
+export function SupplierMark({ id, name }: { id: string; name: string }) {
   const w = name.replace(/[^A-Za-z0-9]+/g, " ").trim().split(" ");
   let h = 0; for (const c of id) h = (h * 4897 + c.charCodeAt(0)) >>> 0; // 4897: with it the Sushi suppliers of Dec 2026 each get a colour of their own
   const [bg, fg] = MARKS[h % MARKS.length];

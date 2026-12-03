@@ -67,7 +67,8 @@ import {
   LayoutDashboard,
 ClipboardList, } from "lucide-react";
 import type { Notice, ShiftTimesheet, ShoppingItem, ActiveShoppingListItem, StorageItem, ActiveStorageListItem, StorageUnit, Store } from "@shared/schema";
-import { OrderingPanel } from "@/pages/admin/Ordering";
+import { CARD_SHADOW, OrderingPanel } from "@/pages/admin/Ordering";
+import { Badge, MyHours, OrdersToday, orderStores } from "./HomeCards";
 import { getPayrollCycleStart, getPayrollCycleEnd, shiftDate } from "@shared/payrollCycle";
 import { storeColorFor } from "@shared/storeColors";
 
@@ -603,396 +604,6 @@ function TimesheetDrawer({
         </DrawerFooter>
       </DrawerContent>
     </Drawer>
-  );
-}
-
-// ── Today Shift Card ──────────────────────────────────────────────────────────
-
-// Convert a hex store-color into an Inset Glow Frame shadow stack.
-// The card keeps its existing two ambient shadow layers; only the innermost
-// 1px ring is tinted with the store color. Darker hues (Sushi black) use a
-// slightly higher alpha than vibrant ones (Sandwich red) for matched
-// perceived weight against a white card surface.
-function shiftCardShadow(storeColor: string): string {
-  const hex = storeColor.replace("#", "");
-  const r = parseInt(hex.slice(0, 2), 16) || 106;
-  const g = parseInt(hex.slice(2, 4), 16) || 106;
-  const b = parseInt(hex.slice(4, 6), 16) || 106;
-  const luminance = (r + g + b) / 3;
-  // Black-ish stores: 12% alpha. Vibrant stores: 22% (red looks softer at low alpha).
-  const ringAlpha = luminance < 80 ? 0.12 : 0.22;
-  return `rgba(${r},${g},${b},${ringAlpha}) 0px 0px 0px 1px, rgba(0,0,0,0.04) 0px 2px 6px, rgba(0,0,0,0.1) 0px 4px 8px`;
-}
-
-function TodayShiftCard({
-  item, employeeId, onTimesheetChange,
-}: {
-  item: TodayShiftItem;
-  employeeId: string;
-  onTimesheetChange: (ts: TimesheetInfo) => void;
-}) {
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const shift = item.shift;
-  const ts = item.timesheet;
-  const st = ts ? STATUS_STYLE[ts.status] ?? STATUS_STYLE.PENDING : null;
-  const hours = calcHours(shift.startTime, shift.endTime);
-
-  return (
-    <>
-      <div
-        data-testid={`card-shift-${item.shift.storeId}`}
-        style={{
-          background: "#fff",
-          borderRadius: 20,
-          boxShadow: shiftCardShadow(item.storeColor ?? "#6a6a6a"),
-          overflow: "hidden",
-        }}
-      >
-        {/* Content */}
-        <div className="flex-1 p-5">
-          {/* Row 1: store name + status badge — name sized big enough to read
-              under bright kitchen lights without squinting */}
-          <div className="flex items-start justify-between gap-2 mb-4">
-            <span style={{
-              display: "inline-flex", alignItems: "center", gap: 10,
-              fontWeight: 800, fontSize: 18,
-              color: item.storeColor ?? "#222222",
-              letterSpacing: "-0.2px",
-              lineHeight: 1.1,
-            }}>
-              <span style={{ width: 12, height: 12, borderRadius: "50%", background: item.storeColor ?? "#6a6a6a" }} />
-              {item.storeName}
-            </span>
-            {ts && st && (
-              <div className={`flex items-center gap-1 px-2 py-1 shrink-0 ${st.bg}`} style={{ borderRadius: 14 }}>
-                <CheckCircle2 className={`h-3 w-3 ${st.text}`} />
-                <span className={`text-[11px] font-semibold ${st.text}`}>{st.label}</span>
-              </div>
-            )}
-          </div>
-
-          {/* Time range */}
-          <p
-            className="tabular-nums leading-none"
-            data-testid="text-shift-time"
-            style={{ fontSize: 32, fontWeight: 700, color: "#222222", letterSpacing: "-0.44px" }}
-          >
-            {shift.startTime} – {shift.endTime}
-          </p>
-          <p style={{ fontSize: 13, color: "#6a6a6a", marginTop: 6 }}>{hours.toFixed(1)} hours</p>
-
-          {/* Adjustment reason memo block */}
-          {ts?.adjustmentReason && (
-            <div className="flex items-start gap-2 mt-4 bg-muted/50 rounded-lg px-3 py-2.5 border border-border/30">
-              <FileText className="h-3.5 w-3.5 text-muted-foreground mt-0.5 shrink-0" />
-              <p className="text-xs text-muted-foreground leading-relaxed">{ts.adjustmentReason}</p>
-            </div>
-          )}
-
-          {/* Submit button (only if no timesheet yet) */}
-          {!ts && (
-            <Button
-              className="w-full mt-4"
-              style={{ backgroundColor: "#ef4444", borderColor: "#ef4444", color: "white", borderRadius: 8 }}
-              onClick={() => setDrawerOpen(true)}
-              data-testid={`button-submit-${shift.storeId}`}
-            >
-              <PenLine className="h-4 w-4 mr-2" />
-              Submit Timesheet
-            </Button>
-          )}
-        </div>
-      </div>
-
-      <TimesheetDrawer
-        open={drawerOpen}
-        item={item}
-        employeeId={employeeId}
-        onClose={() => setDrawerOpen(false)}
-        onSubmitted={onTimesheetChange}
-      />
-    </>
-  );
-}
-
-// ── Unscheduled Shift Drawer ──────────────────────────────────────────────────
-
-function UnscheduledShiftDrawer({
-  open, employeeId, today, onClose, onSubmitted,
-}: {
-  open: boolean;
-  employeeId: string;
-  today: string;
-  onClose: () => void;
-  onSubmitted: (ts: UnscheduledTimesheetItem) => void;
-}) {
-  const { toast } = useToast();
-  const [storeId, setStoreId] = useState("");
-  // Smart defaults: start = current time rounded down to nearest 15 min
-  // End = 8 hours later (typical shift length), capped at 23:45 same day.
-  // Much closer to reality than the old hard-coded 09:00–17:00 and saves the
-  // user dozens of taps scrolling through 96 slots.
-  function nowTimeSlot(): string {
-    const d = new Date();
-    const h = d.getHours();
-    const m = Math.floor(d.getMinutes() / 15) * 15;
-    return `${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}`;
-  }
-  function plusHours(t: string, hours: number): string {
-    const [h, m] = t.split(":").map(Number);
-    let total = h * 60 + m + hours * 60;
-    total = Math.min(total, 23 * 60 + 45); // cap at 23:45
-    const nh = Math.floor(total / 60);
-    const nm = total % 60;
-    return `${String(nh).padStart(2,"0")}:${String(nm).padStart(2,"0")}`;
-  }
-  const defaultStart = nowTimeSlot();
-  const defaultEnd = plusHours(defaultStart, 8);
-  const [startTime, setStartTime] = useState(defaultStart);
-  const [endTime, setEndTime] = useState(defaultEnd);
-  const [reason, setReason] = useState("");
-
-  const { data: stores = [] } = useQuery<StoreOption[]>({
-    queryKey: ["/api/portal/stores"],
-    queryFn: async () => {
-      const res = await fetch("/api/portal/stores", { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch stores");
-      return res.json();
-    },
-    staleTime: 60_000,
-  });
-
-  useEffect(() => {
-    if (open) {
-      setStoreId(stores.length > 0 ? stores[0].id : "");
-      // Re-compute on each open so the default reflects "now" at drawer open
-      // rather than when the component first mounted.
-      const s = nowTimeSlot();
-      setStartTime(s);
-      setEndTime(plusHours(s, 8));
-      setReason("");
-    }
-  }, [open, stores]);
-
-  useEffect(() => {
-    if (open && stores.length > 0 && !storeId) setStoreId(stores[0].id);
-  }, [stores, open, storeId]);
-
-  const hours = calcHours(startTime, endTime);
-  const canSubmit = !!storeId && hours > 0 && reason.trim().length > 0;
-
-  const submitMutation = useMutation({
-    mutationFn: async () => {
-      const res = await fetch("/api/portal/unscheduled-timesheet", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ storeId, employeeId, date: today, actualStartTime: startTime, actualEndTime: endTime, adjustmentReason: reason }),
-      });
-      if (!res.ok) { const d = await res.json(); throw new Error(d.error ?? "Failed"); }
-      return res.json();
-    },
-    onSuccess: (ts) => {
-      const store = stores.find(s => s.id === ts.storeId);
-      toast({ title: "Logged", description: "Unscheduled shift recorded — pending manager approval." });
-      onSubmitted({
-        timesheet: ts,
-        storeName: store?.name ?? "Unknown",
-        storeColor: storeColorFor(store?.name ?? null),
-      });
-      onClose();
-    },
-    onError: (err: Error) => toast({ title: "Error", description: err.message, variant: "destructive" }),
-  });
-
-  const A = {
-    font: "'Airbnb Cereal VF', Circular, -apple-system, system-ui, 'Helvetica Neue', sans-serif",
-  };
-
-  return (
-    <Drawer open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
-      <DrawerContent style={{ fontFamily: A.font, background: "#ffffff" }}>
-        <DrawerHeader>
-          <DrawerTitle style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 20, fontWeight: 700, color: "#222222", letterSpacing: "-0.2px" }}>
-            <AlertTriangle style={{ width: 18, height: 18, color: "#ef4444" }} />
-            Log Unscheduled Shift
-          </DrawerTitle>
-          <p style={{ fontSize: 13, color: "#6a6a6a", textAlign: "left", marginTop: 4 }}>{today} · Hours will be pending manager approval</p>
-        </DrawerHeader>
-
-        <div style={{ display: "flex", flexDirection: "column", gap: 18, padding: "0 16px 8px" }}>
-          {/* Store */}
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <label style={{ fontSize: 13, fontWeight: 500, color: "#222222" }}>Store worked at</label>
-            <Select value={storeId} onValueChange={setStoreId}>
-              <SelectTrigger data-testid="select-unscheduled-store" style={{ height: 52, fontSize: 16, borderRadius: 12, fontFamily: A.font, background: "#ffffff", border: "1px solid #c1c1c1", color: "#222222" }}>
-                <SelectValue placeholder="Select store…" />
-              </SelectTrigger>
-              <SelectContent>
-                {stores.map(s => (
-                  <SelectItem key={s.id} value={s.id} style={{ fontSize: 16, padding: "12px 14px" }}>{s.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {/* Start / End time */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              <label style={{ fontSize: 13, fontWeight: 500, color: "#222222" }}>Start Time</label>
-              <Select value={startTime} onValueChange={setStartTime}>
-                <SelectTrigger data-testid="select-unscheduled-start" style={{ height: 52, fontSize: 16, borderRadius: 12, fontFamily: A.font, background: "#ffffff", border: "1px solid #c1c1c1", color: "#222222" }}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent className="max-h-52">
-                  {TIME_SLOTS.map(t => <SelectItem key={t} value={t} style={{ fontSize: 16, padding: "12px 14px" }}>{t}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              <label style={{ fontSize: 13, fontWeight: 500, color: "#222222" }}>End Time</label>
-              <Select value={endTime} onValueChange={setEndTime}>
-                <SelectTrigger data-testid="select-unscheduled-end" style={{ height: 52, fontSize: 16, borderRadius: 12, fontFamily: A.font, background: "#ffffff", border: "1px solid #c1c1c1", color: "#222222" }}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent className="max-h-52">
-                  {TIME_SLOTS.map(t => <SelectItem key={t} value={t} style={{ fontSize: 16, padding: "12px 14px" }}>{t}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-
-          {hours > 0 && (
-            <p style={{ fontSize: 13, color: "#6a6a6a", fontVariantNumeric: "tabular-nums" }}>
-              Total: <span style={{ fontWeight: 600, color: "#222222" }}>{hours.toFixed(1)} hrs</span>
-            </p>
-          )}
-          {hours <= 0 && startTime && endTime && (
-            <div style={{
-              display: "flex", alignItems: "center", gap: 10,
-              padding: "12px 14px", borderRadius: 10,
-              background: "rgba(239,68,68,0.1)",
-              border: "1px solid rgba(239,68,68,0.4)",
-            }}>
-              <AlertCircle style={{ width: 18, height: 18, color: "#ef4444", flexShrink: 0 }} />
-              <p style={{ fontSize: 14, color: "#c13515", margin: 0, fontWeight: 500 }}>
-                End time must be later than start time. Check the two time fields above.
-              </p>
-            </div>
-          )}
-
-          {/* Reason — required */}
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-            <label style={{ fontSize: 13, fontWeight: 500, color: "#222222" }}>
-              Reason <span style={{ color: "#ef4444" }}>*</span>
-            </label>
-            <textarea
-              data-testid="textarea-unscheduled-reason"
-              placeholder="e.g. Covering for sick staff, called in by manager…"
-              value={reason}
-              onChange={e => setReason(e.target.value)}
-              rows={3}
-              style={{
-                width: "100%", boxSizing: "border-box",
-                padding: "12px 14px", fontSize: 16, color: "#222222",
-                background: "#ffffff", border: "1px solid #c1c1c1", borderRadius: 12,
-                fontFamily: A.font, outline: "none", resize: "none",
-                lineHeight: 1.5,
-              }}
-            />
-            <p style={{ fontSize: 12, color: "#6a6a6a" }}>Required — explain why you worked without a scheduled shift</p>
-          </div>
-        </div>
-
-        <DrawerFooter style={{ paddingTop: 12, display: "flex", flexDirection: "column", gap: 10 }}>
-          <button
-            type="button"
-            data-testid="button-submit-unscheduled"
-            onClick={() => submitMutation.mutate()}
-            disabled={!canSubmit || submitMutation.isPending}
-            style={{
-              width: "100%", height: 56,
-              background: !canSubmit || submitMutation.isPending ? "#f2f2f2" : "#ef4444",
-              color: !canSubmit || submitMutation.isPending ? "#6a6a6a" : "#ffffff",
-              border: "none", borderRadius: 12,
-              fontSize: 17, fontWeight: 600,
-              cursor: !canSubmit || submitMutation.isPending ? "default" : "pointer",
-              display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
-              fontFamily: A.font,
-              touchAction: "manipulation",
-              WebkitTapHighlightColor: "transparent",
-            }}
-          >
-            {submitMutation.isPending && <Loader2 style={{ width: 18, height: 18 }} className="animate-spin" />}
-            Submit for Approval
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={submitMutation.isPending}
-            style={{
-              width: "100%", height: 48,
-              background: "transparent", color: "#222222",
-              border: "none", borderRadius: 12,
-              fontSize: 15, fontWeight: 500,
-              cursor: "pointer", fontFamily: A.font,
-              touchAction: "manipulation",
-              WebkitTapHighlightColor: "transparent",
-            }}
-          >Cancel</button>
-        </DrawerFooter>
-      </DrawerContent>
-    </Drawer>
-  );
-}
-
-// ── Unscheduled Timesheet Card ────────────────────────────────────────────────
-
-function UnscheduledTimesheetCard({ item }: { item: UnscheduledTimesheetItem }) {
-  const { timesheet, storeName } = item;
-  const st = STATUS_STYLE[timesheet.status] ?? STATUS_STYLE.PENDING;
-  const hours = calcHours(timesheet.actualStartTime, timesheet.actualEndTime);
-
-  return (
-    <div
-      data-testid={`card-unscheduled-${timesheet.id}`}
-      className="flex overflow-hidden rounded-2xl border border-border/40 bg-card shadow-sm"
-    >
-      {/* Left accent bar — amber signals exception/unscheduled state */}
-      <div className="w-1.5 shrink-0 bg-amber-500" />
-
-      {/* Content */}
-      <div className="flex-1 p-5">
-        {/* Row 1: store name + badges */}
-        <div className="flex items-start justify-between gap-2 mb-4">
-          <span className="font-semibold text-sm text-muted-foreground">{storeName} Store</span>
-          <div className="flex flex-col items-end gap-1 shrink-0">
-            <span className="flex items-center gap-1 text-[11px] font-semibold text-white bg-amber-500 rounded-md px-2 py-1">
-              <AlertTriangle className="h-2.5 w-2.5" />
-              Unscheduled
-            </span>
-            <div className={`flex items-center gap-1 rounded-md px-2 py-1 ${st.bg}`}>
-              <CheckCircle2 className={`h-3 w-3 ${st.text}`} />
-              <span className={`text-[11px] font-semibold ${st.text}`}>{st.label}</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Time range */}
-        <p className="text-3xl font-bold tabular-nums tracking-tight leading-none">
-          {timesheet.actualStartTime} – {timesheet.actualEndTime}
-        </p>
-        <p className="text-sm text-muted-foreground mt-1.5">{hours.toFixed(1)} hours</p>
-
-        {/* Reason memo block */}
-        {timesheet.adjustmentReason && (
-          <div className="flex items-start gap-2 mt-4 bg-muted/50 rounded-lg px-3 py-2.5 border border-border/30">
-            <FileText className="h-3.5 w-3.5 text-muted-foreground mt-0.5 shrink-0" />
-            <p className="text-xs text-muted-foreground leading-relaxed">{timesheet.adjustmentReason}</p>
-          </div>
-        )}
-      </div>
-    </div>
   );
 }
 
@@ -1806,15 +1417,13 @@ function StorageListView({ storeId, employeeName }: { storeId?: string | null; e
 
 type HomeSubTab = "myDay" | "shopping" | "storage";
 
-function HomeTab({ session, onEditProfile, onOpenPoll }: { session: Session; onEditProfile: () => void; onOpenPoll: () => void }) {
+export function HomeTab({ session, onEditProfile, onOpenPoll, onOpenOrder }: { session: Session; onEditProfile: () => void; onOpenPoll: () => void; onOpenOrder: (at: { storeId: string; supplierId: string }) => void }) {
   const today = getTodayStr();
   const [, navigate] = useLocation();
-  const [localTimesheets, setLocalTimesheets] = useState<Record<string, TimesheetInfo>>({});
-  const [localUnscheduled, setLocalUnscheduled] = useState<UnscheduledTimesheetItem[]>([]);
-  const [unscheduledDrawerOpen, setUnscheduledDrawerOpen] = useState(false);
   const [homeSubTab, setHomeSubTab] = useState<HomeSubTab>("myDay");
   const qc = useQueryClient();
   const displayName = session.nickname || session.firstName;
+  const isOwner = (session.role ?? "").toUpperCase() === "ADMIN"; // the one ADMIN is the owner
 
   // Dismissed notice IDs, stored per-device in localStorage so a staff
   // member who has read a notice doesn't keep seeing it every open.
@@ -1853,9 +1462,8 @@ function HomeTab({ session, onEditProfile, onOpenPoll }: { session: Session; onE
   });
 
   // Action-required banner: list the exact missing fields so the staff
-  // member knows what's needed. Old copy just said "Financial Details" /
-  // "Superannuation" which left ESL users guessing which specific rows.
-  const missingFinancialFields = employeeProfile ? (() => {
+  // member knows what's needed. Not for the owner, who is not on the payroll.
+  const missingFinancialFields = employeeProfile && !isOwner ? (() => {
     const isEmpty = (v: any) => v === null || v === undefined || String(v).trim() === "";
     const names: string[] = [];
     if (isEmpty(employeeProfile.tfn)) names.push("TFN");
@@ -1865,8 +1473,6 @@ function HomeTab({ session, onEditProfile, onOpenPoll }: { session: Session; onE
     if (isEmpty(employeeProfile.superMembershipNo)) names.push("Super Member #");
     return names;
   })() : [];
-  // Backwards-compat alias for any references further down the file.
-  const missingFinancial = missingFinancialFields;
 
   const { data: portalNotices = [] } = useQuery<Notice[]>({
     queryKey: ["/api/notices", "portal", employeeProfile?.storeId],
@@ -1881,324 +1487,119 @@ function HomeTab({ session, onEditProfile, onOpenPoll }: { session: Session; onE
     staleTime: 120_000,
   });
 
-  // Admin Dashboard button lives in the top header (see EmployeePortal).
+  // has this person's store sent today's close report? (only whether one exists is read)
+  const closeStore = employeeProfile?.storeId as string | undefined;
+  const { data: closedToday } = useQuery<boolean>({
+    queryKey: ["/api/daily-close-forms", closeStore, today],
+    queryFn: async () => {
+      const res = await fetch(`/api/daily-close-forms?store_id=${closeStore}&start_date=${today}&end_date=${today}`);
+      return res.ok ? (await res.json()).length > 0 : false;
+    },
+    enabled: !!closeStore,
+    staleTime: 60_000,
+  });
 
-  const todayShifts: TodayShiftItem[] = (todayData?.shifts ?? []).map(item => ({
-    ...item,
-    timesheet: localTimesheets[item.shift.storeId] ?? item.timesheet,
-  }));
+  const FONT = "'Airbnb Cereal VF', Circular, -apple-system, system-ui, Roboto, 'Helvetica Neue', sans-serif";
+  const title = "pl-1 text-[13px] font-semibold text-[#6a6a6a]";
+  const tile = "rounded-[16px] bg-[#f2f2f2] px-4 py-3.5 text-left transition-transform active:scale-[0.98] motion-reduce:transition-none";
+  const showPoll = !pollClosed(CURRENT_POLL) || ["OWNER", "ADMIN", "MANAGER"].includes((session.role ?? "").toUpperCase()); // managers keep it after it closes, for the results
 
-  // Merge server-returned unscheduled timesheets with any locally added ones (dedup by id)
-  const serverUnscheduled = todayData?.unscheduledTimesheets ?? [];
-  const serverIds = new Set(serverUnscheduled.map(u => u.timesheet.id));
-  const allUnscheduled = [
-    ...serverUnscheduled,
-    ...localUnscheduled.filter(u => !serverIds.has(u.timesheet.id)),
-  ];
+  // Shopping / Storage open over Home and go back to it
+  if (homeSubTab !== "myDay") return (
+    <div className="flex flex-col gap-4 px-4 pb-8 pt-4" style={{ background: "#ffffff", minHeight: "100%", fontFamily: FONT }}>
+      <div className="flex items-center gap-3">
+        <button type="button" aria-label="Back to Home" onClick={() => setHomeSubTab("myDay")} data-testid="button-home-back"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#f2f2f2] text-[#222222]"><ArrowLeft className="h-5 w-5" /></button>
+        <p className="text-[17px] font-semibold text-[#222222]">{homeSubTab === "shopping" ? "Shopping" : "Storage"}</p>
+      </div>
+      {homeSubTab === "shopping"
+        ? <ShoppingListView storeId={employeeProfile?.storeId ?? null} />
+        : <StorageListView storeId={employeeProfile?.storeId ?? null} employeeName={displayName} />}
+    </div>
+  );
 
-  // Shifts scheduled for today that still have no timesheet submitted.
-  // We display this count prominently so staff don't finish a shift, close the
-  // app, and forget to submit — a common failure mode caught by the UX audit.
-  const pendingTimesheetCount = todayShifts.filter(s => !s.timesheet).length;
-
+  const visibleNotices = portalNotices.filter(n => !dismissedNoticeIds.has(n.id));
   return (
-    <div className="flex flex-col gap-5 px-4 py-5" style={{ background: "#ffffff", minHeight: "100%", fontFamily: "'Airbnb Cereal VF', Circular, -apple-system, system-ui, Roboto, 'Helvetica Neue', sans-serif" }}>
+    <div className="flex flex-col gap-6 px-4 pb-8 pt-5 text-[#222222]" style={{ background: "#ffffff", minHeight: "100%", fontFamily: FONT }}>
       {/* Action required banner — missing Financial / Super details */}
-      {missingFinancial.length > 0 && (
-        <button
-          type="button"
-          onClick={onEditProfile}
-          data-testid="banner-action-required"
-          style={{
-            display: "flex", alignItems: "center", gap: 12,
-            padding: "14px 16px", borderRadius: 14,
-            background: "rgba(239,68,68,0.08)", border: "1px solid #ef4444",
-            cursor: "pointer", textAlign: "left", width: "100%",
-            fontFamily: "'Airbnb Cereal VF', Circular, -apple-system, system-ui, sans-serif",
-            touchAction: "manipulation",
-            WebkitTapHighlightColor: "transparent",
-          }}
-        >
-          <AlertTriangle style={{ width: 22, height: 22, color: "#ef4444", flexShrink: 0 }} />
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <p style={{ fontSize: 15, fontWeight: 700, color: "#ef4444", letterSpacing: "-0.1px" }}>Action Required!</p>
-            <p style={{ fontSize: 13, color: "#222222", marginTop: 2, lineHeight: 1.35 }}>
-              Missing: <b>{missingFinancialFields.join(", ")}</b>. Tap here to add them so you can be paid correctly.
-            </p>
-          </div>
-          <ChevronRight style={{ width: 18, height: 18, color: "#ef4444", flexShrink: 0 }} />
+      {missingFinancialFields.length > 0 && (
+        <button type="button" onClick={onEditProfile} data-testid="banner-action-required"
+          className="flex w-full items-center gap-3 rounded-[14px] border border-[#ef4444] bg-[#ef4444]/[0.08] px-4 py-3.5 text-left">
+          <AlertTriangle className="h-[22px] w-[22px] shrink-0 text-[#ef4444]" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-[15px] font-bold text-[#ef4444]">Action Required!</span>
+            <span className="mt-0.5 block text-[13px] leading-snug">Missing: <b>{missingFinancialFields.join(", ")}</b>. Tap here to add them so you can be paid correctly.</span>
+          </span>
+          <ChevronRight className="h-[18px] w-[18px] shrink-0 text-[#ef4444]" />
         </button>
       )}
 
-      {/* Greeting */}
       <div>
-        <p style={{ fontSize: 13, color: "#6a6a6a", marginBottom: 2 }}>Good {getGreeting()},</p>
-        <h2
-          data-testid="text-employee-name"
-          style={{ fontSize: 26, fontWeight: 700, color: "#222222", letterSpacing: "-0.44px", lineHeight: 1.2 }}
-        >
-          {displayName}
-        </h2>
+        <p className="text-[13px] text-[#6a6a6a]">{fmtLongDate(today)}</p>
+        <h2 data-testid="text-employee-name" className="text-[26px] font-bold leading-tight tracking-[-0.44px]">Good {getGreeting()}, {displayName}</h2>
       </div>
 
-      {/* Sub-tab row — bottom-border style */}
-      <div style={{ display: "flex", borderBottom: "1px solid #c1c1c1", background: "#ffffff" }}>
-        {([
-          { id: "myDay", label: "My Day", icon: Home },
-          { id: "shopping", label: "Shopping", icon: ShoppingCart },
-          { id: "storage", label: "Storage", icon: Package },
-        ] as { id: HomeSubTab; label: string; icon: React.ElementType }[]).map(({ id, label, icon: Icon }) => {
-          const isActive = homeSubTab === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              data-testid={`button-home-subtab-${id}`}
-              onClick={() => setHomeSubTab(id)}
-              style={{
-                flex: 1,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 7,
-                paddingTop: 12,
-                paddingBottom: 12,
-                fontSize: 15,
-                fontWeight: isActive ? 600 : 500,
-                color: isActive ? "#222222" : "#6a6a6a",
-                background: "transparent",
-                border: "none",
-                borderBottom: isActive ? "2px solid #222222" : "2px solid transparent",
-                cursor: "pointer",
-                transition: "color 160ms, border-color 160ms",
-                fontFamily: "'Airbnb Cereal VF', Circular, -apple-system, system-ui, sans-serif",
-              }}
-            >
-              <Icon style={{ width: 16, height: 16 }} />
-              {label}
-            </button>
-          );
-        })}
-      </div>
+      <section className="flex flex-col gap-2.5">
+        <p className={title}>My hours today</p>
+        <MyHours employeeId={session.id} homeStoreId={employeeProfile?.storeId ?? session.storeId} today={today} loading={todayLoading}
+          shifts={todayData?.shifts ?? []} extras={todayData?.unscheduledTimesheets ?? []} onChanged={() => qc.invalidateQueries({ queryKey: todayQK })} />
+      </section>
 
-      {/* Shopping List tab */}
-      {homeSubTab === "shopping" && (
-        <ShoppingListView storeId={employeeProfile?.storeId ?? null} />
-      )}
+      <OrdersToday session={session} onOpen={onOpenOrder} />
 
-      {/* Storage tab */}
-      {homeSubTab === "storage" && (
-        <StorageListView storeId={employeeProfile?.storeId ?? null} employeeName={displayName} />
-      )}
+      <section className="flex flex-col gap-2.5">
+        <p className={title}>End of day</p>
+        <button type="button" data-testid="button-daily-close-report" onClick={() => navigate("/m/daily-close")}
+          className="flex w-full items-center gap-3 rounded-[20px] bg-white px-4 py-3.5 text-left transition-transform active:scale-[0.98] motion-reduce:transition-none" style={{ boxShadow: CARD_SHADOW }}>
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#f2f2f2]"><FileText className="h-5 w-5" /></span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[16px] font-semibold leading-snug">Daily close report</span>
+            <span className="block text-[13px] text-[#6a6a6a]" data-testid="text-close-status">{closedToday == null ? "End-of-day summary for managers" : closedToday ? "Submitted today" : "Not submitted yet"}</span>
+          </span>
+          {closedToday && <Badge kind="APPROVED" label="Done" />}
+          <ChevronRight className="h-5 w-5 shrink-0 text-[#b0b0b0]" />
+        </button>
+      </section>
 
-      {/* My Day section */}
-      {homeSubTab === "myDay" && (
-      <><div>
-        <div className="flex items-center gap-2 mb-3">
-          <div className="h-2 w-2 rounded-full animate-pulse" style={{ background: "#ef4444" }} />
-          <h3 style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: "#6a6a6a" }}>
-            Today · {fmtLongDate(today)}
-          </h3>
-        </div>
-
-        {/* Pending-timesheet reminder banner */}
-        {pendingTimesheetCount > 0 && (
-          <div
-            data-testid="banner-pending-timesheet"
-            style={{
-              display: "flex", alignItems: "center", gap: 10,
-              padding: "12px 14px", marginBottom: 12, borderRadius: 12,
-              background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.4)",
-            }}
-          >
-            <AlertCircle style={{ width: 18, height: 18, color: "#ef4444", flexShrink: 0 }} />
-            <p style={{ fontSize: 13, color: "#222222", lineHeight: 1.35, margin: 0 }}>
-              <b>{pendingTimesheetCount} shift{pendingTimesheetCount > 1 ? "s" : ""}</b> still need a timesheet today.
-              Tap <b>Submit Timesheet</b> on the card below before you leave.
-            </p>
-          </div>
-        )}
-
-        {todayLoading && (
-          <div className="flex justify-center py-8">
-            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
-          </div>
-        )}
-
-        {/* No scheduled shift: prominent button */}
-        {!todayLoading && todayShifts.length === 0 && (
-          <div className="flex flex-col gap-4">
-            <Card>
-              <CardContent className="py-6 text-center">
-                <Clock className="h-8 w-8 text-muted-foreground mx-auto mb-3" />
-                <p className="font-medium">No shifts today</p>
-                <p className="text-sm text-muted-foreground mt-1">You have no published shifts scheduled.</p>
-                <Button
-                  data-testid="button-log-unscheduled-primary"
-                  className="mt-4 gap-2"
-                  onClick={() => setUnscheduledDrawerOpen(true)}
-                >
-                  <Plus className="h-4 w-4" />
-                  Log Unscheduled Shift
-                </Button>
-              </CardContent>
-            </Card>
-            {/* Unscheduled timesheet cards (already logged today) */}
-            {allUnscheduled.map(u => (
-              <UnscheduledTimesheetCard key={u.timesheet.id} item={u} />
-            ))}
-          </div>
-        )}
-
-        {/* Has scheduled shifts: show cards + secondary link */}
-        {!todayLoading && todayShifts.length > 0 && (
-          <div className="flex flex-col gap-4">
-            {todayShifts.map(item => (
-              <TodayShiftCard
-                key={item.shift.storeId}
-                item={item}
-                employeeId={session.id}
-                onTimesheetChange={(ts) => {
-                  setLocalTimesheets(prev => ({ ...prev, [item.shift.storeId]: ts }));
-                  qc.invalidateQueries({ queryKey: todayQK });
-                }}
-              />
-            ))}
-            {/* Unscheduled timesheets already logged today */}
-            {allUnscheduled.map(u => (
-              <UnscheduledTimesheetCard key={u.timesheet.id} item={u} />
-            ))}
-            {/* Secondary link to add an extra unscheduled shift */}
-            <button
-              type="button"
-              data-testid="button-log-unscheduled-secondary"
-              className="flex items-center justify-center gap-1.5 text-sm text-muted-foreground hover-elevate active-elevate-2 rounded-md py-2 w-full"
-              onClick={() => setUnscheduledDrawerOpen(true)}
-            >
-              <Plus className="h-3.5 w-3.5" />
-              Add an extra / unscheduled shift
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Quick Actions */}
-      <div>
-        <h3 style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: "#6a6a6a", marginBottom: 12 }}>
-          Quick Actions
-        </h3>
-        <div style={{
-          background: "#fff",
-          borderRadius: 20,
-          boxShadow: "rgba(0,0,0,0.02) 0px 0px 0px 1px, rgba(0,0,0,0.04) 0px 2px 6px, rgba(0,0,0,0.1) 0px 4px 8px",
-        }}>
-          <button
-            type="button"
-            data-testid="button-daily-close-report"
-            className="w-full flex items-center gap-4 text-left"
-            style={{ padding: "16px 20px", background: "transparent", border: "none", cursor: "pointer", borderRadius: 20 }}
-            onClick={() => navigate("/m/daily-close")}
-          >
-            <div style={{
-              width: 40, height: 40, borderRadius: "50%",
-              background: "#f2f2f2",
-              display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
-            }}>
-              <FileText style={{ width: 18, height: 18, color: "#222222" }} />
-            </div>
-            <div className="flex-1 min-w-0">
-              <p style={{ fontWeight: 600, fontSize: 17, color: "#222222" }}>Submit Daily Close Report</p>
-              <p style={{ fontSize: 14, color: "#6a6a6a", marginTop: 2 }}>End-of-day summary for managers</p>
-            </div>
-            <ChevronRight style={{ width: 16, height: 16, color: "#aaa", flexShrink: 0 }} />
+      <section className="flex flex-col gap-2.5">
+        <p className={title}>More</p>
+        <div className="grid grid-cols-2 gap-2.5">
+          <button type="button" className={tile} onClick={() => setHomeSubTab("shopping")} data-testid="button-home-subtab-shopping">
+            <span className="block text-[15px] font-semibold">Shopping</span><span className="block text-[13px] text-[#6a6a6a]">Things to buy</span>
+          </button>
+          <button type="button" className={tile} onClick={() => setHomeSubTab("storage")} data-testid="button-home-subtab-storage">
+            <span className="block text-[15px] font-semibold">Storage</span><span className="block text-[13px] text-[#6a6a6a]">Stock room</span>
           </button>
         </div>
-        {/* the open staff poll, dark so it stands out; managers keep it after it closes to see the results */}
-        {(!pollClosed(CURRENT_POLL) || ["OWNER", "ADMIN", "MANAGER"].includes((session.role ?? "").toUpperCase())) && (
-          <button type="button" onClick={onOpenPoll} data-testid="button-open-poll" className="w-full flex items-center gap-4 text-left"
-            style={{ marginTop: 12, padding: "16px 20px", background: "#222222", color: "#ffffff", border: "none", borderRadius: 20, cursor: "pointer", touchAction: "manipulation" }}>
-            <div style={{ width: 40, height: 40, borderRadius: "50%", background: "#ef4444", display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0, fontSize: 20 }} aria-hidden>🗳</div>
-            <div className="flex-1 min-w-0">
-              <p style={{ fontWeight: 700, fontSize: 17 }}>{CURRENT_POLL.title}</p>
-              <p style={{ fontSize: 14, color: "#d4d4d4", marginTop: 2 }}>{pollClosed(CURRENT_POLL) ? "Voting closed · see the results" : `Vote for a date · closes ${CURRENT_POLL.closesLabel}`}</p>
-            </div>
-            <ChevronRight style={{ width: 16, height: 16, color: "#ffffff", flexShrink: 0 }} />
+        {showPoll && (
+          <button type="button" onClick={onOpenPoll} data-testid="button-open-poll" className={`${tile} flex w-full items-center gap-3`}>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[15px] font-semibold">{CURRENT_POLL.title}</span>
+              <span className="block text-[13px] text-[#6a6a6a]">{pollClosed(CURRENT_POLL) ? "Voting closed · see the results" : `Closes ${CURRENT_POLL.closesLabel}`}</span>
+            </span>
+            <ChevronRight className="h-5 w-5 shrink-0 text-[#b0b0b0]" />
           </button>
         )}
-      </div>
+      </section>
 
       {/* Notices — dismissible per-device via localStorage. Dismissed IDs are
           remembered across sessions so read notices don't re-appear forever. */}
-      {(() => {
-        const visibleNotices = portalNotices.filter(n => !dismissedNoticeIds.has(n.id));
-        if (visibleNotices.length === 0) return null;
-        return (
-          <div>
-            <div className="flex items-center gap-2 mb-3">
-              <Megaphone style={{ width: 14, height: 14, color: "#6a6a6a" }} />
-              <h3 style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: "#6a6a6a" }}>
-                Notices
-              </h3>
+      {visibleNotices.length > 0 && (
+        <section className="flex flex-col gap-2.5">
+          <p className={title}>Notices</p>
+          {visibleNotices.map(n => (
+            <div key={n.id} data-testid={`card-portal-notice-${n.id}`} className="relative rounded-[20px] bg-white px-4 py-3.5" style={{ boxShadow: CARD_SHADOW }}>
+              <button type="button" onClick={() => dismissNotice(n.id)} data-testid={`button-dismiss-notice-${n.id}`} aria-label="Mark as read"
+                className="absolute right-1.5 top-1.5 flex h-11 w-11 items-center justify-center rounded-full text-[#6a6a6a]"><X className="h-4 w-4" /></button>
+              <div className="mb-1.5 flex flex-wrap items-center gap-2 pr-9">
+                <p className="text-[14px] font-semibold leading-snug">{n.title}</p>
+                {!n.targetStoreId && <span className="inline-flex items-center gap-1 text-[12px] text-[#6a6a6a]"><Globe className="h-3 w-3" /> All Stores</span>}
+              </div>
+              <p className="whitespace-pre-line text-[13px] leading-relaxed text-[#6a6a6a]">{n.content}</p>
             </div>
-            <div className="flex flex-col gap-3">
-              {visibleNotices.map(n => (
-                <div
-                  key={n.id}
-                  data-testid={`card-portal-notice-${n.id}`}
-                  style={{
-                    background: "#fff",
-                    borderRadius: 20,
-                    boxShadow: "rgba(0,0,0,0.02) 0px 0px 0px 1px, rgba(0,0,0,0.04) 0px 2px 6px, rgba(0,0,0,0.1) 0px 4px 8px",
-                    padding: "14px 16px",
-                    position: "relative",
-                  }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => dismissNotice(n.id)}
-                    data-testid={`button-dismiss-notice-${n.id}`}
-                    aria-label="Mark as read"
-                    style={{
-                      position: "absolute", top: 10, right: 10,
-                      width: 28, height: 28, borderRadius: "50%",
-                      background: "transparent", border: "none",
-                      display: "flex", alignItems: "center", justifyContent: "center",
-                      cursor: "pointer", color: "#6a6a6a",
-                      touchAction: "manipulation",
-                      WebkitTapHighlightColor: "transparent",
-                    }}
-                  >
-                    <X style={{ width: 16, height: 16 }} />
-                  </button>
-                  <div className="flex flex-wrap items-center gap-2 mb-1.5" style={{ paddingRight: 32 }}>
-                    <p style={{ fontWeight: 600, fontSize: 14, color: "#222222", lineHeight: 1.3 }}>{n.title}</p>
-                    {!n.targetStoreId && (
-                      <span className="inline-flex items-center gap-1" style={{ fontSize: 12, color: "#6a6a6a" }}>
-                        <Globe style={{ width: 12, height: 12 }} /> All Stores
-                      </span>
-                    )}
-                  </div>
-                  <p style={{ fontSize: 13, color: "#6a6a6a", whiteSpace: "pre-line", lineHeight: 1.55 }}>
-                    {n.content}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </div>
-        );
-      })()}
-      </>)}
-
-      <UnscheduledShiftDrawer
-        open={unscheduledDrawerOpen}
-        employeeId={session.id}
-        today={today}
-        onClose={() => setUnscheduledDrawerOpen(false)}
-        onSubmitted={(item) => {
-          setLocalUnscheduled(prev => [item, ...prev]);
-          qc.invalidateQueries({ queryKey: todayQK });
-        }}
-      />
+          ))}
+        </section>
+      )}
     </div>
   );
 }
@@ -3824,6 +3225,7 @@ function AppShell({
   onPinChanged: () => void;
 }) {
   const [orderSheet, setOrderSheet] = useState(false);
+  const [orderAt, setOrderAt] = useState<{ storeId: string; supplierId: string } | null>(null); // Home's "Orders to send today" → that supplier's sheet
   if (subView === "poll") {
     return <div className="flex-1 overflow-y-auto"><PollView /></div>;
   }
@@ -3841,11 +3243,11 @@ function AppShell({
     <div className="flex-1 flex flex-col min-h-0">
       {/* Scrollable content area — fills available space between header and bottom nav */}
       <div className="flex-1 overflow-y-auto">
-        {activeTab === "home"       && <HomeTab session={session} onEditProfile={() => setSubView("edit-profile")} onOpenPoll={() => setSubView("poll")} />}
+        {activeTab === "home"       && <HomeTab session={session} onEditProfile={() => setSubView("edit-profile")} onOpenPoll={() => setSubView("poll")} onOpenOrder={at => { setOrderAt(at); setActiveTab("order"); }} />}
         {activeTab === "schedule"   && <ScheduleTab session={session} />}
         {activeTab === "timesheets" && <TimesheetsTab session={session} />}
         {/* stock counts for everyone in the store; ordering / weekly usage need the switches on the employee card */}
-        {activeTab === "order"      && <PortalOrdering session={session} onSheet={setOrderSheet} />}
+        {activeTab === "order"      && <PortalOrdering session={session} onSheet={setOrderSheet} openAt={orderAt} />}
         {activeTab === "settings"   && (
           <SettingsTab
             session={session}
@@ -3857,7 +3259,7 @@ function AppShell({
 
       {/* Bottom nav — always pinned to bottom because parent height is exact viewport */}
       {/* inside one supplier's order sheet the menu gives way to the Send order bar */}
-      {!(activeTab === "order" && orderSheet) && <BottomNav active={activeTab} onChange={setActiveTab} />}
+      {!(activeTab === "order" && orderSheet) && <BottomNav active={activeTab} onChange={t => { setOrderAt(null); setActiveTab(t); }} />}
 
       {/* First-login reminder: user may set a new PIN now or skip to later.
           Skipping clears the local flag so the modal doesn't keep re-opening
@@ -3999,14 +3401,13 @@ export function EmployeePortal() {
   );
 }
 
-function PortalOrdering({ session, onSheet }: { session: Session; onSheet?: (open: boolean) => void }) {
+function PortalOrdering({ session, onSheet, openAt }: { session: Session; onSheet?: (open: boolean) => void; openAt?: { storeId: string; supplierId: string } | null }) {
   const { data: stores = [] } = useQuery<Store[]>({ queryKey: ["/api/stores"] });
-  const ids = new Set([...(session.storeIds ?? []), ...(session.storeId ? [session.storeId] : [])]);
   // only the two shops order stock; the other "stores" are companies
-  const mine = ["Sushi", "Sandwich"].map(n => stores.find(s => s.active && s.name === n && ids.has(s.id))).filter((s): s is Store => !!s);
+  const mine = orderStores(session, stores);
   if (!mine.length) return <p style={{ fontSize: 14, color: "#6a6a6a", padding: 16 }}>You are not assigned to a store yet.</p>;
   // the owner on the phone gets the owner's ordering tools too (robot try-out, auto-order switch)
-  return <OrderingPanel stores={mine} lang="en" isAdmin={(session.role ?? "").toUpperCase() === "ADMIN"} mobile onSheet={onSheet} />;
+  return <OrderingPanel stores={mine} lang="en" isAdmin={(session.role ?? "").toUpperCase() === "ADMIN"} mobile onSheet={onSheet} openAt={openAt} />;
 }
 
 // Staff poll (shared/polls.ts) — the dark card on Home, or the shared link /m/portal?dest=poll

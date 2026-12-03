@@ -6344,6 +6344,14 @@ export async function registerRoutes(
     }
   });
 
+  // Managers = active MANAGER / ADMIN roles (the owner is the ADMIN). Names only: the list a staff member picks "Approved by" from.
+  const portalManagers = async () => (await storage.getEmployees({ status: "ACTIVE" }))
+    .filter(e => ["MANAGER", "ADMIN"].includes((e.role ?? "").toUpperCase()))
+    .map(e => ({ id: e.id, name: e.nickname || e.firstName }));
+  app.get("/api/portal/managers", requirePortalAuth, async (_req: Request, res: Response) => {
+    try { res.json(await portalManagers()); } catch { res.status(500).json({ error: "Failed to fetch managers" }); }
+  });
+
   // GET /api/portal/timesheet?employeeId=X&date=YYYY-MM-DD
   app.get("/api/portal/timesheet", requirePortalAuth, async (req: Request, res: Response) => {
     try {
@@ -6365,13 +6373,23 @@ export async function registerRoutes(
       }
       const existing = await storage.getShiftTimesheet(employeeId, date);
       if (existing) return res.status(409).json({ error: "Timesheet already submitted for today" });
+      // Longer than the roster (portal Home, 2026-12-03): the staff member says whether a manager approved the extra time, and who.
+      // shortcut: kept as words at the end of the reason, so every screen that shows the reason shows it; give it its own column when it has to be filtered or counted.
+      let reason: string | null = adjustmentReason ?? null;
+      const ok = req.body.managerApproval; // undefined (not longer than the roster) | "none" | a manager's employee id
+      if (ok === "none") reason = `${reason ?? ""} — Not approved by a manager`.trim();
+      else if (typeof ok === "string" && ok) {
+        const by = (await portalManagers()).find(m => m.id === ok);
+        if (!by || by.id === employeeId) return res.status(400).json({ error: "Pick the manager who approved the extra time (not yourself)" });
+        reason = `${reason ?? ""} — Manager approved: ${by.name}`.trim();
+      }
       const ts = await storage.createShiftTimesheet({
         storeId,
         employeeId,
         date,
         actualStartTime,
         actualEndTime,
-        adjustmentReason: adjustmentReason ?? null,
+        adjustmentReason: reason,
         status: "PENDING",
       });
       res.status(201).json(ts);

@@ -129,6 +129,17 @@
     - 서버가 거래처마다 `prevFromCrew`, `lastCrewOrder`를 같이 내려 준다. 같은 날이면 Crew 주문이 청구서보다 위(청구서는 그날 0시로 정렬).
     - 아직 그대로인 곳: PC 거래처 목록의 "Last order <날짜>"(청구서 날짜일 수 있음), 물품별 "Last order <날짜>"(PC·모바일 "Not ordered lately" 안, 청구서 날짜와 주문 날짜 중 최근).
 
+36. **Staff Portal 홈(Home 탭)을 주문 화면과 같은 모양으로** (12-03, 사장님: "첫 화면에서 중요한 건 내 근무시간 기록과 주문 리마인드, 그다음이 마감폼. 투표는 작게"):
+    - 위에서부터: 인사말 → "My hours today" → "Orders to send today" → "End of day" → "More"(Shopping·Storage 회색 타일, 투표는 작은 한 줄) → Notices. 위쪽 탭 줄(My Day/Shopping/Storage)은 없앴고, Shopping·Storage는 타일을 누르면 열리고 ← 로 돌아온다.
+    - 근무시간은 서랍 없이 카드 안에서 바로 넣는다(`client/src/pages/mobile/HomeCards.tsx`). 시간표가 있으면 그 시간이 미리 들어가 있고 ±15분, 버튼 하나 "Submit 8 h". 바꾸면 빨간 글씨 + "was 18:00", 사유는 직접 써야 한다(10자 이상, 고르는 버튼 없음 — 사장님: 돈을 더 내야 하는 이유를 쉽게 고르게 하면 안 됨).
+    - 시간표보다 길면 "A manager approved the extra time" 체크 + "Approved by"(본인 제외). 체크 없이도 제출되지만 사유 끝에 "— Not approved by a manager"가 붙고, 체크하면 "— Manager approved: 이름"이 붙는다. 따로 칸을 만들지 않고 사유 글에 붙였으므로 PC 승인 화면에 그대로 보인다(걸러 보거나 세어야 하면 그때 칸을 만든다).
+    - 매니저 = 재직 중이고 역할이 MANAGER 또는 ADMIN인 사람(`GET /api/portal/managers`, 이름만). 서버가 고른 사람이 그 목록에 있고 본인이 아닌지 다시 확인한다.
+    - 시간표 없는 날은 카드가 처음부터 입력 폼(가게, 시작·끝, 이유 칩 4개 — Other는 메모 필수). 시간표가 있는 날은 카드 아래 "+ Add other hours"로 같은 폼.
+    - 제출 뒤에는 요약만(시간, 합계, 상태). 제출 후 고치는 기능은 원래도 없었고 지금도 없다. 급여·승인 계산, 저장 경로(`/api/portal/timesheet`, `/api/portal/unscheduled-timesheet`)는 그대로. Schedule 탭의 지난 날 입력은 옛 서랍 그대로.
+    - "Orders to send today": 주문 권한(시트의 `perms.canOrder`)이 있는 사람에게만. 매일 주문하는 거래처 + 오늘이 주문 요일인 거래처. 오늘 Crew로 보낸 주문(상태 sent)이 있으면 "Sent" + 시각, 아니면 "To order". 누르면 그 거래처 주문서로 바로 간다(`OrderingPanel`의 `openAt`). 줄이 없으면 묶음째 숨김. 마감 시각 설정은 어느 거래처에도 없어서 "Order by …"는 넣지 않았다.
+    - "End of day": 내 가게의 오늘 마감 보고가 있으면 "Submitted today" + Done, 없으면 "Not submitted yet"(있는지만 본다).
+    - "Action Required!" 빨간 띠는 ADMIN(사장님) 계정에는 안 보인다. 직원에게는 그대로.
+
 ## 진행 중 · 미결
 - Yangzi 문자 번호 임시 변경은 끝남 (12-03 저녁): 사장님 시험 두 번(6:09, 6:22) 뒤 원래 번호(끝 373)로 되돌렸고, 시험 주문은 사본(`data/deleted-test-orders-2026-12-03*.json`)을 뜬 뒤 지움. 지금 Sushi 최근 주문은 Nippon 537641 하나.
 - **거래처 답장이 갈 곳** — 사장님 결정 대기. 지금은 보내는 메일함으로 감(Reply-To 설정 안 함). 문자 답장은 Crew가 못 읽음.
