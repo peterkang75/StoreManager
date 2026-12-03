@@ -886,8 +886,7 @@ function OrderCheckDetail({ storeId, order: o, lang }: { storeId: string; order:
       {o.placedShot && <a href={o.placedShot} target="_blank" rel="noreferrer" className="ml-3 text-xs underline">{t.proofShot}</a>}
       {o.channel === "robot" && (o.status === "in_cart" || o.status === "failed" || o.status === "cancel_failed") && <ResolveButtons storeId={storeId} order={o} lang={lang} />}
       {o.status === "sent" && o.check === "pending" && <p className="text-xs text-muted-foreground">{t.pendingHelp}</p>}
-      {/* the supplier cancelled it: stop waiting for an invoice, do not count it as ordered */}
-      {o.status === "sent" && !o.invoice && <Button size="sm" variant="outline" onClick={() => resolveOrder(storeId, o.id, "supplier_cancelled", t, toast)} data-testid={`button-order-supplier-cancelled-${o.id}`}>{t.supCancel}</Button>}
+      {/* no "Supplier cancelled this order" button (owner, 2026-12-03: it almost never happens and a mis-press cancels a real order); the server action and wording stay for when it is wanted again */}
       {o.check === "no_items" && <p className="text-xs text-muted-foreground">{t.noItemsHelp}</p>}
       <div className="overflow-x-auto">
         <table className="w-full text-xs">

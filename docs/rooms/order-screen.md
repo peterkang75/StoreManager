@@ -66,6 +66,7 @@
 23. **주문 칸은 비어서 시작** (12-03): 지난 주문 수량을 미리 넣지 않는다. 숫자는 직접 입력하거나 Suggest를 썼을 때만. 지난 수량은 칸 아래 "last N" 글로만. 보낸 뒤에는 다시 비움.
 24. **문자 주문 글의 빈 줄** (12-03): 이름 / 빈 줄 / 주문 줄 / 빈 줄 / (Note / 빈 줄) / "This number cannot receive replies. Questions about this order: WhatsApp" (한 줄로 붙임) / 빈 줄 / 링크 혼자 한 줄. 링크가 없으면 마지막은 한 문단.
 25. **주문 글 속 WhatsApp 초대 링크는 뒤꼬리 없이** (12-03): `chat.whatsapp.com` 링크는 `?mode=…`를 떼고 넣는다(문자·메일 둘 다). `wa.me` 링크와 Contact supplier 버튼은 저장된 그대로.
+26. **"Supplier cancelled this order" 버튼은 없다** (12-03): 주문 기록에서 뺐다. 공급처가 취소하는 일이 거의 없고, 잘못 누르면 진짜 주문이 되돌릴 수 없이 취소로 바뀌기 때문. 서버 처리(`resolve`의 `supplier_cancelled`)와 글자는 남아 있어 다시 만들기 쉽다. 이미 취소로 표시된 주문은 그대로 보인다.
 
 ## 진행 중 · 미결
 - **⚠ Yangzi 문자 번호 임시 변경 중 (12-03, 사장님 시험 주문용)** — Sushi–Yangzi River의 문자 주문 번호를 사장님 본인 번호(직원 기록의 Peter, 끝 184)로 바꿔 둠. **원래 번호: `0423 356 373`** — 기획방이 '시험 끝'이라고 알리면 Settings에서 이 번호로 되돌릴 것. 되돌리기 전에는 실제 Yangzi 주문이 Yangzi가 아니라 사장님께 간다.

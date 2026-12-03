@@ -409,6 +409,7 @@ All tables use `varchar` UUID primary keys (`gen_random_uuid()`).
     - 사장님 원칙(12-03): 주문은 어떤 방법이든 Crew의 보내기 버튼 하나로, 거래처와의 대화는 WhatsApp에서. → (a) 문자 주문 글은 답장을 청하지 않는다: 링크 있으면 "This number cannot receive replies. Questions about this order: WhatsApp <링크>", 없으면 "This number cannot receive replies. If there is any problem with this order, please contact <매장 이름> directly."(Crew 문자 번호로 온 답장은 Guni 사이트에만 쌓이고 Crew는 못 읽음). 화면 문구·사장님 시험 문자 문구도 같은 뜻으로 고침. (b) 거래처 화면 머리와 보낸 주문 상세에 "Contact supplier" 버튼 — WhatsApp 링크 → 없으면 문자 주문 번호(전화) → 없으면 주문 메일. 아무것도 없으면 꺼진 버튼 + 사장님께 링크 넣으라는 안내. 앱만 열고 Crew는 아무것도 보내지 않음. 웹사이트 주문의 사이트 메모에는 링크를 넣지 않음.
     - 문자 글 빈 줄 (12-03 사장님이 시험 문자를 받아 보고 지시): 이름 다음, 주문 줄 다음, (메모 다음), WhatsApp 안내 앞에 빈 줄 하나씩. 링크는 혼자 한 줄. 미리보기와 실제 발송 글은 같은 함수라 똑같음. 길이: 물품 3개 2통, 7개 3통 분량(전과 같음). 메일 글은 그대로.
     - 주문 글 속 WhatsApp 초대 링크는 뒤꼬리(?mode=… 같은 것)를 떼고 넣음 (12-03, 사장님: 더 짧게). wa.me 링크와 Contact supplier 버튼은 저장된 그대로.
+    - 주문 기록의 "Supplier cancelled this order" 버튼을 화면에서 뺌 (12-03, 사장님: 공급처가 취소하는 일은 거의 없고, 잘못 누르면 진짜 주문이 취소로 바뀜). 서버 쪽 처리와 글자는 남겨 둠 — 다시 필요하면 버튼 한 줄만 되살리면 됨.
     - 문자 길이: 물품 3개 + 링크 ≈ 270자(2통 분량), 7개 ≈ 400자(3통 분량). 링크 유무로는 거의 차이 없음.
     - [ ] 매장 자체 연락처(전화·메일) 칸은 Crew에 없음 — 링크 없는 문자 글은 매장 이름만 댐. 필요하면 사장님 결정 후 칸 추가.
     - [ ] 미정(사장님 결정 대기): 거래처 답장이 어디로 갈지(지금은 보내는 메일함 `SMTP_USER`으로 감, Reply-To 안 건드림) / 문자 답장은 Crew가 아직 못 읽음 — 문자 글에도 "reply here"가 들어가므로 주의.
