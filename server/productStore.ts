@@ -130,7 +130,17 @@ export async function listProducts(opts: { supplierId?: string; q?: string; incl
            (SELECT h2.unit_price FROM h h2 WHERE h2.product_id = p.id AND h2.rn > 1 AND abs(h2.unit_price - last.unit_price) > 0.004 ORDER BY h2.rn LIMIT 1) AS prev_price,
            (SELECT count(*)::int FROM product_prices x WHERE x.product_id = p.id) AS buy_count,
            (SELECT coalesce(array_agg(DISTINCT x.store_id), '{}') FROM product_prices x WHERE x.product_id = p.id AND x.store_id IS NOT NULL) AS store_ids,
-           (SELECT round(avg(x.qty)::numeric, 2) FROM product_prices x WHERE x.product_id = p.id AND x.qty IS NOT NULL) AS avg_qty
+           (SELECT round(avg(x.qty)::numeric, 2) FROM product_prices x WHERE x.product_id = p.id AND x.qty IS NOT NULL) AS avg_qty,
+           -- last day it was ordered (invoice, or an order sent from Crew), any store: same idea as orderingStore's last_ordered
+           greatest((SELECT max(x.price_date)::date FROM product_prices x WHERE x.product_id = p.id),
+                    (SELECT max(((coalesce(po.sent_at, po.created_at) AT TIME ZONE 'UTC') AT TIME ZONE 'Australia/Sydney')::date)
+                       FROM purchase_order_lines pl JOIN purchase_orders po ON po.id = pl.order_id
+                      WHERE pl.product_id = p.id AND po.status = 'sent' AND pl.qty > 0))::text AS last_ordered,
+           -- the supplier's latest order day, any store and any product (not narrowed by the search)
+           greatest((SELECT max(x.price_date)::date FROM product_prices x JOIN supplier_products sp ON sp.id = x.product_id WHERE sp.supplier_id = p.supplier_id),
+                    (SELECT max(((coalesce(po.sent_at, po.created_at) AT TIME ZONE 'UTC') AT TIME ZONE 'Australia/Sydney')::date)
+                       FROM purchase_order_lines pl JOIN purchase_orders po ON po.id = pl.order_id JOIN supplier_products sp ON sp.id = pl.product_id
+                      WHERE sp.supplier_id = p.supplier_id AND po.status = 'sent' AND pl.qty > 0))::text AS supplier_latest
     FROM supplier_products p
     JOIN suppliers s ON s.id = p.supplier_id
     LEFT JOIN item_groups g ON g.id = p.group_id
@@ -152,6 +162,7 @@ export async function listProducts(opts: { supplierId?: string; q?: string; incl
       lastPrice, lastNote: r.last_source === "manual" ? null : r.last_note, lastDate: r.last_date,
       prevPrice: r.prev_price == null ? null : Number(r.prev_price),
       perUnitPrice: lastPrice != null && pack ? Math.round((lastPrice / pack.qty) * 10000) / 10000 : null,
+      lastOrdered: r.last_ordered as string | null, supplierLatest: r.supplier_latest as string | null,
       buyCount: r.buy_count, storeIds: (r.store_ids ?? []) as string[], avgQty: r.avg_qty == null ? null : Number(r.avg_qty),
     };
   });

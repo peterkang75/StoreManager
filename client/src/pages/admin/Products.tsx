@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
+import { onOrderList } from "@shared/orderQty";
 import { useQuery } from "@tanstack/react-query";
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 import { AdminLayout } from "@/components/layouts/AdminLayout";
@@ -20,7 +21,7 @@ type ProductRow = {
   id: string; supplierId: string; supplierName: string; name: string; nickname: string | null; photoUrl: string | null;
   conv: { staffUnit: string | null; staffPer: number | null; orderUnit: string | null; weighed: boolean; unitKg: number | null }; brand: string | null; sku: string | null;
   unit: string | null; kind: "goods" | "fee"; hidden: boolean; source: "invoice" | "manual";
-  lastPrice: number | null; lastNote: string | null; lastDate: string | null; prevPrice: number | null; buyCount: number; avgQty: number | null; storeIds: string[];
+  lastPrice: number | null; lastNote: string | null; lastDate: string | null; prevPrice: number | null; buyCount: number; avgQty: number | null; storeIds: string[]; lastOrdered: string | null; supplierLatest: string | null;
   groupId: string | null; groupName: string | null; pack: Pack | null; packAuto: boolean; perUnitPrice: number | null;
 };
 type Group = { id: string; name: string; items: ProductRow[] };
@@ -84,6 +85,9 @@ export function AdminProducts() {
   const storeSuppliers = Array.from(new Map(storeProducts.map(p => [p.supplierId, p.supplierName])).entries()).sort((a, b) => a[1].localeCompare(b[1]));
   const products = (supplierId === "all" ? storeProducts : storeProducts.filter(p => p.supplierId === supplierId))
     .slice().sort((a, b) => (b.lastDate ?? "").localeCompare(a.lastDate ?? "")); // newest purchase first, never-bought last
+  // same rule as the order page (onOrderList): ordered within a month of ITS SUPPLIER's latest order, dates across both stores
+  const isActive = (p: ProductRow) => onOrderList({ lastOrdered: p.lastOrdered, pinnedOn: null, notPicked: false }, { supplierLatest: p.supplierLatest ?? "", today: "", typed: false, anyway: false });
+  const idle = products.filter(p => !isActive(p));
   const { data: suppliers = [] } = useQuery<Supplier[]>({ queryKey: ["/api/suppliers"] });
   const filtersOff = !q.trim() && supplierId === "all" && !includeHidden;
   const pill = (on: boolean) => `px-3 py-1.5 text-sm rounded-md border ${on ? "bg-primary text-primary-foreground border-primary" : "text-muted-foreground hover:text-foreground"}`;
@@ -140,8 +144,11 @@ export function AdminProducts() {
                 <tr><td colSpan={9} className="py-10 text-center text-muted-foreground"><Loader2 className="inline h-4 w-4 animate-spin mr-2" />불러오는 중…</td></tr>
               ) : products.length === 0 ? (
                 <tr><td colSpan={9} className="py-10 text-center text-muted-foreground">조건에 맞는 상품이 없습니다.</td></tr>
-              ) : products.map(p => (
-                <tr key={p.id} className={`border-t cursor-pointer hover:bg-muted/30 ${p.hidden ? "opacity-50" : ""}`} onClick={() => setOpenId(p.id)} data-testid={`row-product-${p.id}`}>
+              ) : [...products.filter(isActive), ...idle].map((p, i, all) => (<Fragment key={p.id}>
+                {idle.length > 0 && i === all.length - idle.length && (
+                  <tr className="border-y bg-muted/30"><td colSpan={9} className="py-2 px-3 text-sm font-medium text-muted-foreground" data-testid="row-idle-divider">한 달 넘게 주문 안 한 물품 · {idle.length}</td></tr>
+                )}
+                <tr className={`border-t cursor-pointer hover:bg-muted/30 ${p.hidden ? "opacity-50" : ""}`} onClick={() => setOpenId(p.id)} data-testid={`row-product-${p.id}`}>
                   <td className="py-2 px-3">
                     <div className="flex items-center gap-3">
                       {/* photo staff added on the order screen */}
@@ -166,7 +173,7 @@ export function AdminProducts() {
                   <td className="py-2 px-3 whitespace-nowrap">{day(p.lastDate)}</td>
                   <td className="py-2 px-3 text-right">{p.buyCount}</td>
                 </tr>
-              ))}
+              </Fragment>))}
             </tbody>
           </table>
         </div>
