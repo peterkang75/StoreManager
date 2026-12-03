@@ -117,4 +117,34 @@ if (has("step-nippon-1.html")) {
   assert.match(lost.r.message, /Order 536999 went in, but the note does not show/); assert.equal(lost.pressed, 1);
   console.log("nippon order step ok (made-up page)");
 }
+// Green Star's login on a made-up page with the real screen's names: password form only, the agreement box only when the site asks, never "Send"
+{
+  const run = async ({ needTick = false, wrong = false, send = false } = {}) => {
+    const ctx = await browser.newContext();
+    await ctx.route("**/*", route => route.fulfill({ contentType: "text/html", body: `<uni-page data-page="pages/login/pwLogin">
+      <input type="text"><input type="password">${send ? `<uni-button onclick="document.title='SENT'">Send</uni-button>` : ""}
+      <uni-button class="login-btn" onclick="login()">Login</uni-button><div class="dealBox"><uni-image class="checked-image" onclick="window.ticked=1">[ ]</uni-image></div></uni-page><uni-toast></uni-toast>
+      <script>
+        const out = () => { if (!localStorage.token && !location.hash.includes("login/")) location.hash = "#/pages/login/index"; };
+        addEventListener("hashchange", out); out();
+        function login() { const say = t => document.querySelector("uni-toast").textContent = t;
+          if (${needTick} && !window.ticked) return say("Please read and agree to the agreement first!");
+          if (${wrong}) return say("Incorrect password");
+          localStorage.token = "t"; location.hash = "#/pages/home/index"; }
+      </script>` }));
+    const page = await ctx.newPage();
+    const asked = [], reported = [];
+    let r, err;
+    try { r = await SITES.greenstar.ensureLogin(page, Object.assign(async () => { asked.push(1); return { login: "0400000000", password: "x" }; }, { report: async ok => { reported.push(ok); } })); } catch (e) { err = e.message; }
+    const title = await page.title(); await ctx.close();
+    return { r, err, asked: asked.length, reported, title };
+  };
+  assert.deepEqual(await run(), { r: { ticked: false }, err: undefined, asked: 1, reported: [true], title: "" });
+  const tick = await run({ needTick: true }); assert.deepEqual([tick.err, tick.r], [undefined, { ticked: true }]);
+  const bad = await run({ wrong: true });
+  assert.match(bad.err, /login was refused: "Incorrect password"/); assert.deepEqual(bad.reported, [false]);
+  const odd = await run({ send: true }); // a "Send" button on the screen: not the password form — the login is not even asked for
+  assert.match(odd.err, /password login form was not found/); assert.deepEqual([odd.asked, odd.title], [0, ""]);
+  console.log("greenstar login ok (made-up page)");
+}
 await browser.close();

@@ -3,6 +3,7 @@ export const ROBOT_SITES: Record<string, string> = {
   "nipponfoodsupplies.com.au": "nippon",
   "ehs.store.unleashedsoftware.com": "unleashed",
   "orders.pearlseafoods.au": "pearl",
+  "98260693.com": "greenstar", // Green Star Food (web build of their app)
 };
 
 /** Sites whose script has been written and tried. Staff see the robot button only for these. */
