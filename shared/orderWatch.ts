@@ -20,11 +20,6 @@ export function utcIso(v: unknown): string | null {
   return isNaN(d.getTime()) ? null : d.toISOString();
 }
 
-/** Two notes are the same wording: case, punctuation and extra spaces do not count ("Test order. please cancel" = "Test order, Please cancel"). */
-export const sameWords = (a: string | null | undefined, b: string | null | undefined) => {
-  const f = (s: string | null | undefined) => String(s ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-  return f(a) === f(b);
-};
 const dayGap = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86400000;
 
 /** What differs between two orders, by supplier code. Empty = the same order. */

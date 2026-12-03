@@ -52,14 +52,13 @@ export default {
     const oldest = all.map(o => o.date).sort()[0];
     return { from: oldest > since ? oldest : since, orders: all.filter(o => o.date >= since) };
   },
-  // Still being tried: a person says Continue in Crew before every click (see stepGate in run.mjs).
-  stepwise: true,
   /**
-   * Written from the cart page's hidden pop-ups — never run for real before the first owner-approved order.
+   * Written from the cart page's hidden pop-ups — NOT YET RUN on the real site (Pearl's first real robot order will be the first time).
+   * Only the pop-ups named below are answered; any other screen stops the order with nothing pressed on it.
    * "Place Order" is on the cart page and what follows is a chain of pop-ups; where the order becomes final is not known,
    * so the one press is counted at "Place Order" itself. Nothing is clicked on a payment screen, ever.
    */
-  async place(page, job, { press, step }) {
+  async place(page, job, { press, save }) {
     const top = async () => /PSF_\d+/.exec(await page.locator("#tblHistory tbody tr td:nth-child(2)").first().innerText({ timeout: 30_000 }).catch(() => ""))?.[0] ?? null;
     await go(page, `${BASE}/Main/OrderHistory`); await closePopups(page);
     const before = await top(); // newest order before ours, to recognise ours afterwards
@@ -67,11 +66,11 @@ export default {
     const said = [];
     if (job.note?.trim()) {
       const n = pearlNote(job.note);
-      if (n.text) { await step("Delivery comment", `type "${n.text}" in the delivery comment box`); await addComment(page, n.text); }
+      if (n.text) await addComment(page, n.text);
       if (n.changed) said.push(n.text ? `Note shortened for Pearl's box (30 letters, English only): "${n.text}"` : "The note could not be typed on Pearl's site (English letters and numbers only) — tell them another way");
     }
     const total = money(await page.locator(".top-container-fluid p", { hasText: /^\s*Total/i }).first().innerText().catch(() => ""));
-    await step("Cart is ready", 'press "Place Order"');
+    await save("cart before Place Order");
     await press();
     await page.locator(".order-btn a", { hasText: /^\s*Place Order\s*$/i }).click();
     // from here: no closePopups (it would click through the order pop-ups unasked)
@@ -88,29 +87,26 @@ export default {
       const btn = name => d.locator("a, button").filter({ hasText: name });
       if (id === "modalAddStripe" || /stripe|card|payment|\bpay\b/i.test(text)) throw new Error(`Payment screen — nothing pressed: ${text}`);
       if (id === "modalPickupDelivery") {
-        await step("Delivery or pick-up", 'tick "Delivery", then Continue');
+        await save("delivery or pick-up");
         if (!(await d.locator("#cbDelivery").isChecked())) await d.locator('label[for="cbDelivery"]').click();
         await btn(/^\s*continue\s*$/i).click();
       } else if (id === "modalDeliveryDate") {
         const cells = await d.locator(".datepicker--cell-day").evaluateAll(cs => cs.map((c, i) => ({ i, cls: c.className, d: Number(c.dataset.date), m: Number(c.dataset.month), y: Number(c.dataset.year) })));
         const day = chooseDay(cells, new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Sydney" }));
         if (!day) throw new Error("Delivery date: no day could be chosen — nothing pressed");
-        await step("Delivery date", `choose ${day.iso} (${day.why}), then CONTINUE`);
+        await save("delivery date");
         if (!day.selected) await d.locator(".datepicker--cell-day").nth(day.i).click();
         delivery = day.iso;
         await btn(/^\s*continue\s*$/i).click();
       } else if (id === "modalOrderIn") {
-        await step(`Order-in items: ${text}`, 'press "YES"');
+        await save("order-in items");
         await btn(/^\s*yes\s*$/i).click();
       } else {
-        // a screen nobody has seen: the robot presses nothing by itself — a person looks at the picture and decides
-        const b = btn(/^\s*(yes|ok|confirm|continue|place order)\s*$/i);
-        if ((await b.count()) !== 1) throw new Error(`Unexpected screen — nothing pressed: ${text}`);
-        await step(`UNEXPECTED screen: ${text}`, `press "${(await b.innerText()).trim()}"`);
-        await b.click();
+        await save("unexpected screen");
+        throw new Error(`A screen the robot does not know came up after "Place Order" — nothing pressed on it: ${text}`);
       }
     }
-    await step.save("after the last step");
+    await save("after the last step");
     if (!orderNo) { // no number on the screen: ours is the new top line of the order history
       await page.waitForTimeout(3000);
       await go(page, `${BASE}/Main/OrderHistory`);

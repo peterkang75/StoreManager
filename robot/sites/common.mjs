@@ -91,13 +91,13 @@ export function isoDay(t) {
 
 /**
  * The supplier's own order button. It is pressed at most once per order, ever.
- * site.place(page, job, { press, step }) must call press() right before its first click that could commit the order:
+ * site.place(page, job, { press, save }) must call press() right before its first click that could commit the order:
  * press() asks Crew, which says yes exactly once per order. Before press() a throw means "not ordered" (the cart is left as it is);
  * after it nothing is retried — an unclear result is settled from the supplier's order history, never by pressing again.
- * step(label, next) is a pause for a person on sites still being tried (it throws when the person says stop).
+ * save(label) keeps the page as it is now (html + picture) for fixing the script later.
  * place() returns { orderNo, total, delivery, message } read from the confirmation.
  */
-export async function pressOrder(site, page, job, ask, step = async () => {}) {
+export async function pressOrder(site, page, job, ask, save = async () => {}) {
   let pressed = false;
   const press = async () => {
     if (pressed) throw new Error("The order script tried to press twice");
@@ -105,12 +105,11 @@ export async function pressOrder(site, page, job, ask, step = async () => {}) {
     pressed = true;
   };
   try {
-    const r = (await site.place(page, job, { press, step })) ?? {};
+    const r = (await site.place(page, job, { press, save })) ?? {};
     if (!pressed) throw new Error("The order script ended without pressing the order button");
     return { pressed, placed: !!r.orderNo, orderNo: r.orderNo ?? null, total: r.total ?? null, delivery: r.delivery ?? null, message: r.message ?? null };
   } catch (e) {
-    // e.todo: what the person should do in Crew about it, when the script knows better than the general advice
-    return { pressed, placed: false, orderNo: null, total: null, delivery: null, message: String(e?.message ?? e).split("\n")[0].slice(0, 300), todo: e?.todo ?? null };
+    return { pressed, placed: false, orderNo: null, total: null, delivery: null, message: String(e?.message ?? e).split("\n")[0].slice(0, 300) };
   }
 }
 

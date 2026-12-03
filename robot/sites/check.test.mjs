@@ -32,10 +32,10 @@ const no = await pressOrder(shop, null, {}, async () => false); // Crew says it 
 assert.equal(no.pressed, false); assert.equal(presses, 1);
 const broke = await pressOrder({ async place(_p, _j, { press }) { await press(); presses++; throw new Error("page went blank"); } }, null, {}, async () => true);
 assert.deepEqual([broke.pressed, broke.placed, broke.message, presses], [true, false, "page went blank", 2]); // reported as pressed + unclear, not retried here
-// stopped before the button (a person said stop, the note box failed): not pressed, Crew is not even asked
+// stopped before the button (the comment or the cart is not right): not pressed, Crew is not even asked
 let asked = 0;
-const early = await pressOrder({ async place(_p, _j, { step }) { await step("Cart is ready", "press"); } }, null, {}, async () => { asked++; return true; }, async () => { throw new Error("Stopped by a person"); });
-assert.deepEqual([early.pressed, early.message, asked], [false, "Stopped by a person", 0]);
+const early = await pressOrder({ async place() { throw new Error("the comment box reads something else"); } }, null, {}, async () => { asked++; return true; });
+assert.deepEqual([early.pressed, early.message, asked], [false, "the comment box reads something else", 0]);
 assert.equal((await pressOrder({ async place() { return { orderNo: "X" }; } }, null, {}, async () => true)).pressed, false); // a script that never pressed did not order
 assert.equal((await pressOrder(shop, null, {}, async () => { throw new Error("Crew unreachable"); })).pressed, false); // could not ask → not pressed
 assert.equal(presses, 2);

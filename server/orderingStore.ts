@@ -517,7 +517,7 @@ export async function setRobotStaff(storeId: string, supplierId: string, on: boo
 export async function alertRobotOrders(send: (to: string, text: string, ref: string) => Promise<{ ok: boolean }>, quiet: boolean) {
   if (quiet) return 0;
   const rows: any[] = ((await db.execute(sql`
-    SELECT o.id, o.status, s.name AS supplier, st.name AS store, e.phone AS sender_phone, (o.status IN ('working', 'placing') AND o.step_text IS NOT NULL AND o.step_go IS NULL) AS waiting
+    SELECT o.id, o.status, s.name AS supplier, st.name AS store, e.phone AS sender_phone
     FROM purchase_orders o JOIN suppliers s ON s.id = o.supplier_id JOIN stores st ON st.id = o.store_id
     LEFT JOIN employees e ON e.id = o.sent_by
     WHERE o.channel = 'robot' AND o.created_at > now() - interval '7 days'
@@ -525,15 +525,13 @@ export async function alertRobotOrders(send: (to: string, text: string, ref: str
       AND (o.status IN ('failed', 'cancel_failed')
         OR (o.status = 'in_cart' AND o.robot_claimed_at < now() - interval '15 minutes')
         OR (o.status = 'placing' AND o.robot_claimed_at < now() - interval '10 minutes')
-        OR (o.status IN ('working', 'placing') AND o.step_text IS NOT NULL AND o.step_go IS NULL)
         OR (o.status IN ('queued', 'working', 'cancelling', 'clearing') AND o.created_at < now() - make_interval(mins => ${ROBOT_DOWN_MIN})
             AND coalesce((SELECT seen_at FROM order_robot_heartbeat WHERE id = 'mac'), 'epoch') < now() - make_interval(mins => ${ROBOT_DOWN_MIN}))))`)) as any).rows;
   if (!rows.length) return 0;
   const owners = ((await db.execute(sql`SELECT phone FROM employees WHERE role = 'ADMIN' AND phone IS NOT NULL`)) as any).rows.map((r: any) => r.phone as string);
   for (const o of rows) {
     // one short text (fits one SMS): what is wrong + where to fix it
-    const what = o.waiting ? "the robot is waiting for the owner's OK to go on"
-      : o.status === "cancel_failed" ? "cancelled, but still in their cart — remove it on their site"
+    const what = o.status === "cancel_failed" ? "cancelled, but still in their cart — remove it on their site"
       : o.status === "cancelling" || o.status === "clearing" ? "cancelled, but the order robot is off — still in their cart"
       : o.status === "in_cart" ? "in their cart, order button not pressed yet"
       : o.status === "placing" ? "the robot started ordering but did not finish — check their site"
@@ -616,7 +614,7 @@ export async function recentOrders(storeId: string, withPrices = false, limit = 
   await autoMatch(storeId);
   const orders: any[] = ((await db.execute(sql`
     SELECT o.id, o.supplier_id, s.name AS supplier_name, o.status, o.channel, o.to_email, o.subject, o.error, o.sent_at, o.created_at, o.robot_shot, o.note, o.robot_note,
-           o.supplier_order_no, o.supplier_delivery, o.supplier_total, o.placed_shot, o.step_text, o.step_shot, o.step_go,
+           o.supplier_order_no, o.supplier_delivery, o.supplier_total, o.placed_shot,
            (SELECT sum(l.qty * (SELECT x.unit_price FROM product_prices x WHERE x.product_id = l.product_id AND x.store_id = o.store_id AND x.unit_price IS NOT NULL ORDER BY x.price_date DESC LIMIT 1))
               FROM purchase_order_lines l WHERE l.order_id = o.id AND l.qty > 0) AS crew_estimate,
            o.invoice_id, o.match_mode, i.invoice_number, i.invoice_date, i.amount AS invoice_amount,
@@ -632,8 +630,7 @@ export async function recentOrders(storeId: string, withPrices = false, limit = 
       supplierOrderNo: o.supplier_order_no ?? null, supplierDelivery: o.supplier_delivery ?? null, placedShot: o.placed_shot ?? null,
       // what the supplier's site charged against Crew's own sum (order lines × latest invoice price) — prices are the owner's business
       ...(withPrices ? { supplierTotal: o.supplier_total == null ? null : Number(o.supplier_total), crewEstimate: o.crew_estimate == null ? null : Number(o.crew_estimate) } : {}),
-      // the robot is waiting for the owner at this step (sites still being tried)
-      step: ["working", "placing"].includes(o.status) && o.step_text && o.step_go == null ? { text: o.step_text as string, shot: (o.step_shot as string | null) ?? null } : null, sentAt: utcIso(o.sent_at), createdAt: utcIso(o.created_at), sentByName: o.sent_by_name,
+      sentAt: utcIso(o.sent_at), createdAt: utcIso(o.created_at), sentByName: o.sent_by_name,
       invoice: o.invoice_id ? { id: o.invoice_id, number: o.invoice_number, date: o.invoice_date, ...(withPrices ? { amount: Number(o.invoice_amount) } : {}), mode: o.match_mode } : null,
       check: c.check, lines: c.lines });
   }

@@ -71,9 +71,9 @@ async function runJob(ctx, job, getLogin) {
     const extra = { cart: await site.readCart(page).catch(() => []), unavailable: unavailable.map(l => l.code) };
     if (job.autoPlace && site.place) {
       const cartScreenshot = await snap(); // the cart as it stood before the order button (kept next to the confirmation picture)
-      const p = await pressOrder(site, page, job, async () => (await crew(`/api/robot/orders/${job.id}/pressing`)).go === true, stepGate(site, page, job, snap));
+      const p = await pressOrder(site, page, job, async () => (await crew(`/api/robot/orders/${job.id}/pressing`)).go === true, keepPages(page, job));
       // not pressed: nothing was ordered and the cart is full — a person finishes on the supplier's site (red band "In cart")
-      if (!p.pressed) return { ok: true, message: [`NOT ordered — ${p.message}. Nothing was sent; the items are in the supplier cart. ${p.todo ?? 'Press "Try robot again", or Cancel to take the items back out.'}`, soldOut].filter(Boolean).join("; "), screenshot: await snap(), ...extra };
+      if (!p.pressed) return { ok: true, message: [`NOT ordered — ${p.message}. Nothing was sent; the items are in the supplier cart. Press "Try robot again" once that is put right, or order on their site and press "Ordered on site", or Cancel to take the items back out.`, soldOut].filter(Boolean).join("; "), screenshot: await snap(), ...extra };
       return { ...p, message: [p.message, soldOut].filter(Boolean).join("; ") || null, screenshot: await snap(), cartScreenshot };
     }
     return { ok: true, message: soldOut, screenshot: await snap(), ...extra };
@@ -82,27 +82,10 @@ async function runJob(ctx, job, getLogin) {
   } finally { await page.close().catch(() => {}); }
 }
 
-/**
- * Pause for a person. On a site still being tried (site.stepwise) every step of the order shows in Crew with a picture,
- * and the robot goes on only when the owner presses Continue there; Stop or 30 minutes of silence ends the run.
- * Every step's page is also kept in out/step-<site>-<n>.html/.png (to write the script from what the site really showed).
- */
-function stepGate(site, page, job, snap) {
+/** Every screen of the order step is kept in out/step-<site>-<n>.html/.png, so a script can be fixed from what the site really showed. */
+function keepPages(page, job) {
   let n = 0;
-  const save = async label => { n++; try { fs.writeFileSync(path.join(out, `step-${job.site}-${n}.html`), `<!-- ${label} -->\n` + await page.content()); await page.screenshot({ path: path.join(out, `step-${job.site}-${n}.png`) }); } catch {} };
-  return Object.assign(async (label, next) => {
-    await save(label);
-    if (!site.stepwise) return;
-    await crew(`/api/robot/orders/${job.id}/step`, { text: `${label} → next: ${next}`.slice(0, 500), screenshot: await snap() });
-    log("WAITING for a person —", label, "→ next:", next);
-    for (let i = 0; i < 360; i++) {
-      await new Promise(r => setTimeout(r, 5000));
-      const { go } = await crew(`/api/robot/orders/${job.id}/step`).catch(() => ({ go: null })); // also tells Crew the robot is still on it
-      if (go === true) { log("continue"); return; }
-      if (go === false) throw new Error(`Stopped by a person at: ${label}`);
-    }
-    throw new Error(`Nobody answered within 30 minutes at: ${label}`);
-  }, { save });
+  return async label => { n++; try { fs.writeFileSync(path.join(out, `step-${job.site}-${n}.html`), `<!-- ${label} -->\n` + await page.content()); await page.screenshot({ path: path.join(out, `step-${job.site}-${n}.png`) }); } catch {} };
 }
 
 /** Read one supplier's order history (Crew asked for it). Read-only: it opens the history and order pages, nothing else. */
