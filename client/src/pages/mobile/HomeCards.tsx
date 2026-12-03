@@ -21,8 +21,9 @@ export const MIN_REASON = 10; // a changed shift is explained in the person's ow
 
 const card = "rounded-[20px] bg-white px-4 py-4";
 const field = "w-full rounded-xl border border-[#c1c1c1] bg-white px-3.5 text-[16px] text-[#222222] outline-none focus:border-[#222222]";
+// "Submitted", not "Pending": that is the word staff understand (owner, 2026-12-04). Managers still see Pending on the computer.
 const BADGE: Record<string, [string, string, string]> = {
-  NONE: ["Not submitted", "#FAEEDA", "#633806"], PENDING: ["Pending", "#FAEEDA", "#633806"],
+  NONE: ["Not submitted", "#FAEEDA", "#633806"], PENDING: ["Submitted", "#FAEEDA", "#633806"],
   APPROVED: ["Approved", "#EAF3DE", "#27500A"], REJECTED: ["Rejected", "#FBE9E7", "#c13515"],
 };
 export function Badge({ kind, label }: { kind: string; label?: string }) {
