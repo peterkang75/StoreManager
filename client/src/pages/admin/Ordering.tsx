@@ -15,7 +15,7 @@ import { formatPack, unitPriceLabel, type Pack } from "@shared/packSize";
 import { minOrderCheck, onOrderList, suggestQty, muchMore, cheaperMate, type MinOrder } from "@shared/orderQty";
 
 type Item = {
-  productId: string; photoUrl: string | null; price: number | null; orderUnit: string | null; staffPer: number | null; prevQty: number | null; name: string; officialName: string | null; unit: string | null; groupName: string | null; lastDate: string | null; lastOrdered: string | null; pinnedOn: string | null; exRatio: number | null; pack: Pack | null; pickedOther: { name: string; supplier: string; price: number | null; pack: Pack | null } | null;
+  productId: string; photoUrl: string | null; price: number | null; orderUnit: string | null; staffPer: number | null; prevQty: number | null; name: string; officialName: string | null; unit: string | null; groupName: string | null; lastDate: string | null; lastOrdered: string | null; pinnedOn: string | null; exRatio: number | null; gstRate: number | null; pack: Pack | null; pickedOther: { name: string; supplier: string; price: number | null; pack: Pack | null } | null;
   termWeekly: number | null; holidayWeekly: number | null; hintTerm: number | null; hintHoliday: number | null;
   stock: number | null; stockAt: string | null; stockBy: string | null;
 };
@@ -66,10 +66,11 @@ const T = {
     settingsHelp: "이 공급처의 주문·배달 요일, 주문 방식, 품목별 주당 사용량을 정합니다.", usageTitle: "주당 사용량", usageHelp: "품목마다 한 주에 쓰는 양을 주문 단위로 넣으세요. 비워 두면 회색 숫자(지난 1년 이 매장 인보이스 평균)를 씁니다. 달라졌을 때만 넣으세요.",
     toOrder: (n: number) => `주문할 품목 ${n}개`, stock: "재고", suggest: "추천 주문", termWk: "학기 주당", holWk: "방학 주당",
     cover: ["주문 간격", "일마다"], minLabel: "최소 주문 금액", exGst: "GST 제외", freightLabel: "운임", freightUnder: "· 주문이 이 금액 미만일 때:",
-    minShort: (short: string, min: string) => `${min} 최소 주문 금액까지 ${short} 더 필요 (GST 제외)`, minNear: (min: string) => `${min} 최소 주문 금액에 아슬아슬합니다 (GST 제외) — 사이트 가격에 따라 모자랄 수 있습니다`,
-    minMet: (min: string) => `✓ 최소 주문 금액 ${min} 넘음`, minNoPrice: (n: number) => `가격 없는 품목 ${n}개 — 실제 합계는 더 큽니다`,
-    freightMore: (short: string, below: string, fee: string) => `${short} 더 담으면 운임 없음 (${below} 미만은 운임 ${fee})`,
-    minBlock: (sup: string, min: string, short: string) => `${sup}의 최소 주문 금액 ${min}에 ${short} 모자랍니다 (GST 제외). 이대로는 공급처가 주문을 받지 않습니다 — 물품을 더 담거나, 다음 주문 때 같이 주문하세요.`, coverAutoNote: "인보이스로 본 평소 간격", orderDays: "배달 요일", dows: ["일", "월", "화", "수", "목", "금", "토"], orderDaysHelp: "배달이 가능한 요일입니다. 추천 수량은 다음 배달까지 남은 날 + 주문 간격만큼 버틸 양입니다.", placeDays: "주문 요일", how: "주문 방식", methods: { "": "정하지 않음", sms: "문자", website: "웹사이트", email: "이메일", ordermentum: "Ordermentum" } as Record<string, string>, phone: "전화번호", site: "웹사이트 주소", mail: "메일 주소", login: "아이디", password: "비밀번호", pwSaved: "저장됨 · 바꾸려면 새로 입력", savedHow: "주문 방식을 저장했습니다", orderEmail: "주문 메일", noEmail: "주문 메일 없음 (사장님께 요청)", makeOrder: "주문 보내기",
+    inclGst: "GST 포함", exLine: (ex: string) => `= GST 제외 ${ex}`, exRange: (lo: string, hi: string) => `= GST 제외 약 ${lo}~${hi}`,
+    minShort: (short: string, min: string) => `최소 주문 금액 ${min}까지 ${short} 더 필요 (GST 제외)`, minMaybe: (min: string) => `최소 주문 금액 ${min}에 못 미칠 수 있습니다`,
+    minMet: (min: string) => `✓ 최소 주문 금액 ${min} 넘음`, minNoPrice: (n: number) => `가격 없는 품목 ${n}개 — 실제 합계는 더 큽니다`, gstUnknown: (n: number) => `${n}개 품목은 GST를 알 수 없습니다`,
+    freightMore: (short: string, below: string, fee: string) => `${short} 더 담으면(GST 제외) 운임 없음 — ${below} 미만은 운임 ${fee}`,
+    minBlock: (sup: string, min: string, incl: string, ex: string, short: string) => `${incl}(GST 포함)은 GST를 빼면 ${ex}입니다 — ${sup}의 최소 주문 금액 ${min}(GST 제외)에 ${short} 모자랍니다. 이대로는 공급처가 주문을 받지 않습니다. 물품을 더 담거나, 다음 주문 때 같이 주문하세요.`, coverAutoNote: "인보이스로 본 평소 간격", orderDays: "배달 요일", dows: ["일", "월", "화", "수", "목", "금", "토"], orderDaysHelp: "배달이 가능한 요일입니다. 추천 수량은 다음 배달까지 남은 날 + 주문 간격만큼 버틸 양입니다.", placeDays: "주문 요일", how: "주문 방식", methods: { "": "정하지 않음", sms: "문자", website: "웹사이트", email: "이메일", ordermentum: "Ordermentum" } as Record<string, string>, phone: "전화번호", site: "웹사이트 주소", mail: "메일 주소", login: "아이디", password: "비밀번호", pwSaved: "저장됨 · 바꾸려면 새로 입력", savedHow: "주문 방식을 저장했습니다", orderEmail: "주문 메일", noEmail: "주문 메일 없음 (사장님께 요청)", makeOrder: "주문 보내기",
     savedEmail: "주문 메일 주소를 저장했습니다", saveFail: "저장하지 못했습니다", badNum: "0 이상의 숫자로 넣어 주세요", badCover: "주문 간격은 1~84일로 넣어 주세요",
     dlgTitle: (s: string) => `${s} 주문서`, dlgHelp: "추천 주문량이 채워져 있습니다. 필요하면 고치세요. 비우거나 0이면 빠집니다.", note: "메모 (선택)",
     to: "받는 곳", subject: "제목", noTo: "주문 메일 주소 없음 — 메일로는 못 보냅니다. 복사해서 Ordermentum이나 문자로 보내세요.",
@@ -107,10 +108,11 @@ const T = {
     settingsHelp: "When this supplier takes orders and delivers, how to order, and each item's weekly usage.", usageTitle: "Weekly usage", usageHelp: "How much of each item the store uses a week, in the order unit. Left blank, the grey number (this store's invoice average, last year) is used — fill in only when it has changed.",
     toOrder: (n: number) => `${n} to order`, stock: "Stock", suggest: "Suggested", termWk: "Term / wk", holWk: "Holidays / wk",
     cover: ["Order every", "days"], minLabel: "Minimum order", exGst: "ex GST", freightLabel: "Freight", freightUnder: "on orders under",
-    minShort: (short: string, min: string) => `${short} more to reach the ${min} minimum (ex GST)`, minNear: (min: string) => `Close to the ${min} minimum (ex GST) — may fall short at the site's prices`,
-    minMet: (min: string) => `✓ Over the ${min} minimum`, minNoPrice: (n: number) => `${n} without a price — the real total is higher`,
-    freightMore: (short: string, below: string, fee: string) => `${short} more for free delivery (${fee} freight under ${below})`,
-    minBlock: (sup: string, min: string, short: string) => `Under ${sup}'s ${min} minimum by ${short} (ex GST). The supplier will not take this order — add more items, or order these with the next order.`, coverAutoNote: "usual gap from invoices", orderDays: "Delivery days", dows: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] /* two letters fit seven buttons on a phone */, orderDaysHelp: "Days the supplier can deliver. The suggestion lasts the days to the next delivery plus the order gap.", placeDays: "Order days", how: "Order by", methods: { "": "Not set", sms: "Text", website: "Website", email: "Email", ordermentum: "Ordermentum" } as Record<string, string>, phone: "Phone number", site: "Website address", mail: "Email address", login: "Login ID", password: "Password", pwSaved: "Saved · type a new one to change", savedHow: "Order method saved", orderEmail: "Order email", noEmail: "No order email (ask the owner)", makeOrder: "Send order",
+    inclGst: "incl. GST", exLine: (ex: string) => `= ${ex} ex GST`, exRange: (lo: string, hi: string) => `= about ${lo}–${hi} ex GST`,
+    minShort: (short: string, min: string) => `${short} more (ex GST) to reach the ${min} minimum`, minMaybe: (min: string) => `may be under the ${min} minimum`,
+    minMet: (min: string) => `✓ over the ${min} minimum`, minNoPrice: (n: number) => `${n} without a price — the real total is higher`, gstUnknown: (n: number) => `GST not known for ${n} item${n > 1 ? "s" : ""}`,
+    freightMore: (short: string, below: string, fee: string) => `${short} more (ex GST) for free delivery — ${fee} freight under ${below}`,
+    minBlock: (sup: string, min: string, incl: string, ex: string, short: string) => `${incl} incl. GST is only ${ex} ex GST — ${short} short of ${sup}'s ${min} minimum (ex GST). The supplier will not take this order. Add more items, or order these with the next order.`, coverAutoNote: "usual gap from invoices", orderDays: "Delivery days", dows: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] /* two letters fit seven buttons on a phone */, orderDaysHelp: "Days the supplier can deliver. The suggestion lasts the days to the next delivery plus the order gap.", placeDays: "Order days", how: "Order by", methods: { "": "Not set", sms: "Text", website: "Website", email: "Email", ordermentum: "Ordermentum" } as Record<string, string>, phone: "Phone number", site: "Website address", mail: "Email address", login: "Login ID", password: "Password", pwSaved: "Saved · type a new one to change", savedHow: "Order method saved", orderEmail: "Order email", noEmail: "No order email (ask the owner)", makeOrder: "Send order",
     savedEmail: "Order email saved", saveFail: "Couldn't save", badNum: "Enter a number of 0 or more", badCover: "Order gap must be 1 to 84 days",
     dlgTitle: (s: string) => `Order: ${s}`, dlgHelp: "Suggested quantities are filled in — change them if needed. Blank or 0 is left out.", note: "Note (optional)",
     to: "To", subject: "Subject", noTo: "No order email — can't send by email. Copy it into Ordermentum or a text message.",
@@ -146,19 +148,20 @@ const ago = (iso: string | null, lang: Lang) => {
 const usd = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
 // the order against the supplier's minimum (ex GST); "none" when no minimum is set
 const minOf = (b: SupplierBlock, lines: { it: Item; q: string | number }[]) =>
-  minOrderCheck(lines.filter(l => Number(l.q) > 0).map(l => ({ amount: l.it.price == null ? null : l.it.price * effQty(l.it, l.q), exRatio: l.it.exRatio })), b.minOrder, b.freightBelow);
-/** One or two small lines under a total: how far from the minimum, and from free delivery. Nothing without a minimum. */
+  minOrderCheck(lines.filter(l => Number(l.q) > 0).map(l => ({ amount: l.it.price == null ? null : l.it.price * effQty(l.it, l.q), exRatio: l.it.exRatio, gstRate: l.it.gstRate })), b.minOrder, b.freightBelow);
+/** Small lines under a total: the same order ex GST, how far from the minimum, and from free delivery. Nothing without a minimum. */
 function MinOrderNote({ t, b, mo }: { t: (typeof T)[Lang]; b: SupplierBlock; mo: MinOrder }) {
   if (mo.state === "none" || !b.minOrder) return null;
-  const min = usd(b.minOrder);
+  const min = usd(b.minOrder), m2 = (n: number) => `$${n.toFixed(2)}`;
   return (
     <div className="w-full text-[11px] leading-snug" data-testid="text-min-order">
       <p className={mo.state === "met" ? "text-emerald-700 dark:text-emerald-400" : "font-medium text-amber-700 dark:text-amber-300"}>
-        {mo.state === "met" ? t.minMet(min) : mo.short > 0 ? t.minShort(usd(mo.short), min) : t.minNear(min)}
-        {mo.noPrice > 0 && ` · ${t.minNoPrice(mo.noPrice)}`}
+        {mo.exHigh > mo.ex ? t.exRange(m2(mo.ex), m2(mo.exHigh)) : t.exLine(m2(mo.ex))}{" · "}
+        {mo.state === "met" ? t.minMet(min) : mo.state === "under" || (mo.exHigh < b.minOrder && mo.short > 0) ? t.minShort(m2(mo.short), min) : t.minMaybe(min)}
       </p>
+      {(mo.noPrice > 0 || mo.gstUnknown > 0) && <p className="text-muted-foreground">{[mo.noPrice > 0 ? t.minNoPrice(mo.noPrice) : null, mo.gstUnknown > 0 ? t.gstUnknown(mo.gstUnknown) : null].filter(Boolean).join(" · ")}</p>}
       {b.freightBelow && b.freightFee && mo.freightShort > 0 && mo.state !== "under"
-        ? <p className="text-muted-foreground">{t.freightMore(usd(mo.freightShort), usd(b.freightBelow), usd(b.freightFee))}</p> : null}
+        ? <p className="text-muted-foreground">{t.freightMore(m2(mo.freightShort), usd(b.freightBelow), usd(b.freightFee))}</p> : null}
     </div>
   );
 }
@@ -475,11 +478,12 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false }: { store
                 const priced = lines.filter(l => Number(l.q) > 0);
                 const total = priced.reduce((a, l) => a + (l.it.price ?? 0) * effQty(l.it, l.q), 0);
                 const missing = priced.filter(l => l.it.price == null).length;
+                const mo = minOf(b, lines);
                 return (
                   <div className="sticky bottom-0 flex flex-wrap items-baseline justify-between gap-x-2 border-t bg-background/95 px-3 py-2 text-sm backdrop-blur" data-testid="text-order-total">
                     <span className="text-muted-foreground">{t.estTotal}{missing > 0 && <span className="text-[11px]"> · {t.noPrice(missing)}</span>}</span>
-                    <span className="text-base font-semibold">{money(total)}</span>
-                    <MinOrderNote t={t} b={b} mo={minOf(b, lines)} />
+                    <span className="text-base font-semibold">{mo.state === "none" ? money(total) : <>{money(mo.incl)} <span className="text-[11px] font-normal text-muted-foreground">{t.inclGst}</span></>}</span>
+                    <MinOrderNote t={t} b={b} mo={mo} />
                   </div>
                 );
               })()}
@@ -757,7 +761,7 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, mates, onClos
           </div>
         )}
         {preview && under && block.minOrder
-          ? <p className="rounded-md border border-destructive bg-destructive/10 px-3 py-2 text-sm font-medium text-destructive" role="alert" data-testid="text-min-order-block">⛔ {t.minBlock(block.supplierName, usd(block.minOrder), usd(mo.short))}</p>
+          ? <p className="rounded-md border border-destructive bg-destructive/10 px-3 py-2 text-sm font-medium text-destructive" role="alert" data-testid="text-min-order-block">⛔ {t.minBlock(block.supplierName, usd(block.minOrder), `$${mo.incl.toFixed(2)}`, `$${mo.ex.toFixed(2)}`, `$${mo.short.toFixed(2)}`)}</p>
           : preview && <MinOrderNote t={t} b={block} mo={mo} />}
         <DialogFooter className="gap-2">
           {!preview ? (

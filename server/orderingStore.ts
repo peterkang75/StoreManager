@@ -41,15 +41,7 @@ export async function orderingSheet(storeId: string) {
                        FROM purchase_order_lines pl JOIN purchase_orders po ON po.id = pl.order_id
                       WHERE pl.product_id = p.id AND po.store_id = ${storeId} AND po.status = 'sent' AND pl.qty > 0))::text AS last_ordered,
            ((pin.pinned_at AT TIME ZONE 'UTC') AT TIME ZONE 'Australia/Sydney')::date::text AS pinned_on,
-           -- ex-GST share of the shown price (1 = no GST in it, 0.909 = 10% in it), read off the invoice line the price came from:
-           -- its printed ex-GST unit price over the stored one. NULL = unknown (GST-inclusive invoice layouts, or no matching line).
-           (SELECT CASE WHEN r.family = ANY(${sql.raw(`ARRAY[${INCLUSIVE_FAMILIES.map(f => `'${f.replace(/'/g, "''")}'`).join(",") || "''"}]::text[]`)}) THEN NULL
-                        WHEN li.unit_price / x.unit_price BETWEEN 0.9 AND 1.001 THEN least(1, li.unit_price / x.unit_price) END
-              FROM product_prices x
-              JOIN invoice_line_item_runs r ON r.invoice_id = x.invoice_id AND r.status = 'OK'
-              JOIN invoice_line_items li ON li.invoice_id = x.invoice_id AND li.unit_price > 0
-                   AND (CASE WHEN coalesce(p.sku, '') <> '' THEN li.sku = p.sku ELSE li.description = p.raw_description END)
-             WHERE x.product_id = p.id AND x.store_id = ${storeId} AND x.unit_price > 0 ORDER BY x.price_date DESC LIMIT 1) AS ex_ratio,
+           gx.ex_ratio, gx.gst_rate,
            -- the owner picked another member of this group for this store (still a member, not hidden)
            (SELECT json_build_object('name', coalesce(nullif(pk.nickname, ''), pk.name), 'supplier', pks.name,
                      -- for the "order anyway?" comparison: its latest price (this store's first), size, and whether staff count it in their own unit
@@ -66,6 +58,20 @@ export async function orderingSheet(storeId: string) {
     LEFT JOIN ordering_stock st ON st.product_id = p.id AND st.store_id = ${storeId}
     LEFT JOIN employees ce ON ce.id = st.counted_by
     LEFT JOIN ordering_pins pin ON pin.product_id = p.id AND pin.store_id = ${storeId}
+    -- GST of the shown price, read off the invoice line it came from (li.unit_price is the printed ex-GST price):
+    -- ex_ratio = ex-GST share of the shown price (1 = none in it, 0.909 = 10% in it), gst_rate = GST on top of ex (0 or 0.1).
+    -- NULL = not known: GST-inclusive invoice layouts (GST inside the price, share not printed per line), no matching line,
+    -- or for gst_rate a line whose GST could not be read.
+    LEFT JOIN LATERAL (
+      SELECT CASE WHEN r.family = ANY(${sql.raw(`ARRAY[${INCLUSIVE_FAMILIES.map(f => `'${f.replace(/'/g, "''")}'`).join(",") || "''"}]::text[]`)}) THEN NULL
+                  WHEN li.unit_price / x.unit_price BETWEEN 0.9 AND 1.001 THEN least(1, li.unit_price / x.unit_price) END AS ex_ratio,
+             CASE WHEN r.family = ANY(${sql.raw(`ARRAY[${INCLUSIVE_FAMILIES.map(f => `'${f.replace(/'/g, "''")}'`).join(",") || "''"}]::text[]`)}) OR li.line_total <= 0 THEN NULL
+                  ELSE li.gst_amount / li.line_total END AS gst_rate
+        FROM product_prices x
+        JOIN invoice_line_item_runs r ON r.invoice_id = x.invoice_id AND r.status = 'OK'
+        JOIN invoice_line_items li ON li.invoice_id = x.invoice_id AND li.unit_price > 0
+             AND (CASE WHEN coalesce(p.sku, '') <> '' THEN li.sku = p.sku ELSE li.description = p.raw_description END)
+       WHERE x.product_id = p.id AND x.store_id = ${storeId} AND x.unit_price > 0 ORDER BY x.price_date DESC LIMIT 1) gx ON true
     WHERE p.kind = 'goods' AND NOT p.hidden
       AND (u.product_id IS NOT NULL OR EXISTS (SELECT 1 FROM product_prices x WHERE x.product_id = p.id AND x.store_id = ${storeId}))
     ORDER BY s.name, coalesce(g.name, p.nickname, p.name), coalesce(p.nickname, p.name)`)) as any).rows;
@@ -168,7 +174,7 @@ export async function orderingSheet(storeId: string) {
     const prev = prevOf(r.supplier_id), pq = prev?.qty.get(r.id);
     const hintIn = (v: number | null) => (v == null || !staff ? v : (x => x == null ? null : Math.round(x * 10) / 10)(invoiceToStaff(v, conv, true)));
     sup.items.push({
-      productId: r.id, photoUrl: r.photo_url, price: r.last_price == null ? null : priceToStaff(Number(r.last_price), conv), lastOrdered: r.last_ordered, pinnedOn: r.pinned_on, exRatio: r.ex_ratio == null ? null : Number(r.ex_ratio),
+      productId: r.id, photoUrl: r.photo_url, price: r.last_price == null ? null : priceToStaff(Number(r.last_price), conv), lastOrdered: r.last_ordered, pinnedOn: r.pinned_on, exRatio: r.ex_ratio == null ? null : Number(r.ex_ratio), gstRate: r.gst_rate == null ? null : Number(r.gst_rate),
       prevQty: pq == null ? null : prev!.fromCrew ? orderToStaff(pq, conv) : invoiceToStaff(pq, conv), name: r.nickname || r.name, officialName: r.nickname ? r.name : null, unit, groupName: r.group_name, lastDate: r.last_date,
       orderUnit: staff ? conv.orderUnit : null, staffPer: staff ? conv.staffPer : null,
       pack: staff ? null : r.pack_qty > 0 && r.pack_unit ? { qty: Number(r.pack_qty), unit: r.pack_unit } : parsePack(r.raw_description ?? r.name, unit),

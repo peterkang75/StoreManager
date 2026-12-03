@@ -44,22 +44,29 @@ export function cheaperMate<T extends Priced>(it: Priced, all: T[]): T | null {
   return best && per(best)! < mine * 0.95 ? best : null;
 }
 
-export type MinOrder = { state: "none" | "under" | "near" | "met"; ex: number; short: number; freightShort: number; noPrice: number; unsure: boolean };
+export type MinOrder = { state: "none" | "under" | "near" | "met"; incl: number; ex: number; exHigh: number; short: number; freightShort: number; noPrice: number; gstUnknown: number };
 /**
- * An order against the supplier's minimum, both ex GST. Line amounts are the shown prices;
- * exRatio is the ex-GST share of one (null = unknown: counted as GST-inclusive for the low
- * estimate, GST-free for the high one). "under" (the order button is blocked) only when even
- * the high estimate is clearly short and every line has a price; within 3% either way, or with
- * unknowns, it is "near": the site's own prices decide.
+ * An order against the supplier's minimum. The minimum and the freight line are ex GST, so each
+ * line is taken ex GST and summed: amount (the shown price x qty) x exRatio. gstRate (GST on top
+ * of ex, 0 or 0.1) gives the incl-GST total people see.
+ * Unknowns: exRatio null = the shown amount includes GST of an unknown share (GST-inclusive invoice
+ * layouts): ex is between amount/1.1 and amount. gstRate null with exRatio known = ex is exact but
+ * the GST on top is not known (counted as none in `incl`).
+ * "under" (the order button is blocked) only when it is certain: every line priced and even the
+ * high ex-GST figure short. "near" = cannot tell (a line without a price, or an unknown share
+ * straddling the minimum).
  */
-export function minOrderCheck(lines: { amount: number | null; exRatio: number | null }[], min: number | null, freightBelow: number | null = null): MinOrder {
-  let low = 0, high = 0, noPrice = 0, unsure = false;
+export function minOrderCheck(lines: { amount: number | null; exRatio: number | null; gstRate: number | null }[], min: number | null, freightBelow: number | null = null): MinOrder {
+  let low = 0, high = 0, incl = 0, noPrice = 0, gstUnknown = 0;
   for (const l of lines) {
     if (l.amount == null) { noPrice++; continue; }
-    if (l.exRatio == null) unsure = true;
-    low += l.amount * (l.exRatio ?? 1 / 1.1); high += l.amount * (l.exRatio ?? 1);
+    if (l.exRatio == null) { gstUnknown++; low += l.amount / 1.1; high += l.amount; incl += l.amount; continue; }
+    const ex = l.amount * l.exRatio;
+    if (l.gstRate == null) gstUnknown++;
+    low += ex; high += ex; incl += ex * (1 + (l.gstRate ?? 0));
   }
   const r2 = (n: number) => Math.round(n * 100) / 100;
-  const state = !min || !lines.length ? "none" : low >= min * 1.03 ? "met" : high < min * 0.97 && !noPrice ? "under" : "near";
-  return { state, ex: r2(low), short: min ? r2(Math.max(0, min - low)) : 0, freightShort: freightBelow ? r2(Math.max(0, freightBelow - low)) : 0, noPrice, unsure: unsure || noPrice > 0 };
+  low = r2(low); high = r2(high);
+  const state = !min || !lines.length ? "none" : low >= min ? "met" : high < min && !noPrice ? "under" : "near";
+  return { state, incl: r2(incl), ex: low, exHigh: high, short: min ? r2(Math.max(0, min - low)) : 0, freightShort: freightBelow ? r2(Math.max(0, freightBelow - low)) : 0, noPrice, gstUnknown };
 }

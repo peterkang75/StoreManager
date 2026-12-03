@@ -107,14 +107,19 @@ export async function sweepLineItems(apply: boolean) {
  * the reviewed backfill once (a run exists). Until then nothing is written.
  */
 export function startLineItemSweep(): void {
+  let running = false; // a long re-read (new parser version) must not be started twice
   const tick = async () => {
+    if (running) return;
+    running = true;
     try {
       const any = await db.execute(sql`SELECT 1 FROM invoice_line_item_runs LIMIT 1`);
       if (((any as any).rows ?? []).length === 0) return;
       await sweepLineItems(true);
     } catch (err: any) {
       console.warn("[lineItems] sweep failed:", err?.message ?? err);
-    }
+    } finally { running = false; }
   };
+  // also once soon after start: with deploys less than 15 minutes apart the interval alone never fired
+  setTimeout(() => void tick(), 60 * 1000).unref();
   setInterval(() => void tick(), 15 * 60 * 1000).unref();
 }

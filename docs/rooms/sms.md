@@ -217,3 +217,191 @@ Gmail 줄기 ID `1a2363815daac931`. Alex 첫 답장 메일 ID `1a2381a69aa240a0`
 - (끝) 본인 방 시험: 글 올리기·최근 글 읽기 확인됨. 앞으로 시험 방은 "Peter Kang (나)".
 - 단톡방에서 다른 사람 답 읽기 시험: "sushime"에 바로 하기 전에, 사장님과 직원 한 명만 있는 시험용 단톡방에서 먼저 해 보는 것을 권함(기획방·사장님 결정 필요).
 - 사장님께 가는 급한 알림 길 결정(위 후보 1~3).
+
+---
+
+## 12. 문자 복구 준비 (2026-12-03 오후, 조사만 — 결제·설정·메일·코드 변경 없음)
+
+사장님 지시(기획방 전달): "우리가 업그레이드를 하던, 다른 업체를 찾던 해서라도 최대한 빨리 어떻게든 해결해야 하는 문제야."
+- "고정 주소 구매는 받아들이지 않는다"는 입장은 **풀었다.** 가장 빠른 길을 원한다. 항의·보상 요구는 별개로 유지.
+- 사장님 알림용 전용 앱은 보류.
+- 2번 조건 4와 7번 표 B의 "사장님이 받아들이지 않는 길"이라는 설명은 이 시점부터 옛 내용이다.
+
+### B. Railway Pro + 고정 주소 → Guni 허용 목록 (권하는 길)
+
+**확인된 사실** (출처: Railway 공식 문서 https://docs.railway.com/reference/static-outbound-ips , https://docs.railway.com/reference/pricing/plans , https://railway.com/pricing , Railway 화면 읽기 `data/railway-pro-check-2026-12-03.md`)
+- 고정 나가는 주소(Static Outbound IPs)는 **Pro에서만** 켤 수 있다. 지금(Hobby) 화면에는 그 항목이 아예 없다.
+- 켜는 곳: 서비스 → Settings → Networking → "Enable Static IPs" → **재배포해야 적용**.
+- **서비스마다 따로 켠다.** StoreManager와 DSMall 각각.
+- 주소는 **3개**(IPv4)가 나오고 셋에 나눠서 나간다 → **3개 모두** Guni에 알려야 한다.
+- 우리만 쓰는 주소가 아니다. 같은 지역의 다른 Railway 고객과 **같이 쓸 수 있다**(전용 주소 상품은 없음).
+- 주소는 "영구"라고 설명돼 있고 재배포해도 유지된다. **지역을 바꾸면 주소가 바뀐다.** 다만 Railway가 2026년 7월에 옛 방식 주소를 새 방식으로 강제로 옮긴 전례가 있어, 절대 안 바뀐다는 보장은 아니다.
+- 추가 요금 없음(Pro에 포함 — Railway 공식 계정의 포럼 답변 기준, 문서에는 요금 언급 자체가 없음).
+- 부작용 하나: 고정 주소를 켠 서비스는 "쉬는 시간에 잠들기(Serverless)" 기능이 안 될 수 있다(우리 서비스가 이 기능을 쓰는지는 미확인).
+
+**비용** (Railway 화면에서 읽은 실제 숫자)
+- Hobby: 월 $5에 사용량 $5 포함. Pro: 월 $20에 사용량 $20 포함. **워크스페이스 전체에 한 번**(프로젝트 5개여도 $20 한 번, 사람 수 무관).
+- 우리 사용량: 지난달 $23.37, 그 전달 $18.94, 이번 달 예상 $24.37. 즉 이미 월 $19~24를 내고 있다.
+- Pro에서는 "사용량이 $20 넘으면 사용량만큼, 안 넘으면 $20". → **늘어나는 돈은 월 $0~1 수준**(지난달 기준 $0, 그 전달 기준 약 $1). 옛 방이 말한 "월 $15 더"는 틀렸다.
+- 사용 단가는 요금제와 무관하게 같은 표(공식 표가 하나뿐이라는 점에서 추정).
+- 달 중간에 올리면 날짜만큼 나눠 계산한다(Railway 직원의 포럼 답변 기준).
+
+**다른 프로젝트에 생기는 영향**
+- 올리는 즉시 적용되고, 올리는 것 자체로 서비스가 재배포된다는 내용은 어디에도 없다(단, "안 된다"고 명시한 공식 문장도 못 찾음).
+- 끊김은 **고정 주소를 켜는 서비스만**, 재배포하는 동안 생긴다. 길이는 공식 수치 없음(평소 배포와 같다고 보면 1~2분 안팎 — 추정).
+- ans, Spoiltdogs, 3355_DB는 건드리지 않는다.
+
+**순서표**
+
+| # | 누가 | 무엇 | 걸리는 시간 |
+|---|---|---|---|
+| 1 | **사장님** | Railway → Settings → Plans → "Upgrade to Pro" 결제 | 2~3분 |
+| 2 | 우리(Aside, 기획방 지시 후) | StoreManager 서비스에서 "Enable Static IPs" 켜고 재배포 → 주소 3개 읽기 | 5분, Crew 1~2분 끊김 |
+| 3 | 우리(**사장님이 DSMall을 따로 허락한 경우만**) | DSMall 서비스에서 같은 작업 → 주소 읽기 | 5분, DSMall 1~2분 끊김(손님 적은 시간 권장) |
+| 4 | 우리 → **사장님 확인 후 발송** | 주소를 넣은 Guni 답장 초안 작성 → 사장님이 보내기 | 5분 |
+| 5 | Guni | 허용 목록에 넣기 | **모름**(첫 답장은 약 9시간 뒤에 왔음). 급하면 사장님이 1300 011 117로 전화 |
+| 6 | 우리 + 사장님 | 아래 "복구 뒤 확인" | 10분 |
+
+우리 쪽 준비는 **30분 안**에 끝난다. 전체 시간은 Guni가 얼마나 빨리 넣어 주느냐에 달렸다.
+
+**위험과 모르는 것**
+- 두 서비스가 같은 주소 3개를 받는지 다른 주소를 받는지 모른다 → 둘 다 켠 뒤 화면에 나온 것을 **전부** 보낸다(최대 6개).
+- Guni가 "여럿이 같이 쓰는 주소"라는 이유로 거절할 가능성. 거절 전례는 모르고, Alex는 조건 없이 "IP를 달라"고 했다. 메일에 미리 밝혀 둔다.
+- Railway가 나중에 주소를 바꾸면 다시 막힌다 → 문자 상태 줄(`key not working`)로 알 수 있다.
+- 내려가기(Pro → Hobby)는 다음 청구 주기부터 적용. 내려가면 고정 주소도 사라진다.
+
+**Guni에 보낼 메일 초안 문구** (영어, 같은 메일 줄기에 회신. 받는 곳 info@guni.com.au, 참조 support-team@gunisms.com · peter.kang@eatem.com.au. **Gmail 초안은 아직 만들지 않음.** 주소는 빈칸)
+
+```
+Subject: Re: API requests blocked with 403 (awselb) from our cloud server
+
+Hi Alex,
+
+To get our customer messages flowing again as quickly as possible, here are the outbound IP addresses of our servers. Please whitelist all of them on your load balancer today:
+
+Server 1 (Crew):     [IP 1], [IP 2], [IP 3]
+Server 2 (DS Mall):  [IP 4], [IP 5], [IP 6]
+
+Both servers call https://api.gunisms.com.au/api/v1/ with App Tokens from the account registered under peter.kang@eatem.com.au. These are static outbound addresses provided by our hosting platform (Railway, Amsterdam region); outbound traffic is balanced across them, so all of them need to be allowed.
+
+Please reply to confirm once this is done, so we can test straight away.
+
+To be clear, sending these addresses is only to stop the disruption. It does not withdraw anything in my previous email. I still expect answers to the questions I raised there: when and why this block was introduced, why customers were not notified, compensation for the period our messages could not be sent, and confirmation that future changes to API access will be announced in advance.
+
+I also still need an answer about the duplicate entry for 61485834235 in our Sender ID list.
+
+Regards,
+Peter Kang
+```
+(DSMall에 고정 주소를 켜지 않으면 Server 2 줄을 뺀다.)
+
+**복구 뒤 확인 순서**
+1. Crew: 주문 화면 맨 아래 문자 상태 줄이 `key OK`로 바뀌는지(문자를 보내지 않는 점검).
+2. Crew: 사장님이 "Send me a test text" → 사장님 휴대폰에 61485834235 번호로 도착하는지.
+3. Crew: 로봇 알림 — 실제 로봇 주문 문제가 생길 때 오는지 지켜본다(일부러 문제를 만들지는 않음. 필요하면 [주문 로봇] 방과 상의).
+4. Crew: 거래처 주문 문자 — 실제 주문이 있을 때 매니저가 Pomona/Maru/Green Star 중 한 곳에 보내고, 거래처가 받았는지 확인. 답장이 Crew에 안 보인다는 점(미결 4번)을 매니저에게 미리 알린다.
+5. **DSMall: 사장님이 직접** — 시험 주문이나 인증번호 문자가 손님 휴대폰(본인 번호)으로 오는지. 우리는 DSMall 코드·화면을 건드리지 않는다. Guni History 화면에서 61425375370 발신 기록이 다시 쌓이는지는 Aside로 읽기만 해서 도울 수 있다.
+6. 11-27 이후 못 나간 DSMall 문자(주문·입금 안내)를 다시 보낼지는 사장님 판단.
+
+### D. 다른 문자 업체 (예비 조사, 가입·호출 시험 없음)
+
+| | ClickSend | Twilio | Sinch MessageMedia |
+|---|---|---|---|
+| 보내는 값(호주 휴대폰) | 7.2센트(AUD, GST 별도) | 약 5.2센트(통화 표시 없음, 미국 달러로 보임) | 선불 8센트 / 요금제는 7.9센트 |
+| 받는 값 | 무료 | 약 0.75센트 | 무료 |
+| 전용 호주 번호 | 월 $19 또는 $29(같은 쪽에 두 값, **어느 쪽인지 미확인**) | 월 $8.25(통화 미표시) | 요금제에 1개 포함 |
+| 기본료·약정 | 없음(충전식) | 없음(쓴 만큼) | 월 $45부터, **12개월 약정** |
+| 답장 받기(웹훅) | 됨 | 됨 | 됨(유료 "Enterprise webhooks $500/월"과 같은 것인지 미확인) |
+| 해외 서버 차단 | 문서에 제한 없음 | 문서에 제한 없음 | 문서에 제한 없음 |
+| 가입~첫 발송 | 사업자명·호주 주소 입력 후 번호 즉시 발급(계정 심사 기간 미확인) | 사업자 서류 심사 보통 3영업일 이내 | 14일 체험, 번호 직접 발급(소요 미확인) |
+| 맞는 정도 | **예비 1순위** | 싸지만 서류 심사 | 하루 수십 건에는 과함 |
+
+- 호주 "발신자 이름 등록제"(2026-07-01 시행)는 **숫자 번호로 보내면 해당 없음**(https://business.gov.au/news/new-rules-for-businesses-sending-text-messages). 전용 번호를 쓰면 등록 대기가 없다.
+- "해외 서버 차단 없음"은 **문서에 제한이 안 보인다는 뜻일 뿐**이다. 실제로 Railway에서 통과하는지는 가입해서 호출해 봐야 안다.
+- 출처: https://www.clicksend.com/au/pricing/au · https://help.clicksend.com/en/articles/43652-australia-61 · https://www.twilio.com/en-us/sms/pricing/au · https://www.twilio.com/en-us/guidelines/au/regulatory · https://sinch.com/engage/pricing/?country=au · https://sinch.com/legal/policies-statements/australia-policies-statements/critical-information-summary/
+- 옮길 때의 일: 새 번호라 거래처·직원에게 번호를 다시 알려야 한다. **DSMall은 별도 수정**이 필요하다(우리 담당 아님).
+
+**"Crew는 `server/sms.ts` 한 파일만 바꾸면 된다"는 말 — 코드로 다시 확인, 맞다.**
+- Guni 주소·키·요청 형식은 `server/sms.ts`에만 있다. 다른 파일은 `sendSms / checkSmsKey / smsConfigured / quietHours / CREW_SMS_NUMBER`만 가져다 쓴다(`server/routes.ts` 64줄).
+- 함께 바꿀 것: Railway 변수(새 키, `CREW_SMS_NUMBER`), 주석 몇 줄. 화면의 번호 표시는 서버 값을 받아 쓰므로 자동으로 바뀐다.
+- 답장 받기는 어느 업체든 새로 만들어야 한다(지금도 없음).
+
+### 권하는 길
+1. **B를 바로 진행.** 돈이 거의 더 들지 않고, Guni가 이미 받겠다고 한 방식이며, DSMall까지 같은 방법으로 풀린다. 우리 쪽 준비는 30분.
+2. Guni가 영업일 하루 안에 허용 목록에 넣지 않거나 거절하면 **ClickSend로 Crew 먼저 이전**(D). 그때 DSMall은 따로 판단.
+3. 맥미니 대신 보내기(C)는 B가 막힐 때의 임시 다리로 남겨 둔다.
+
+### 이번 조사에서 확인하지 못한 것
+- Pro로 올리는 것 자체가 돌고 있는 서비스에 영향을 주는지(공식 문장 없음). 고정 주소를 켤 때 끊기는 정확한 시간.
+- StoreManager와 DSMall이 같은 주소를 받는지.
+- Guni가 "같이 쓰는 주소"를 받아 주는지, 넣어 주는 데 걸리는 시간.
+- "Upgrade to Pro"를 누른 뒤 나오는 결제 확인 화면의 문구(누르지 않음).
+- ClickSend 번호 월세($19/$29), Twilio 통화 단위, 각 업체의 계정 심사 기간, 실제로 Railway에서 호출이 통과하는지.
+- Railway 문서 조사는 요약 도구를 거쳐 읽었다. 짧은 인용은 그 도구가 돌려준 문구다.
+
+---
+
+## 13. Guni 임시 복구 (2026-12-03 오후)
+
+### 무슨 일
+- **12-03 12:23** Guni의 Ruben(Account Executive, ruben@gunisms.com)이 같은 메일 줄기에 답장(메일 ID `1a2397fbaf3e17c3`, 이 방이 Gmail에서 직접 확인). 요지: 사과 / "계정 접근을 **임시로** 열었다" / 오늘 선의 표시로 **문자 500건 크레딧** 추가 / "고정 나가는 IP를 마련해 최대한 빨리 알려 달라, 허용 목록에 넣어 재발을 막겠다".
+- 답하지 않은 것: 언제·왜 막았는지, 왜 공지가 없었는지, 앞으로 사전 공지를 하겠다는 약속, 번호 두 줄 문제.
+
+### 이 방이 확인한 것 (12-03 12:37~12:50, 문자 발송 없음, Aside로 읽기만 — `data/guni-restore-check-2026-12-03.md`)
+- **Crew 운영 서버의 403은 사라졌다.** 주문 화면 맨 아래 상태 줄: `Crew SMS 61485834235 · key OK · last 24h: 0 sent, 1 failed`. 어제는 `key not working (403 …awselb/2.0…)`였다. ("1 failed"는 어제의 시험 실패 기록.)
+  - 이 점검은 Railway 서버가 Guni에 "이 키 맞나요"만 묻는 요청이다. 입구 통과 + 키 인정까지 확인된 것이고, **실제 문자가 나가는지는 아직 아니다.**
+- **500건 크레딧은 아직 안 들어왔다.** 잔액 $108.605, SMS 2,413건, MMS 278건 — 12-02와 똑같다. 오늘 날짜 거래 항목 없음. (Guni는 "오늘 중"이라고 했다.)
+- Guni 발송 기록 맨 위는 여전히 11-26. 복구 뒤 DSMall이 보낸 문자는 아직 없다(주문·인증이 없었을 수도 있음).
+- `guni-reply-watch`: `data/guni-reply-seen.txt`에는 아직 Alex의 첫 답장 ID 한 줄뿐이다. **Ruben의 답장은 아직 "본 것"으로 처리되지 않았다** → 다음 실행 때 새 답장으로 보고할 것이다(중복 보고 1회 예상, 문제는 아님). 예약은 그대로 켜 둠, 파일도 건드리지 않음.
+
+### DSMall 확인 방법 (우리는 건드리지 않음)
+- 사장님이 DSMall에서 본인 번호로 인증번호 문자나 시험 주문을 해 보고 문자가 오는지 확인.
+- 또는 Guni History 맨 위에 61425375370 발신의 새 기록(11-26 이후 날짜)이 생기는지를 Aside로 읽기만 해서 확인.
+- DSMall 서버가 Crew와 같은 Railway 지역이라 같이 풀렸을 가능성이 높지만, Guni가 "계정" 단위로 풀었는지 "주소" 단위로 풀었는지 몰라 **확인 전에는 추정**이다.
+
+### "임시"의 뜻 — 고정 주소는 여전히 필요
+- Guni는 언제까지 열어 두는지 말하지 않았다. 다시 닫히면 예고 없이 또 끊긴다. → 12번의 B(Railway Pro + 고정 주소)는 그대로 진행을 권한다. 비용은 월 $0~1 수준.
+- 다시 막히면 알 수 있는 곳: 주문 화면 맨 아래 상태 줄이 `key not working`으로 바뀐다. (사장님께 자동으로 알려 주는 장치는 없다 — 문자가 막힌 것을 문자로 알릴 수 없으므로.)
+
+### Guni에 보낼 회신 초안 문구 (12번의 초안을 대신함. 영어, 같은 줄기에 회신. 받는 곳 ruben@gunisms.com · info@guni.com.au, 참조 support-team@gunisms.com · peter.kang@eatem.com.au. **Gmail 초안은 아직 만들지 않음.** 주소는 빈칸)
+
+```
+Subject: Re: API requests blocked with 403 (awselb) from our cloud server
+
+Hi Ruben,
+
+Thank you for the apology, for re-enabling access, and for the 500 SMS credits. I can confirm our server is reaching your API again.
+
+As requested, here are the static outbound IP addresses of our servers. Please add all of them to your whitelist and confirm once done:
+
+Server 1 (Crew):     [IP 1], [IP 2], [IP 3]
+Server 2 (DS Mall):  [IP 4], [IP 5], [IP 6]
+
+Both servers use App Tokens from the account registered under peter.kang@eatem.com.au. Outbound traffic is balanced across these addresses, so all of them need to be allowed. Please keep the temporary access in place until you have confirmed the whitelist is active, so there is no second interruption.
+
+Two things from my earlier email are still unanswered, and I would appreciate a short reply on each:
+1. When was this block introduced, and why?
+2. Why were customers not told in advance, and will you confirm that future changes to API access will be announced by email beforehand?
+
+Also, our Sender ID list still shows 61485834235 twice although we bought it once. Please confirm we will be billed for it only once.
+
+Regards,
+Peter Kang
+```
+(DSMall에 고정 주소를 켜지 않으면 Server 2 줄을 뺀다. 크레딧이 그때까지 안 들어와 있으면 첫 문장의 크레딧 감사 부분을 "아직 계정에 보이지 않는다"로 바꾼다. 보상이 500건으로 충분한지는 사장님 판단 — 초안은 추가 보상을 요구하지 않는다.)
+
+### 다음 순서
+1. (기획방이 사장님 승인 후 지시) 사장님 휴대폰으로 **시험 문자 1건** — 실제 발송 첫 검증.
+2. 사장님: Railway Pro 결제 → 우리: 고정 주소 켜기 → 위 초안에 주소 넣어 사장님이 발송(12번 순서표).
+3. 500건 크레딧이 들어왔는지 나중에 한 번 더 읽기.
+4. DSMall 문자 확인(사장님).
+
+### 첫 실제 문자 발송 — 성공 (12-03 12:42, 사장님 승인 "보내", 기획방 전달)
+- 보내기 전 상태 줄: `key OK · last 24h: 0 sent, 1 failed` → 403 없음 확인 후 진행.
+- 12:42:32 주문 화면의 "Send me a test text" 버튼을 **한 번** 누름(Aside). 받는 곳은 Crew에 등록된 사장님(로그인한 관리자) 휴대폰 번호 한 곳. 화면 알림: `Test text sent — check your phone`.
+- 내용은 `test`가 아니라 앱에 정해져 있는 시험 문구다: "[Crew] Test text from Crew's own number. Replies to this number will come back to Crew." (코드를 고치지 말고 기존 기능을 쓰라는 지시라 그대로 둠.)
+- 새로고침 뒤 상태 줄: `last 24h: 1 sent, 1 failed`.
+- **Guni 발송 기록:** 03/12/2026 12:42:33 PM, 발신 **61485834235**, 1파트, SENT → 약 1분 뒤 **DELIVERED**. DSMall 기본 번호(61425375370)로 나가지 않았다.
+- 이로써 Crew 번호로 나간 첫 문자. Railway(유럽) → Guni → 휴대폰까지 길이 확인됨. 사장님이 실제로 받았는지는 기획방이 여쭘.
+- 기록 원본: `data/sms-test-2026-12-03.md`.
+- 남은 검증: 로봇 알림, 거래처 주문 문자(실제 상황에서), 답장이 어디로 가는지(시험 문구가 "답장이 Crew로 돌아온다"고 하지만 아직 받는 길이 없다 — 미결 4번).

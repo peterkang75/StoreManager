@@ -90,13 +90,20 @@ export async function syncProducts(apply: boolean) {
 
 /** After the owner's first reviewed fill (any card exists), keep the catalogue current every 15 min. */
 export function startProductSync(): void {
+  let running = false;
   const tick = async () => {
+    if (running) return;
+    running = true;
     try {
       const any = ((await db.execute(sql`SELECT 1 FROM supplier_products LIMIT 1`)) as any).rows;
       if (any.length) await syncProducts(true);
     } catch (err: any) { console.warn("[products] sync failed:", err?.message ?? err); }
+    finally { running = false; }
   };
-  setInterval(() => void tick(), 15 * 60 * 1000).unref();
+  // every 5 minutes, first at 2: with deploys less than 15 minutes apart a 15-minute interval never fired,
+  // and prices follow the invoice re-read (which starts at 1 minute) without a long wait
+  setTimeout(() => void tick(), 2 * 60 * 1000).unref();
+  setInterval(() => void tick(), 5 * 60 * 1000).unref();
 }
 
 /** Catalogue rows with latest / previous price (previous = the last different unit price). */
