@@ -59,7 +59,7 @@ export async function queueChecks() {
       (SELECT locked_at FROM robot_sites WHERE site = ${site}) AS locked,
       (SELECT max(created_at) FROM robot_checks WHERE site = ${site}) AS last,
       (SELECT max(done_at) FROM robot_checks WHERE site = ${site} AND status = 'done') AS done,
-      (SELECT count(*)::int FROM robot_checks WHERE site = ${site} AND reason <> 'manual' AND created_at > now() - interval '24 hours') AS today,
+      (SELECT count(*)::int FROM robot_checks WHERE site = ${site} AND reason NOT IN ('manual', 'after-order') AND created_at > now() - interval '24 hours') AS today, -- a read after a pressed order is never held back by the day's count (4 Dec 2026: an order sat unread); it ends by itself once the order is settled or with a person
       EXISTS (SELECT 1 FROM purchase_orders WHERE channel = 'robot' AND robot_site = ${site} AND watch_at IS NULL
               AND NOT (status = 'placing' AND error IS NOT NULL) -- already with a person: no more reads for it (the daily read still settles it if their list shows it later)
               AND place_pressed_at BETWEEN now() - interval '2 days' AND now() - make_interval(mins => ${AFTER_ORDER_MIN})) AS after_order`);
