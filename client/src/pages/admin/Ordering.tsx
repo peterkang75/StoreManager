@@ -85,9 +85,9 @@ const T = {
     recent: "최근 보낸 주문", st: { email: "메일 보냄", manual: "직접 보냄", sms: "문자 보냄", robot: "주문 완료", failed: "보내기 실패", sending: "보내는 중", queued: "처리 중", working: "처리 중", placing: "처리 중", in_cart: "장바구니에 담김 — 주문 버튼 필요", cancelled: "취소됨", cancelling: "취소 — 장바구니 비우는 중", clearing: "취소 — 장바구니 비우는 중", cancel_failed: "취소했지만 장바구니에 남음 — 직접 빼 주세요" },
     cleared: "장바구니 직접 비웠어요",
     smsBtn: "문자로 보내기", smsSent: "주문 문자를 보냈습니다", smsTo: "받는 번호", smsNote: "Crew 전용 번호로 보냅니다. 이 번호로 온 답장은 Crew에서 볼 수 없습니다 — 문의는 연락 버튼으로.", contact: "거래처에 연락", contactNone: "연락처 없음 — 사장님이 Settings에 WhatsApp 링크를 넣어 주세요",
-    deliverOn: "받는 날", anyDay: "아무 날", deliverRec: (d: string) => `받는 날 ${d}`,
+    deliverOn: "배달일", anyDay: "평소대로", deliverRec: (d: string) => `받는 날 ${d}`,
     robotBtn: "공급처 장바구니에 담기", robotQueued: "주문을 받았습니다. 지금 처리 중입니다.", cartQueued: "받았습니다. 몇 분 안에 공급처 장바구니에 담깁니다 — 아직 주문된 것은 아닙니다.", robotOff: "이 주문은 평소보다 오래 걸릴 수 있습니다 — 아직 주문된 것이 아닙니다. 급하면 직접 주문하세요.",
-    robotPlaceBtn: "주문 확정", robotPlaceHelp: "위 물건·수량·메모를 확인하세요. 확정하면 그대로 주문이 들어갑니다. 더 묻지 않습니다. 배달일은 공급처가 정해 주는 가장 빠른 날입니다. 공급처 사이트에서 따로 주문하지 마세요. 문제가 생기면 위쪽 빨간 띠에 안내가 뜹니다.",
+    robotPlaceBtn: "주문 확정", robotPlaceHelp: "위 물건·수량·메모를 확인하세요. 확정하면 그대로 주문이 들어갑니다. 더 묻지 않습니다. 공급처 사이트에서 따로 주문하지 마세요.",
     placingHelp: "이 주문은 지금 처리 중입니다. 공급처 사이트에서 따로 주문하지 마세요.",
     orderNoLbl: "공급처 주문번호", deliveryLbl: "배달", proofShot: "주문 완료 화면", supTotal: "공급처 합계", crewEst: "Crew 예상", supCancel: "공급처가 이 주문을 취소했어요", supCancelAsk: "공급처가 취소한 이유를 짧게 적어 주세요 (꼭 적어 주세요)",
     robotHelp: "아직 주문된 것이 아닙니다 — 공급처 장바구니까지만 담습니다. 담긴 뒤 사이트에서 장바구니를 확인하고 주문 버튼을 누른 다음, 여기서 '주문 완료'를 눌러 주세요.",
@@ -132,9 +132,9 @@ const T = {
     recent: "Recent orders", st: { email: "Emailed", manual: "Sent manually", sms: "Texted", robot: "Ordered", failed: "Failed", sending: "Sending", queued: "Processing", working: "Processing", placing: "Processing", in_cart: "In cart — press order", cancelled: "Cancelled", cancelling: "Cancelled — emptying the cart", clearing: "Cancelled — emptying the cart", cancel_failed: "Cancelled, still in the cart — remove it by hand" },
     cleared: "Cart emptied",
     smsBtn: "Send SMS", smsSent: "Order texted", smsTo: "To", smsNote: "Sent from Crew's own number. Replies to it cannot be read in Crew — use Contact supplier for questions.", contact: "Contact supplier", contactNone: "No contact yet — owner: add a WhatsApp link in Settings",
-    deliverOn: "Deliver on", anyDay: "Any day", deliverRec: (d: string) => `Deliver ${d}`,
+    deliverOn: "Delivery", anyDay: "Usual day", deliverRec: (d: string) => `Deliver ${d}`,
     robotBtn: "Add to supplier cart", robotQueued: "Order received. Processing now.", cartQueued: "Received. It will be in the supplier's cart in a few minutes — not ordered yet.", robotOff: "This order may take longer than usual — it is not placed yet. If urgent, order by hand.",
-    robotPlaceBtn: "Confirm order", robotPlaceHelp: "Check the items, amounts and note above. Confirming places the order — it does not ask again. Delivery is the earliest day the supplier offers. Do not order on the supplier's site yourself. If something goes wrong, the red band at the top will say what to do.",
+    robotPlaceBtn: "Confirm order", robotPlaceHelp: "Check the items, amounts and note above. Confirming places the order — it does not ask again. Do not order on the supplier's site yourself.",
     placingHelp: "This order is being processed. Do not order on the supplier's site yourself.",
     orderNoLbl: "Supplier order no.", deliveryLbl: "delivery", proofShot: "Order confirmation screen", supTotal: "supplier total", crewEst: "Crew expected", supCancel: "Supplier cancelled this order", supCancelAsk: "Why did the supplier cancel it? (required)",
     robotHelp: "Not ordered yet — this only fills the cart on the supplier's site. Then press order on their site and tap 'Ordered on site' here.",
@@ -170,6 +170,8 @@ const M = {
     daysTitle: "Order & delivery days", moneyTitle: "Minimum order & freight", howTitle: "How to order", robotTitle: "Robot", usageLine: "Blank = the grey number (invoice average) is used.", saved: "Saved", invoice: "Invoice", lastInvoice: "Last invoice", lastInv: (d: string) => `Last invoice ${d}`, cart: "Cart", proof: "Confirmation", isThis: "is this the one?", yes: "Yes", got: (n: number) => `Got ${n}`, notOrdered: "Not ordered",
     showTitle: "How it shows here", shortLabel: "Short name", aboutLabel: "What they supply", aboutHint: "e.g. Vegetables", showNote: "Only on the order screen. Orders and invoices keep the full name." },
 };
+const BTN = "flex min-h-[48px] w-full items-center justify-center rounded-full px-4 text-[15px] font-semibold disabled:opacity-40";
+const BTN_RED = `${BTN} bg-[#ef4444] text-white`, BTN_QUIET = `${BTN} bg-[#f2f2f2] text-[#222222]`;
 export const CARD_SHADOW = "rgba(0,0,0,0.02) 0px 0px 0px 1px, rgba(0,0,0,0.04) 0px 2px 6px, rgba(0,0,0,0.1) 0px 4px 8px"; // DESIGN.md card
 const minOf = (b: SupplierBlock, lines: { it: Item; q: string | number }[]) =>
   minOrderCheck(lines.filter(l => Number(l.q) > 0).map(l => ({ amount: l.it.price == null ? null : l.it.price * effQty(l.it, l.q), exRatio: l.it.exRatio, gstRate: l.it.gstRate })), b.minOrder, b.freightBelow);
@@ -951,11 +953,12 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, isAdmin, mate
   const isSms = !block.robot && block.orderMethod === "sms" && !!block.orderTarget; // order by text from Crew's number
   const isWeb = block.robot || block.orderMethod === "website"; // ordered on the supplier's site: a check list, not an email
   const isEmail = !isWeb && block.orderMethod === "email"; // emailed: the same check list, then Send (the email text itself is not shown)
-  // "Deliver on": the supplier's delivery days in the week ahead (the next seven days when none are set).
-  // Ordered on the supplier's site (robot): the next delivery day is preselected — the site asks for one. Nothing preselected when Crew does not know the delivery days.
-  // Sent as a message (text, email): starts at "Any day" and the message is as before; a day is named only when someone picks it (owner, 2026-12-04).
+  // "Deliver on": changing the day is rare, so it is one quiet line that opens to the supplier's delivery days in the week ahead
+  // (the next seven days when none are set). Untouched = no day: the order goes out exactly as before this field existed and the
+  // supplier's usual next delivery day applies. Only a picked day is sent — robot: deliverOn, message: the "Delivery: <day>" line.
   const days = deliveryChoices(new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney" }).format(new Date()), block.orderDays);
-  const [deliverOn, setDeliverOn] = useState<string | null>(isWeb && (block.orderDays.length || everyDaySupplier(block)) ? days[0] : null);
+  const [deliverOn, setDeliverOn] = useState<string | null>(null);
+  const [dayOpen, setDayOpen] = useState(false);
   const payload = (day = deliverOn) => ({
     supplierId: block.supplierId, note, deliverOn: day,
     lines: block.items.map(i => ({ productId: i.productId, qty: Number(qty[i.productId] || 0), stock: i.stock })).filter(l => l.qty > 0),
@@ -1023,8 +1026,7 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, isAdmin, mate
     finally { setBusy(false); }
   };
 
-  const btn = "flex min-h-[48px] w-full items-center justify-center rounded-full px-4 text-[15px] font-semibold disabled:opacity-40";
-  const primary = `${btn} bg-[#ef4444] text-white`, quiet = `${btn} bg-[#f2f2f2] text-[#222222]`;
+  const primary = BTN_RED, quiet = BTN_QUIET;
   const help = "text-[13px] leading-snug text-[#6a6a6a]", label = "mb-1.5 text-[13px] font-semibold text-[#6a6a6a]", box = "rounded-2xl border-[#dddddd] text-[15px]";
   const Warn = ({ children, ...rest }: { children: React.ReactNode; "data-testid"?: string }) =>
     <p className="flex gap-1.5 text-[13px] font-medium leading-snug text-[#633806]" {...rest}><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{children}</p>;
@@ -1120,17 +1122,22 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, isAdmin, mate
           ? <p className="flex gap-2 rounded-2xl bg-[#FBE9E7] px-4 py-3 text-[14px] font-medium leading-snug text-[#c13515]" role="alert" data-testid="text-min-order-block"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{t.minBlock(block.supplierName, usd(block.minOrder), `$${mo.incl.toFixed(2)}`, `$${mo.ex.toFixed(2)}`, `$${mo.short.toFixed(2)}`)}</p>
           : preview && <MinOrderNote t={t} b={block} mo={mo} />}
         {preview && (
-          <div className="min-w-0" data-testid="block-deliver-on">
-            <p className={label}>{t.deliverOn}</p>
-            <div className="flex gap-1.5 overflow-x-auto pb-1">
-              {[null, ...days].map(d => {
-                const on = d === deliverOn;
-                // a text shown above is rebuilt so it reads what will be sent
-                const pick = () => { if (on) return; setDeliverOn(d); if (!(isWeb || isEmail)) doPreview(d); };
-                return <button key={d ?? "any"} type="button" aria-pressed={on} disabled={busy} onClick={pick} data-testid={`chip-deliver-${d ?? "any"}`}
-                  className={`h-11 shrink-0 whitespace-nowrap rounded-full px-4 text-[14px] font-semibold ${on ? "bg-[#222222] text-white" : "border border-[#dddddd] bg-white text-[#222222]"}`}>{d ? dayLabel(d) : t.anyDay}</button>;
-              })}
-            </div>
+          <div className="min-w-0 rounded-2xl bg-[#f7f7f7]" data-testid="block-deliver-on">
+            <button type="button" className="flex min-h-[48px] w-full items-center justify-between gap-3 px-4 text-[15px]" aria-expanded={dayOpen} onClick={() => setDayOpen(o => !o)} data-testid="button-deliver-on">
+              <span className="text-[#6a6a6a]">{t.deliverOn}</span>
+              <span className="flex items-center gap-1.5 font-semibold" data-testid="text-deliver-on">{deliverOn ? dayLabel(deliverOn) : t.anyDay}<ChevronDown className={`h-4 w-4 text-[#6a6a6a] transition-transform ${dayOpen ? "rotate-180" : ""}`} /></span>
+            </button>
+            {dayOpen && (
+              <div className="flex gap-1.5 overflow-x-auto px-3 pb-3">
+                {[null, ...days].map(d => {
+                  const on = d === deliverOn;
+                  // picking folds it back to one line; a text shown above is rebuilt so it reads what will be sent
+                  const pick = () => { setDayOpen(false); if (on) return; setDeliverOn(d); if (!(isWeb || isEmail)) doPreview(d); };
+                  return <button key={d ?? "any"} type="button" aria-pressed={on} disabled={busy} onClick={pick} data-testid={`chip-deliver-${d ?? "any"}`}
+                    className={`h-11 shrink-0 whitespace-nowrap rounded-full px-4 text-[14px] font-semibold ${on ? "bg-[#222222] text-white" : "border border-[#dddddd] bg-white text-[#222222]"}`}>{d ? dayLabel(d) : t.anyDay}</button>;
+                })}
+              </div>
+            )}
           </div>
         )}
         {/* the lighter buttons first, the one red action last — within thumb reach on a phone */}
@@ -1465,13 +1472,16 @@ async function resolveOrder(storeId: string, id: string, action: "placed" | "ret
 function ResolveButtons({ storeId, order: o, lang }: { storeId: string; order: SentOrder; lang: Lang }) {
   const t = T[lang]; const { toast } = useToast();
   if (o.status === "cancel_failed") return (
-    <Button size="sm" onClick={() => resolveOrder(storeId, o.id, "cleared", t, toast)} data-testid={`button-order-cleared-${o.id}`}>{t.cleared}</Button>
+    <button type="button" className={`${BTN_RED} sm:max-w-sm`} onClick={() => resolveOrder(storeId, o.id, "cleared", t, toast)} data-testid={`button-order-cleared-${o.id}`}>{t.cleared}</button>
   );
+  // one red action (it was ordered on the site), the others lighter underneath
   return (
-    <div className="flex flex-wrap gap-2">
-      <Button size="sm" onClick={() => resolveOrder(storeId, o.id, "placed", t, toast)} data-testid={`button-order-placed-${o.id}`}>{t.placed}</Button>
-      {o.status !== "placing" && <Button size="sm" variant="outline" onClick={() => resolveOrder(storeId, o.id, "retry", t, toast)} data-testid={`button-order-retry-${o.id}`}>{t.retry}</Button>}
-      <Button size="sm" variant="outline" onClick={() => resolveOrder(storeId, o.id, "cancel", t, toast)} data-testid={`button-order-cancel-${o.id}`}>{t.cancelBtn}</Button>
+    <div className="flex flex-col gap-2 sm:max-w-sm">
+      <button type="button" className={BTN_RED} onClick={() => resolveOrder(storeId, o.id, "placed", t, toast)} data-testid={`button-order-placed-${o.id}`}>{t.placed}</button>
+      <div className="flex gap-2">
+        {o.status !== "placing" && <button type="button" className={BTN_QUIET} onClick={() => resolveOrder(storeId, o.id, "retry", t, toast)} data-testid={`button-order-retry-${o.id}`}>{t.retry}</button>}
+        <button type="button" className={BTN_QUIET} onClick={() => resolveOrder(storeId, o.id, "cancel", t, toast)} data-testid={`button-order-cancel-${o.id}`}>{t.cancelBtn}</button>
+      </div>
     </div>
   );
 }
@@ -1494,25 +1504,28 @@ function NeedsAction({ storeId, lang, robotSeenAt }: { storeId: string; lang: La
   const open = orders.filter(o => unsent(o) || o.channel === "robot" && (["failed", "in_cart", "cancel_failed", "placing"].includes(o.status) || (down && ["queued", "working", "cancelling", "clearing"].includes(o.status))));
   if (!open.length) return null;
   return (
-    <div className="rounded-md border-2 border-red-500 bg-red-50 p-3 space-y-3 dark:bg-red-950/30" data-testid="banner-needs-action">
-      <div>
-        <p className="text-sm font-semibold text-red-800 dark:text-red-200">{t.needTitle(open.length)}</p>
-        <p className="text-[11px] text-red-800/80 dark:text-red-200/80">{t.needHelp}</p>
+    <div className="space-y-3 rounded-[20px] border-2 border-[#ef4444] bg-[#FBE9E7] p-4 text-[#222222]" role="alert" data-testid="banner-needs-action">
+      <div className="flex gap-2 text-[#c13515]">
+        <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
+        <div>
+          <p className="text-[16px] font-semibold leading-snug">{t.needTitle(open.length)}</p>
+          <p className="text-[13px]">{t.needHelp}</p>
+        </div>
       </div>
       {open.map(o => (
-        <div key={o.id} className="rounded border bg-background p-2 space-y-1.5 text-sm">
-          <p className="font-medium">{o.supplierName} <span className="text-xs font-normal">· {t.st[o.status as keyof typeof t.st]}</span></p>
-          {o.status === "placing" && !o.error ? <p className="text-xs text-muted-foreground">{t.placingHelp}</p>
-            : ["queued", "working", "cancelling", "clearing"].includes(o.status) ? <p className="text-xs text-destructive">{t.robotDown}</p>
-            : o.status === "cancel_failed" ? <p className="text-xs text-destructive">{o.robotNote ?? ""}</p>
-            : o.error && <p className="text-xs text-destructive">{o.error}</p>}
-          <ul className="text-xs text-muted-foreground">{o.lines.map((l, i) => <li key={i}>{l.ordered} × {l.name}</li>)}</ul>
-          {o.note && <p className="text-xs"><span className="text-muted-foreground">{t.noteLbl}:</span> {o.note}</p>}
-          {o.robotShot && <a href={o.robotShot} target="_blank" rel="noreferrer" className="block text-xs underline">{t.cartShot}</a>}
+        <div key={o.id} className="space-y-2 rounded-2xl bg-white p-4 text-[15px]">
+          <p className="font-semibold leading-snug">{o.supplierName} <span className="font-normal text-[#6a6a6a]">· {t.st[o.status as keyof typeof t.st]}</span></p>
+          {o.status === "placing" && !o.error ? <p className="text-[13px] leading-snug text-[#6a6a6a]">{t.placingHelp}</p>
+            : ["queued", "working", "cancelling", "clearing"].includes(o.status) ? <p className="text-[14px] font-medium leading-snug text-[#c13515]">{t.robotDown}</p>
+            : o.status === "cancel_failed" ? <p className="text-[14px] font-medium leading-snug text-[#c13515]">{o.robotNote ?? ""}</p>
+            : o.error && <p className="text-[14px] font-medium leading-snug text-[#c13515]">{o.error}</p>}
+          <ul className="text-[13px] text-[#6a6a6a]">{o.lines.map((l, i) => <li key={i}>{l.ordered} × {l.name}</li>)}</ul>
+          {o.note && <p className="text-[13px]"><span className="text-[#6a6a6a]">{t.noteLbl}:</span> {o.note}</p>}
+          {o.robotShot && <a href={o.robotShot} target="_blank" rel="noreferrer" className="block text-[13px] underline">{t.cartShot}</a>}
           {unsent(o) ? (
-            <div className="flex flex-wrap gap-2">
-              <Button size="sm" onClick={() => again(o, false)} data-testid={`button-order-again-${o.id}`}>{t.again}</Button>
-              <Button size="sm" variant="outline" onClick={() => again(o, true)} data-testid={`button-order-drop-${o.id}`}>{t.drop}</Button>
+            <div className="flex flex-col gap-2 sm:max-w-sm">
+              <button type="button" className={BTN_RED} onClick={() => again(o, false)} data-testid={`button-order-again-${o.id}`}>{t.again}</button>
+              <button type="button" className={BTN_QUIET} onClick={() => again(o, true)} data-testid={`button-order-drop-${o.id}`}>{t.drop}</button>
             </div>
           ) : !["cancelling", "clearing"].includes(o.status) && !(o.status === "placing" && !o.error) && <ResolveButtons storeId={storeId} order={o} lang={lang} />}
         </div>
