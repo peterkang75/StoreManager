@@ -247,6 +247,15 @@
     - "Ordered on site"는 누르면 한 번 묻는다("Was this order really placed on the supplier's site? It will be recorded as ordered."). 전에는 묻지 않고 바로 기록했다.
     - 문자·이메일 카드("Send again" / "Dismiss")와 취소 실패 카드("I removed it…" 하나)는 그대로. 주문 기록 안의 같은 버튼도 같은 순서. 휴대폰·PC 같음.
 
+52. **사이트 주문은 "기다리는 화면"에서 끝까지 본다** (12-04 밤, 사장님 승인 시안 `data/mockups/order-wait-2.png`):
+    - 대상: Crew가 공급처 사이트에 직접 주문을 넣는 공급처(Pearl · Nippon · Green Star, 자동 주문 켜진 경우)만. "Confirm order"를 누르면 알림+목록 대신 전체 화면 "Placing your order"가 뜬다. 장바구니까지만 담는 공급처와 문자·이메일 주문은 전과 같이 알림 + 공급처 목록.
+    - 기다리는 동안: 주문서 아이콘이 가게 → 공급처 선을 따라 실제 상태(받음 → 담는 중 → 확정 중)대로 움직인다. 닫기·뒤로·바깥 누르기 없음. "Don't close this window. Your order is still being placed." 주문 화면에 다시 들어와도 아직 처리 중이면 이 화면이 다시 열린다(기기에 기억).
+    - 오래 걸릴 때: 주문 후 **3분**이 지나거나 주문 컴퓨터가 꺼져 보이면 "This is taking longer than usual. Your order is not placed yet." + "Leave — I'll check the red band later" 하나가 생긴다. 빨간 띠와 사장님 알림 문자는 그대로.
+    - 완료: 초록 체크 "Order complete", Delivery · Items · Total · Order no., 빨간 "Done" → 공급처 목록.
+    - 바꿀 것이 있을 때: 배달일 문제는 날짜 버튼을 골라 "Send again"(같은 주문을 그 날짜로 다시 보냄) 또는 "Cancel this order". 그 밖의 문제는 이유 문장 + "Try again" / "Cancel this order". 확인이 안 온 주문은 "Do not send this order again." + "Close"만. 직원에게는 "The owner has been told." 를 덧붙이고, 공급처 사이트에서 직접 주문하라는 말은 없다.
+    - 배달일 화면은 주문 로봇이 `stop: { reason: "delivery_day", day, offered: [...] }` 모양으로 이유를 넘겨줘야 뜬다. 아직 서버가 이 값을 만들지 않으므로 지금은 모든 문제가 일반 문장 화면으로 나온다. 다른 이유도 같은 `reason`으로 끼워 넣는다.
+    - **"Ordered on site"는 사장님만**: 빨간 띠·주문 기록·이 화면 모두 매니저/직원에게는 안 보이고, 서버도 사장님이 아니면 거절한다.
+
 ## 진행 중 · 미결
 - Yangzi 문자 번호 임시 변경은 끝남 (12-03 저녁): 사장님 시험 두 번(6:09, 6:22) 뒤 원래 번호(끝 373)로 되돌렸고, 시험 주문은 사본(`data/deleted-test-orders-2026-12-03*.json`)을 뜬 뒤 지움. 지금 Sushi 최근 주문은 Nippon 537641 하나.
 - **거래처 답장이 갈 곳** — 사장님 결정 대기. 지금은 보내는 메일함으로 감(Reply-To 설정 안 함). 문자 답장은 Crew가 못 읽음.

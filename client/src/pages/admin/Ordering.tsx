@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { ROBOT_PLACE, robotSiteOf } from "@shared/orderRobot";
+import { OrderWait, waitFace, type OrderStop } from "./OrderWait";
 import { useAuth } from "@/contexts/AuthContext";
 import type { Store } from "@shared/schema";
 import { formatPack, unitPriceLabel, type Pack } from "@shared/packSize";
@@ -26,7 +27,7 @@ type Item = {
 export type SupplierBlock = { supplierId: string; supplierName: string; shortName?: string | null; about?: string | null; prevFromCrew?: boolean; lastCrewOrder?: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; prevOrderDate: string | null; items: Item[] };
 type Check = "pending" | "match" | "diff" | "no_items" | "unmatched";
 type CheckLine = { name: string; nick?: string | null; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null };
-export type SentOrder = { deliverOn?: string | null; id: string; supplierId: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "placing" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot" | "sms"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null; supplierOrderNo: string | null; supplierDelivery: string | null; supplierTotal?: number | null; crewEstimate?: number | null; placedShot: string | null;
+export type SentOrder = { deliverOn?: string | null; stop?: OrderStop | null; id: string; supplierId: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "placing" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot" | "sms"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null; supplierOrderNo: string | null; supplierDelivery: string | null; supplierTotal?: number | null; crewEstimate?: number | null; placedShot: string | null;
   sentAt: string | null; createdAt: string; sentByName: string | null; check: Check; lines: CheckLine[];
   invoice: { id: string; number: string; date: string; amount?: number; mode: "auto" | "manual" } | null };
 export type Sheet = { season: "TERM" | "HOLIDAY"; weekStart: string; today: string; orderName: string | null; suppliers: SupplierBlock[]; robotSeenAt: string | null; perms: { canOrder: boolean; canSetUsage: boolean } };
@@ -170,6 +171,7 @@ const M = {
     daysTitle: "Order & delivery days", moneyTitle: "Minimum order & freight", howTitle: "How to order", robotTitle: "Robot", usageLine: "Blank = the grey number (invoice average) is used.", saved: "Saved", invoice: "Invoice", lastInvoice: "Last invoice", lastInv: (d: string) => `Last invoice ${d}`, cart: "Cart", proof: "Confirmation", isThis: "is this the one?", yes: "Yes", got: (n: number) => `Got ${n}`, notOrdered: "Not ordered",
     showTitle: "How it shows here", shortLabel: "Short name", aboutLabel: "What they supply", aboutHint: "e.g. Vegetables", showNote: "Only on the order screen. Orders and invoices keep the full name." },
 };
+const WAIT_KEY = "crew_order_wait";
 const BTN = "flex min-h-[48px] w-full items-center justify-center rounded-full px-4 text-[15px] font-semibold disabled:opacity-40";
 const BTN_RED = `${BTN} bg-[#ef4444] text-white`, BTN_QUIET = `${BTN} bg-[#f2f2f2] text-[#222222]`;
 export const CARD_SHADOW = "rgba(0,0,0,0.02) 0px 0px 0px 1px, rgba(0,0,0,0.04) 0px 2px 6px, rgba(0,0,0,0.1) 0px 4px 8px"; // DESIGN.md card
@@ -227,7 +229,21 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
   const arrived = useRef(false); // openAt is honoured once, on arrival
   useEffect(() => { setCounts({}); setOrderQty({}); setStockTouched(new Set()); setSupplierPick(!arrived.current && openAt?.storeId === storeId ? openAt.supplierId : null); if (storeId) arrived.current = true; }, [storeId]);
   const [idleOpen, setIdleOpen] = useState(false); // phone: "Not ordered lately" is folded each time a sheet opens
-  useEffect(() => { setIdleOpen(false); onSheet?.(!!supplierPick); return () => onSheet?.(false); }, [supplierPick]);
+  // The order this device is waiting on ("storeId|orderId"), kept so that coming back to the Order screen reopens the waiting screen.
+  const [waiting, setWaiting] = useState<string | null>(() => localStorage.getItem(WAIT_KEY));
+  const setWait = (id: string | null) => { const v = id ? `${storeId}|${id}` : null; setWaiting(v); if (v) localStorage.setItem(WAIT_KEY, v); else localStorage.removeItem(WAIT_KEY); };
+  const waitId = waiting?.startsWith(`${storeId}|`) ? waiting.slice(storeId.length + 1) : null;
+  const { data: waitOrders } = useQuery<SentOrder[]>({ queryKey: [`${key}/orders`], enabled: !!waitId, refetchInterval: waitId ? 3000 : false });
+  const waitOrder = waitOrders?.find(o => o.id === waitId);
+  const [waitBusy, setWaitBusy] = useState(false);
+  // only a cancelled order closes it: the list in hand right after the press does not hold the new order yet
+  useEffect(() => { if (waitOrder && !waitFace(waitOrder)) setWait(null); }, [waitId, waitOrders, waitOrder]); // eslint-disable-line react-hooks/exhaustive-deps
+  const waitAct = async (action: "retry" | "cancel", deliverOn?: string) => {
+    if (!waitId) return;
+    setWaitBusy(true);
+    try { await resolveOrder(storeId, waitId, action, t, toast, deliverOn); } finally { setWaitBusy(false); }
+  };
+  useEffect(() => { setIdleOpen(false); onSheet?.(!!supplierPick || !!waitId); return () => onSheet?.(false); }, [supplierPick, waitId]);
 
   const [savedAt, setSavedAt] = useState(0); // phone Settings: every field saves on its own; the header says "Saved" for a moment
   useEffect(() => { if (!savedAt) return; const id = setTimeout(() => setSavedAt(0), 2000); return () => clearTimeout(id); }, [savedAt]);
@@ -563,9 +579,15 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
           </Dialog>
         );
       })()}
+      {waitId && sheet && (() => {
+        const sup = sheet.suppliers.find(b => b.supplierId === waitOrder?.supplierId);
+        return <OrderWait order={waitOrder} storeName={sheet.orderName || stores.find(x => x.id === storeId)?.name || ""} supplierName={sup?.shortName || sup?.supplierName || waitOrder?.supplierName || ""}
+          online={!!sheet.robotSeenAt && Date.now() - Date.parse(sheet.robotSeenAt) < 5 * 60_000} isAdmin={isAdmin} busy={waitBusy}
+          onDone={() => setWait(null)} onLeave={() => setWait(null)} onRetry={d => waitAct("retry", d)} onCancel={() => waitAct("cancel")} />;
+      })()}
       {draft && sheet && (
         <OrderDialog isAdmin={isAdmin} storeId={storeId} block={{ ...draft.block, robot: draft.block.robot || (isAdmin && draft.block.robotTest) }} lang={lang} initial={draft.qty} mates={sheet.suppliers.flatMap(b => b.items.filter(i => i.groupName).map(i => ({ ...i, supplier: b.supplierName })))} robotOnline={!!sheet.robotSeenAt && Date.now() - Date.parse(sheet.robotSeenAt) < 5 * 60_000}
-          onClose={sent => { setDraft(null); if (sent) { setSupplierPick(null); /* the order is done: back to the supplier list, where its card shows the status */ setOrderQty(o => { const n = { ...o }; draft.block.items.forEach(i => delete n[i.productId]); return n; }); setStockTouched(s => { const n = new Set(s); draft.block.items.forEach(i => n.delete(i.productId)); return n; }); } }} />
+          onClose={(sent, waitFor) => { setDraft(null); if (waitFor) setWait(waitFor); if (sent) { setSupplierPick(null); /* the order is done: back to the supplier list, where its card shows the status */ setOrderQty(o => { const n = { ...o }; draft.block.items.forEach(i => delete n[i.productId]); return n; }); setStockTouched(s => { const n = new Set(s); draft.block.items.forEach(i => n.delete(i.productId)); return n; }); } }} />
       )}
   </>);
 
@@ -575,7 +597,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
     const dueToday = (b: SupplierBlock) => !everyDay(b) && b.placeDays.includes(today);
     const groups: Array<[string, SupplierBlock[]]> = [[m.everyDay, blocks.filter(everyDay)], [t.orderToday, blocks.filter(dueToday)], [m.others, blocks.filter(b => !everyDay(b) && !dueToday(b))]];
     const season = sheet ? (holiday ? t.holiday : t.term) : "";
-    const need = storeId && perms.canOrder && sheet ? <NeedsAction storeId={storeId} lang={lang} robotSeenAt={sheet.robotSeenAt} /> : null;
+    const need = storeId && perms.canOrder && sheet ? <NeedsAction storeId={storeId} lang={lang} robotSeenAt={sheet.robotSeenAt} isAdmin={isAdmin} /> : null;
     const round = "flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#f2f2f2] text-[#222222] transition-transform active:scale-95 motion-reduce:transition-none";
     const contact = picked ? contactHref({ whatsapp: picked.whatsappLink, phone: picked.orderMethod === "sms" ? picked.orderTarget : null, email: picked.orderEmail }) : null;
     const ContactIcon = contact?.startsWith("tel:") ? Phone : contact?.startsWith("mailto:") ? Mail : SiWhatsapp;
@@ -861,7 +883,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
 
   return (
     <div className="flex flex-col gap-3">
-      {storeId && perms.canOrder && sheet && <NeedsAction storeId={storeId} lang={lang} robotSeenAt={sheet.robotSeenAt} />}
+      {storeId && perms.canOrder && sheet && <NeedsAction storeId={storeId} lang={lang} robotSeenAt={sheet.robotSeenAt} isAdmin={isAdmin} />}
       <div className="flex flex-wrap items-center gap-2">
         {supplierPick
           ? <Button variant="outline" size="sm" onClick={() => setSupplierPick(null)} data-testid="button-ordering-suppliers">{t.backToSuppliers}</Button>
@@ -915,7 +937,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
         : !supplierPick ? null
         : picked && sheetBody(picked)}
 
-      {storeId && perms.canOrder && <RecentOrders storeId={storeId} lang={lang} />}
+      {storeId && perms.canOrder && <RecentOrders storeId={storeId} lang={lang} isAdmin={isAdmin} />}
       {isAdmin && <SmsStatus />}
       {dialogs}
     </div>
@@ -941,7 +963,7 @@ function UsageInput({ label, value, hint, active, onSave, testId, big }: {
   );
 }
 
-function OrderDialog({ storeId, block, lang, initial, robotOnline, isAdmin, mates, onClose }: { storeId: string; block: SupplierBlock; lang: Lang; initial: Record<string, string>; robotOnline: boolean; isAdmin: boolean; mates: (Item & { supplier: string })[]; onClose: (sent?: boolean) => void }) {
+function OrderDialog({ storeId, block, lang, initial, robotOnline, isAdmin, mates, onClose }: { storeId: string; block: SupplierBlock; lang: Lang; initial: Record<string, string>; robotOnline: boolean; isAdmin: boolean; mates: (Item & { supplier: string })[]; onClose: (sent?: boolean, waitFor?: string) => void }) {
   // auto-order is on and the script can press the order button: ordering here is the last step for staff
   const robotPlaces = block.robot && block.autoPlace && ROBOT_PLACE.has(robotSiteOf(block.orderTarget) ?? "");
   const t = T[lang];
@@ -1009,7 +1031,12 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, isAdmin, mate
   };
   const doRobot = async () => {
     setBusy(true);
-    try { await apiRequest("POST", `/api/ordering/${storeId}/robot`, payload()); done(); toast({ title: robotPlaces ? t.robotQueued : t.cartQueued }); onClose(true); }
+    try {
+      const r = await (await apiRequest("POST", `/api/ordering/${storeId}/robot`, payload())).json();
+      done();
+      // an order Crew places itself: the person waits on the progress screen until it is really placed. Cart-only suppliers keep the note.
+      if (robotPlaces && r?.id) onClose(true, r.id); else { toast({ title: robotPlaces ? t.robotQueued : t.cartQueued }); onClose(true); }
+    }
     catch (e: any) { toast({ title: t.saveFail, description: e?.message, variant: "destructive" }); }
     finally { setBusy(false); }
   };
@@ -1312,7 +1339,7 @@ function LastOrderCard({ storeId, lang, isAdmin, b, fmtDay, onSameAgain }: { sto
   );
 }
 
-function RecentOrders({ storeId, lang }: { storeId: string; lang: Lang }) {
+function RecentOrders({ storeId, lang, isAdmin }: { storeId: string; lang: Lang; isAdmin: boolean }) {
   const t = T[lang];
   const { data: orders = [] } = useQuery<SentOrder[]>({ queryKey: [`/api/ordering/${storeId}/orders`],
     refetchInterval: q => (q.state.data?.some(o => ["queued", "working", "placing", "cancelling", "clearing"].includes(o.status)) ? 10_000 : false) }); // follow the robot
@@ -1345,7 +1372,7 @@ function RecentOrders({ storeId, lang }: { storeId: string; lang: Lang }) {
               {o.supplierOrderNo && <p className="text-xs text-muted-foreground mt-0.5" data-testid={`text-supplier-order-no-${o.id}`}>{t.orderNoLbl} {o.supplierOrderNo}{o.supplierDelivery ? ` · ${t.deliveryLbl} ${o.supplierDelivery}` : ""}{o.supplierTotal != null ? ` · ${t.supTotal} $${o.supplierTotal.toFixed(2)}${o.crewEstimate != null ? ` (${t.crewEst} $${o.crewEstimate.toFixed(2)}${Math.abs(o.supplierTotal - o.crewEstimate) >= 0.01 ? `, ${o.supplierTotal > o.crewEstimate ? "+" : "−"}$${Math.abs(o.supplierTotal - o.crewEstimate).toFixed(2)}` : ""})` : ""}` : ""}</p>}
               {o.error && <p className="text-xs text-destructive mt-0.5">{o.error}</p>}
             </button>
-            {open === o.id && <OrderCheckDetail storeId={storeId} order={o} lang={lang} />}
+            {open === o.id && <OrderCheckDetail storeId={storeId} order={o} lang={lang} isAdmin={isAdmin} />}
           </div>
         ))}
       </div>
@@ -1353,7 +1380,7 @@ function RecentOrders({ storeId, lang }: { storeId: string; lang: Lang }) {
   );
 }
 
-function OrderCheckDetail({ storeId, order: o, lang }: { storeId: string; order: SentOrder; lang: Lang }) {
+function OrderCheckDetail({ storeId, order: o, lang, isAdmin }: { storeId: string; order: SentOrder; lang: Lang; isAdmin: boolean }) {
   const t = T[lang];
   const { toast } = useToast();
   const showPrices = o.lines.some(l => l.price !== undefined);
@@ -1364,7 +1391,7 @@ function OrderCheckDetail({ storeId, order: o, lang }: { storeId: string; order:
       <ContactButton b={sheet?.suppliers.find(b => b.supplierId === o.supplierId)} t={t} />
       {o.robotShot && <a href={o.robotShot} target="_blank" rel="noreferrer" className="text-xs underline">{t.cartShot}</a>}
       {o.placedShot && <a href={o.placedShot} target="_blank" rel="noreferrer" className="ml-3 text-xs underline">{t.proofShot}</a>}
-      {o.channel === "robot" && (o.status === "in_cart" || o.status === "failed" || o.status === "cancel_failed") && <ResolveButtons storeId={storeId} order={o} lang={lang} />}
+      {o.channel === "robot" && (o.status === "in_cart" || o.status === "failed" || o.status === "cancel_failed") && <ResolveButtons storeId={storeId} order={o} lang={lang} isAdmin={isAdmin} />}
       {o.status === "sent" && o.check === "pending" && <p className="text-xs text-muted-foreground">{t.pendingHelp}</p>}
       {/* no "Supplier cancelled this order" button (owner, 2026-12-03: it almost never happens and a mis-press cancels a real order); the server action and wording stay for when it is wanted again */}
       {o.check === "no_items" && <p className="text-xs text-muted-foreground">{t.noItemsHelp}</p>}
@@ -1434,7 +1461,7 @@ function OrderRecord({ storeId, order: o, lang, isAdmin, tint }: { storeId: stri
       {o.note && <p className={`inline-block rounded-2xl px-3 py-1.5 text-[14px] text-[#222222] ${tint}`}>{o.note}</p>}
       {/* an order that did not go through keeps its reason and its buttons in plain sight */}
       {(o.status === "cancel_failed" ? o.robotNote : o.error) && <p className="text-[13px] text-[#c13515]">{o.status === "cancel_failed" ? o.robotNote : o.error}</p>}
-      {o.channel === "robot" && (o.status === "in_cart" || o.status === "failed" || o.status === "cancel_failed") && <ResolveButtons storeId={storeId} order={o} lang={lang} />}
+      {o.channel === "robot" && (o.status === "in_cart" || o.status === "failed" || o.status === "cancel_failed") && <ResolveButtons storeId={storeId} order={o} lang={lang} isAdmin={isAdmin} />}
       {o.check === "no_items" && <p className="text-[12px] text-[#6a6a6a]">{t.noItemsHelp}</p>}
       <ul className="space-y-1.5 text-[15px] text-[#222222]">
         {ordered.map((l, i) => (
@@ -1462,15 +1489,15 @@ function OrderRecord({ storeId, order: o, lang, isAdmin, tint }: { storeId: stri
   );
 }
 
-async function resolveOrder(storeId: string, id: string, action: "placed" | "retry" | "cancel" | "cleared" | "supplier_cancelled", t: (typeof T)[Lang], toast: ReturnType<typeof useToast>["toast"]) {
+async function resolveOrder(storeId: string, id: string, action: "placed" | "retry" | "cancel" | "cleared" | "supplier_cancelled", t: (typeof T)[Lang], toast: ReturnType<typeof useToast>["toast"], deliverOn?: string) {
   let reason: string | null = null;
   if (action === "placed" && !window.confirm(t.placedAsk)) return; // it records the order as placed — ask once
   if (action === "cancel" || action === "supplier_cancelled") { reason = window.prompt(action === "cancel" ? t.cancelAsk : t.supCancelAsk)?.trim() || null; if (!reason) return; }
-  try { await apiRequest("PUT", `/api/ordering/${storeId}/orders/${id}/resolve`, { action, reason }); queryClient.invalidateQueries({ queryKey: [`/api/ordering/${storeId}/orders`] }); if (action === "placed") toast({ title: t.placedOk }); }
+  try { await apiRequest("PUT", `/api/ordering/${storeId}/orders/${id}/resolve`, { action, reason, deliverOn }); queryClient.invalidateQueries({ queryKey: [`/api/ordering/${storeId}/orders`] }); if (action === "placed") toast({ title: t.placedOk }); }
   catch (e: any) { toast({ title: t.saveFail, description: e?.message, variant: "destructive" }); }
 }
 
-function ResolveButtons({ storeId, order: o, lang }: { storeId: string; order: SentOrder; lang: Lang }) {
+function ResolveButtons({ storeId, order: o, lang, isAdmin }: { storeId: string; order: SentOrder; lang: Lang; isAdmin: boolean }) {
   const t = T[lang]; const { toast } = useToast();
   if (o.status === "cancel_failed") return (
     <button type="button" className={`${BTN_RED} sm:max-w-sm`} onClick={() => resolveOrder(storeId, o.id, "cleared", t, toast)} data-testid={`button-order-cleared-${o.id}`}>{t.cleared}</button>
@@ -1481,7 +1508,7 @@ function ResolveButtons({ storeId, order: o, lang }: { storeId: string; order: S
     <div className="flex flex-col gap-2 sm:max-w-sm">
       {o.status !== "placing" && <button type="button" className={BTN_RED} onClick={() => resolveOrder(storeId, o.id, "retry", t, toast)} data-testid={`button-order-retry-${o.id}`}>{t.retry}</button>}
       <div className="flex gap-2">
-        <button type="button" className={`${BTN_QUIET} whitespace-nowrap px-2`} onClick={() => resolveOrder(storeId, o.id, "placed", t, toast)} data-testid={`button-order-placed-${o.id}`}>{t.placed}</button>
+        {isAdmin && <button type="button" className={`${BTN_QUIET} whitespace-nowrap px-2`} onClick={() => resolveOrder(storeId, o.id, "placed", t, toast)} data-testid={`button-order-placed-${o.id}`}>{t.placed}</button>}
         <button type="button" className={BTN_QUIET} onClick={() => resolveOrder(storeId, o.id, "cancel", t, toast)} data-testid={`button-order-cancel-${o.id}`}>{t.cancelBtn}</button>
       </div>
     </div>
@@ -1489,7 +1516,7 @@ function ResolveButtons({ storeId, order: o, lang }: { storeId: string; order: S
 }
 
 /** Red band at the top: robot orders not placed yet stay here until a person closes them. */
-function NeedsAction({ storeId, lang, robotSeenAt }: { storeId: string; lang: Lang; robotSeenAt: string | null }) {
+function NeedsAction({ storeId, lang, robotSeenAt, isAdmin }: { storeId: string; lang: Lang; robotSeenAt: string | null; isAdmin: boolean }) {
   const t = T[lang]; const { toast } = useToast();
   const { data: orders = [] } = useQuery<SentOrder[]>({ queryKey: [`/api/ordering/${storeId}/orders`] });
   const down = !robotSeenAt || Date.now() - Date.parse(robotSeenAt) > 10 * 60_000;
@@ -1529,7 +1556,7 @@ function NeedsAction({ storeId, lang, robotSeenAt }: { storeId: string; lang: La
               <button type="button" className={BTN_RED} onClick={() => again(o, false)} data-testid={`button-order-again-${o.id}`}>{t.again}</button>
               <button type="button" className={BTN_QUIET} onClick={() => again(o, true)} data-testid={`button-order-drop-${o.id}`}>{t.drop}</button>
             </div>
-          ) : !["cancelling", "clearing"].includes(o.status) && !(o.status === "placing" && !o.error) && <ResolveButtons storeId={storeId} order={o} lang={lang} />}
+          ) : !["cancelling", "clearing"].includes(o.status) && !(o.status === "placing" && !o.error) && <ResolveButtons storeId={storeId} order={o} lang={lang} isAdmin={isAdmin} />}
         </div>
       ))}
     </div>
