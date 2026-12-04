@@ -531,7 +531,7 @@ export async function alertRobotOrders(send: (to: string, text: string, ref: str
       AND (o.last_alert_at IS NULL OR o.last_alert_at < now() - make_interval(mins => ${ALERT_EVERY_MIN}))
       AND (o.status IN ('failed', 'cancel_failed')
         OR (o.status = 'in_cart' AND o.robot_claimed_at < now() - interval '15 minutes')
-        OR (o.status = 'placing' AND o.robot_claimed_at < now() - interval '10 minutes')
+        OR (o.status = 'placing' AND o.error IS NOT NULL) -- an unclear press the order-list reads could not settle (robotWatch settle())
         OR (o.status IN ('queued', 'working', 'cancelling', 'clearing') AND o.created_at < now() - make_interval(mins => ${ROBOT_DOWN_MIN})
             AND coalesce((SELECT seen_at FROM order_robot_heartbeat WHERE id = 'mac'), 'epoch') < now() - make_interval(mins => ${ROBOT_DOWN_MIN}))))`)) as any).rows;
   if (!rows.length) return 0;
@@ -541,7 +541,7 @@ export async function alertRobotOrders(send: (to: string, text: string, ref: str
     const what = o.status === "cancel_failed" ? "cancelled, but still in their cart — remove it on their site"
       : o.status === "cancelling" || o.status === "clearing" ? "cancelled, but the order robot is off — still in their cart"
       : o.status === "in_cart" ? "in their cart, order button not pressed yet"
-      : o.status === "placing" ? "the robot started ordering but did not finish — check their site"
+      : o.status === "placing" ? "the order button was pressed but it is not clear if it went through — check their order list"
       : o.status === "failed" ? "the robot could not add it — order by hand"
       : "the order robot is off — not added, order by hand";
     const text = `[Crew] ${o.store} ${o.supplier} order: ${what}. Crew > Order. Repeats every ${ALERT_EVERY_MIN} min until sorted.`;

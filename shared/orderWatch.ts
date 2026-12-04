@@ -2,7 +2,7 @@
 // and does the cart cost what Crew expected. Pure logic (checked in orderWatch.check.ts).
 
 export type WatchLine = { code: string; qty: number };
-export type SiteOrder = { no: string; date: string /* YYYY-MM-DD */; total: number | null; status: string | null; lines: WatchLine[] | null };
+export type SiteOrder = { no: string; date: string /* YYYY-MM-DD */; total: number | null; status: string | null; lines: WatchLine[] | null; delivery?: string | null };
 export type CrewOrder = { id: string; date: string; no: string | null /* supplier order number, once known */; lines: WatchLine[] };
 export type WatchRow = { kind: "match" | "differs" | "crew_only" | "site_only"; crew?: CrewOrder; site?: SiteOrder; diffs?: string[] };
 
@@ -63,6 +63,25 @@ export function matchOrders(crew: CrewOrder[], site: SiteOrder[], from: string):
   }
   site.forEach(s => { if (free.has(s)) rows.push({ kind: "site_only", site: s }); });
   return rows;
+}
+
+/**
+ * An order whose button was pressed with no clear result, judged from the supplier's own order list (never by pressing again).
+ * rows = matchOrders() of a read made after the press; readsAfter = how many such reads have finished.
+ * found: one order from the press day on with exactly these items. not_there: two reads, and nothing on their list from that day on
+ * that Crew cannot account for. Anything in between (other items, no items shown, an order nobody can place) is unsure — a person looks.
+ */
+export type PressVerdict = { verdict: "found"; site: SiteOrder } | { verdict: "not_there" } | { verdict: "wait" } | { verdict: "unsure"; why: string };
+export function settlePress(crewId: string, rows: WatchRow[], readsAfter: number): PressVerdict {
+  const r = rows.find(x => x.crew?.id === crewId);
+  if (!r?.crew) return { verdict: "unsure", why: "their order list does not go back to the day of this order" };
+  const day = r.crew.date;
+  if (r.kind === "match" && r.site) return r.site.lines && r.site.date >= day ? { verdict: "found", site: r.site }
+    : { verdict: "unsure", why: `their order ${r.site.no} (${r.site.date}) could be it, but ${r.site.lines ? "it is from the day before" : "their list does not show its items"}` };
+  if (r.kind === "differs" && r.site) return { verdict: "unsure", why: `their order ${r.site.no} is close but not the same: ${(r.diffs ?? []).join(", ")}` };
+  const loose = rows.filter(x => x.kind === "site_only" && x.site && x.site.date >= day).map(x => x.site!.no);
+  if (loose.length) return { verdict: "unsure", why: `their list has ${loose.length === 1 ? "an order" : "orders"} from that day that Crew cannot account for (${loose.join(", ")})` };
+  return readsAfter >= 2 ? { verdict: "not_there" } : { verdict: "wait" };
 }
 
 export type PriceLine = { code: string; name: string; qty: number; price: number | null };

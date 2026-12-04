@@ -6,7 +6,7 @@ import { sql } from "drizzle-orm";
 import { db } from "./db";
 import { unseal } from "./gmailInbox";
 import { robotSiteOf } from "@shared/orderRobot";
-import { matchOrders, priceCheck, loginAfter, type CrewOrder, type SiteOrder, type WatchRow } from "@shared/orderWatch";
+import { matchOrders, priceCheck, loginAfter, settlePress, type CrewOrder, type SiteOrder, type WatchRow } from "@shared/orderWatch";
 
 const q = async (s: any) => ((await db.execute(s)) as any).rows as any[];
 const ms = (t: any) => (t ? new Date(t).getTime() : 0);
@@ -52,6 +52,7 @@ export async function resumeLogin(site: string) {
 
 /** Queue the reads that are due: after a pressed order button, and once a day per site. */
 export async function queueChecks() {
+  await unsure(sql`place_pressed_at < now() - make_interval(mins => ${PRESS_WAIT_MIN})`, `: their order list could not settle it in ${PRESS_WAIT_MIN} minutes`);
   const acc = (await accounts()).filter(a => a.login && a.sealed);
   for (const site of Array.from(new Set(acc.map(a => a.site)))) {
     const [st] = await q(sql`SELECT
@@ -105,6 +106,7 @@ export async function checkResult(id: string, r: { ok: boolean; message: string 
         delivery = coalesce(excluded.delivery, supplier_site_orders.delivery), lines = coalesce(excluded.lines, supplier_site_orders.lines), seen_at = now()`);
   }
   if (r.ok) await settle(c.site);
+  else await unsure(sql`robot_site = ${c.site}`, `: their order list could not be read (${r.message?.slice(0, 200) ?? "no reason given"})`);
   return { site: c.site as string, found: orders.length };
 }
 
@@ -130,8 +132,8 @@ async function watch(site: string): Promise<{ checkedAt: Date; from: string; row
     for (const r of rows) crew.push({ id: r.id, date: r.day, no: r.supplier_order_no, lines: (r.lines ?? []).map((l: any) => ({ code: String(l.code), qty: Number(l.qty) })),
       storeId: a.storeId, supplierId: a.supplierId, status: r.status, pressed: !!r.pressed, channel: r.channel, sentBy: r.sent_by ?? null, est: r.est == null ? null : Number(r.est) });
   }
-  const siteOrders: SiteOrder[] = (await q(sql`SELECT order_no, order_date::text AS d, total, status, lines FROM supplier_site_orders WHERE site = ${site} AND order_date >= ${from}`))
-    .map(r => ({ no: r.order_no, date: r.d, total: r.total == null ? null : Number(r.total), status: r.status, lines: r.lines ?? null }));
+  const siteOrders: SiteOrder[] = (await q(sql`SELECT order_no, order_date::text AS d, total, status, lines, delivery FROM supplier_site_orders WHERE site = ${site} AND order_date >= ${from}`))
+    .map(r => ({ no: r.order_no, date: r.d, total: r.total == null ? null : Number(r.total), status: r.status, lines: r.lines ?? null, delivery: r.delivery ?? null }));
   // a supplier-cancelled order is paired only so its line on their site is not called unknown; it is not shown
   return { checkedAt: new Date(last.done_at), from, rows: (matchOrders(crew, siteOrders, from) as (WatchRow & { crew?: CrewRow })[]).filter(r => r.crew?.status !== "cancelled") };
 }
@@ -144,14 +146,37 @@ async function settle(site: string) {
   const w = await watch(site);
   if (!w) return;
   for (const r of w.rows) {
+    if (r.crew?.status === "placing") continue; // an unclear press has its own, stricter rules below
     if (r.kind !== "match" || !r.crew || !r.site?.lines || r.crew.no) continue; // only a sure pairing is written down
     await db.execute(sql`UPDATE purchase_orders SET supplier_order_no = ${r.site.no}, supplier_total = coalesce(supplier_total, ${r.site.total}),
-        status = CASE WHEN status = 'placing' THEN 'sent' ELSE status END, sent_at = coalesce(sent_at, now()),
-        error = CASE WHEN status = 'placing' THEN NULL ELSE error END
-      WHERE id = ${r.crew.id} AND supplier_order_no IS NULL`);
+        sent_at = coalesce(sent_at, now())
+      WHERE id = ${r.crew.id} AND supplier_order_no IS NULL AND status <> 'placing'`);
+  }
+  // An order whose button was pressed with no clear result: found on their list → ordered; read twice and not there → not ordered, a person may try again; anything else → a person looks.
+  for (const c of w.rows.map(r => r.crew).filter((c): c is CrewRow => c?.status === "placing")) {
+    const [o] = await q(sql`SELECT place_pressed_at, press_note, error,
+        (SELECT count(*)::int FROM robot_checks k WHERE k.site = ${site} AND k.status = 'done' AND k.created_at > o.place_pressed_at) AS reads
+      FROM purchase_orders o WHERE o.id = ${c.id} AND o.status = 'placing'`);
+    if (!o) continue;
+    const v = settlePress(c.id, w.rows, Number(o.reads)), at = (d: any) => new Date(d).toLocaleTimeString("en-AU", { timeZone: "Australia/Sydney", hour: "numeric", minute: "2-digit" });
+    if (v.verdict === "found") await db.execute(sql`UPDATE purchase_orders SET status = 'sent', sent_at = coalesce(sent_at, now()), error = NULL, last_alert_at = NULL,
+        supplier_order_no = ${v.site.no}, supplier_total = coalesce(supplier_total, ${v.site.total}), supplier_delivery = coalesce(supplier_delivery, ${v.site.delivery ?? null})
+      WHERE id = ${c.id} AND status = 'placing'`);
+    // not there: the one press is spent and proved empty, so a person may start it again ("Try again" empties the cart first, as always)
+    else if (v.verdict === "not_there") await db.execute(sql`UPDATE purchase_orders SET status = 'failed', place_pressed_at = NULL, last_alert_at = NULL,
+        press_note = ${`pressed ${at(o.place_pressed_at)}, not on their order list at ${at(new Date())}${o.press_note ? ` (${o.press_note})` : ""}`.slice(0, 500)},
+        error = ${`NOT ordered — the order button was pressed at ${at(o.place_pressed_at)}, but the supplier's order list does not show this order (read ${o.reads} times, last at ${at(new Date())}). Nothing was ordered. Press "Try again" to order it, or "Cancel".`}
+      WHERE id = ${c.id} AND status = 'placing'`);
+    else if (v.verdict === "unsure" && !o.error) await unsure(sql`id = ${c.id}`, `: ${v.why}`);
   }
   await db.execute(sql`UPDATE purchase_orders SET watch_at = now() WHERE robot_site = ${site} AND place_pressed_at IS NOT NULL AND watch_at IS NULL AND status <> 'placing'`);
 }
+
+/** An unclear press nobody could settle: it stays 'placing' (never run again), now with a red band that sends a person to the supplier's order list. */
+const unsure = (where: ReturnType<typeof sql>, why: string) => db.execute(sql`UPDATE purchase_orders SET last_alert_at = NULL,
+    error = left('The order button was pressed but it is not clear whether the order went through' || ${why} || coalesce(' — seen after the button: ' || press_note, '') || '. Check the supplier''s order list: if the order is there press "Ordered on site"; if it is not, press "Cancel" and order again.', 700)
+  WHERE status = 'placing' AND error IS NULL AND ${where}`);
+const PRESS_WAIT_MIN = 40; // an unclear press not settled by then (their list could not be read, or reads ran out) goes to a person
 
 /** Owner's view for one store: per website supplier, when it was last read and what does not pair up. */
 export async function watchView(storeId: string) {
@@ -206,14 +231,14 @@ export async function pressing(id: string) {
     WHERE id = ${id} AND channel = 'robot' AND status = 'working' AND place_pressed_at IS NULL RETURNING id`)).length > 0;
 }
 
-/** Result of an order whose button was pressed. Sure (order number read) → sent with its proof; unsure → stays 'placing' for the history check. null = not such an order. */
+/** Result of an order whose button was pressed. Sure (order number read) → sent with its proof; unsure → stays 'placing', shown as being processed, until settle() has read their order list. null = not such an order. */
 export async function placeResult(id: string, r: { placed: boolean; orderNo: string | null; total: number | null; delivery: string | null; shot: string | null; cartShot?: string | null; message: string | null }) {
   const sure = r.placed && !!r.orderNo;
   const [o] = await q(sql`UPDATE purchase_orders SET
       status = ${sure ? "sent" : "placing"}, sent_at = CASE WHEN ${sure} THEN now() ELSE sent_at END,
       supplier_order_no = coalesce(${r.orderNo}, supplier_order_no), supplier_total = coalesce(${r.total}, supplier_total), supplier_delivery = coalesce(${r.delivery}, supplier_delivery),
       placed_shot = coalesce(${r.shot}, placed_shot), robot_shot = coalesce(${r.cartShot ?? null}, robot_shot), last_alert_at = NULL,
-      error = ${sure ? r.message?.slice(0, 500) ?? null : `The order button was pressed but the order did not finish (${r.message?.slice(0, 300) ?? "no order number seen"}). Look at the supplier's site: if the order is not in their order history, finish it there.`}
+      error = ${sure ? r.message?.slice(0, 500) ?? null : null}, press_note = ${sure ? null : r.message?.slice(0, 300) ?? "no order number seen"}
     WHERE id = ${id} AND channel = 'robot' AND status = 'placing' RETURNING status`);
   return (o?.status as string | undefined) ?? null;
 }

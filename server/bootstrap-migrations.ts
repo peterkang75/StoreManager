@@ -443,6 +443,7 @@ const STATEMENTS: string[] = [
   `CREATE TABLE IF NOT EXISTS order_robot_heartbeat (id text PRIMARY KEY, seen_at timestamptz NOT NULL DEFAULT now(), info text)`,
   // the supplier's order button: pressed once per order (place_pressed_at), and the proof it went through
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS place_pressed_at timestamptz`,
+  `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS press_note text`, // what was seen after the order button when the result was unclear (kept while the supplier's order list is being read)
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS supplier_order_no text`,
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS supplier_total numeric`,
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS supplier_delivery text`,

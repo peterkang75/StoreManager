@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { matchOrders, lineDiffs, priceCheck, mayPress, loginAfter, type CrewOrder, type SiteOrder } from "./orderWatch";
+import { matchOrders, lineDiffs, priceCheck, mayPress, loginAfter, settlePress, type CrewOrder, type SiteOrder } from "./orderWatch";
 
 const L = (s: string) => s.split(" ").map(x => { const [code, qty] = x.split("="); return { code, qty: Number(qty) }; });
 assert.deepEqual(lineDiffs(L("a=1 b=2"), L("A=1 B=2")), []);
@@ -54,3 +54,20 @@ assert.equal(utcIso("2026-12-03T15:11:08+11:00"), "2026-12-03T04:11:08.000Z");
 assert.equal(utcIso(new Date("2026-12-03T04:11:08Z")), "2026-12-03T04:11:08.000Z");
 assert.deepEqual([utcIso(null), utcIso(""), utcIso("soon")], [null, null, null]);
 console.log("order times ok");
+
+// an unclear press, settled from their order list: found / not there (two reads) / cannot tell
+{
+  const mine = crew("c1", "2026-12-04", "SNB17=6"), from = "2026-11-04";
+  const v = (s: SiteOrder[], reads: number, others: CrewOrder[] = []) => settlePress("c1", matchOrders([mine, ...others], s, from), reads);
+  assert.deepEqual(v([site("S1", "2026-12-04", "SNB17=6", 400)], 1), { verdict: "found", site: site("S1", "2026-12-04", "SNB17=6", 400) }); // there, same items: ordered
+  assert.equal(v([site("OLD", "2026-12-02", "SNB17=7")], 1).verdict, "wait"); // nothing yet: their site may be slow, read again
+  assert.equal(v([site("OLD", "2026-12-02", "SNB17=7")], 2).verdict, "not_there"); // read twice, nothing from that day on: not ordered
+  assert.equal(v([], 2).verdict, "not_there");
+  assert.match((v([site("S1", "2026-12-04", "SNB17=12")], 3) as any).why, /S1 is close but not the same: SNB17 qty 12 \(ordered 6\)/); // similar, not identical: never guessed
+  assert.match((v([site("S1", "2026-12-04", null)], 3) as any).why, /S1 .* could be it, but their list does not show its items/);
+  assert.match((v([site("S1", "2026-12-04", "A=1"), site("S2", "2026-12-04", "B=1")], 3) as any).why, /orders from that day that Crew cannot account for \(S1, S2\)/); // two candidates
+  assert.match((v([site("Y", "2026-12-03", "SNB17=6")], 3) as any).why, /Y .* could be it, but it is from the day before/); // yesterday's identical order is not this one
+  assert.equal(v([site("S9", "2026-12-04", "SNB17=6")], 2, [crew("c0", "2026-12-04", "SNB17=6", "S9")]).verdict, "not_there"); // that day's identical order belongs to another Crew order
+  assert.match((settlePress("c1", matchOrders([mine], [], "2026-12-05"), 3) as any).why, /does not go back to the day/);
+}
+console.log("settlePress ok");
