@@ -45,16 +45,17 @@ for (const name of Object.keys(SITES)) {
   const show = (hide, id) => `document.getElementById('${hide}').style.display='none';${id ? `document.getElementById('${id}').style.display='block'` : "document.body.insertAdjacentHTML('beforeend','<p>Thank you. Order PSF_70001 received</p>')"}`;
   const cart = last => `<div class="top-container-fluid"><p>Total: <span>$617.68</span></p></div><div class="order-btn"><a href="#">Back</a><a href="javascript:;" onclick="document.getElementById('modalPickupDelivery').style.display='block'">Place Order</a></div>`
     + modal("modalPickupDelivery", `<input type="checkbox" id="cbDelivery"><label for="cbDelivery">Delivery</label><a href="javascript:;">Back</a><a href="javascript:;" onclick="if(cbDelivery.checked){${show("modalPickupDelivery", "modalDeliveryDate")}}">Continue</a>`)
-    + modal("modalDeliveryDate", `<div class="datepicker--cell datepicker--cell-day -disabled-" data-date="1" data-month="0" data-year="2099">1</div><div class="datepicker--cell datepicker--cell-day" data-date="2" data-month="0" data-year="2099" onclick="this.dataset.hit=1">2</div><a href="javascript:;">BACK</a><a href="javascript:;" onclick="if(document.querySelector('[data-hit]')){${show("modalDeliveryDate", last)}}">CONTINUE</a>`)
+    + modal("modalDeliveryDate", `<div class="datepicker--cell datepicker--cell-day -disabled-" data-date="1" data-month="0" data-year="2099">1</div><div class="datepicker--cell datepicker--cell-day" data-date="2" data-month="0" data-year="2099" onclick="this.dataset.hit=1">2</div><div class="datepicker--cell datepicker--cell-day bgRed -disabled-" data-date="5" data-month="0" data-year="2099">5</div><div class="datepicker--cell datepicker--cell-day bgGreen" data-date="6" data-month="0" data-year="2099" onclick="if(!window.DEAF){document.querySelectorAll('.-selected-').forEach(c=>c.classList.remove('-selected-'));this.classList.add('-selected-');this.dataset.hit=1}">6</div><div class="datepicker--cell datepicker--cell-day bgGreen" data-date="8" data-month="0" data-year="2099">8</div><a href="javascript:;">BACK</a><a href="javascript:;" onclick="if(document.querySelector('[data-hit]')){${show("modalDeliveryDate", last)}}">CONTINUE</a>`)
+    + `<div id="${/^ask/.test(last) ? last : "ask"}" class="jconfirm-box" style="display:none">Confirm delivery date Is <b>January ${last === "ask7" ? 7 : 6}, 2099 <br> R1 (Kogarah) Dispatch Time 5am</b> correct? <button onclick="document.title='CANCELLED'">cancel</button><button onclick="document.title+='YES';${show(/^ask/.test(last) ? last : "ask", "")}">Yes</button></div>`
     + modal("modalAddStripe", `Enter Payment Details <button id="stripe-ls-submit" onclick="document.title='PAID'">Pay</button>`)
     + modal("modalSurprise", `Are you sure about something new? <button onclick="document.title='CLICKED'">OK</button>`);
-  const run = async last => {
-    const ctx = await browser.newContext();
+  const run = async (last, deliverOn = null, deaf = false) => {
+    const ctx = await browser.newContext(); if (deaf) await ctx.addInitScript(() => { window.DEAF = true; });
     await ctx.route("**/*", route => route.fulfill({ contentType: "text/html", body: /OrderHistory/.test(route.request().url()) ? `<table id="tblHistory"><tbody><tr><td>03/12/2026</td><td>PSF_69195 /- INV-84281</td></tr></tbody></table>` : cart(last) }));
     const page = await ctx.newPage();
     const seen = [];
     let pressed = 0, r, err;
-    try { r = await SITES.pearl.place(page, { note: null }, { press: async () => { pressed++; }, save: async label => { seen.push(label); } }); } catch (e) { err = e.message; }
+    try { r = await SITES.pearl.place(page, { note: null, deliverOn }, { press: async () => { pressed++; }, save: async label => { seen.push(label); } }); } catch (e) { err = e.message; }
     const title = await page.title(); await ctx.close();
     return { r, err, seen, pressed, title };
   };
@@ -65,6 +66,13 @@ for (const name of Object.keys(SITES)) {
   assert.match(pay.err, /Payment screen — nothing pressed/); assert.equal(pay.title, "");
   const odd = await run("modalSurprise"); // a pop-up nobody has seen: nothing pressed on it
   assert.match(odd.err, /does not know came up after "Place Order" — nothing pressed on it/); assert.equal(odd.title, "");
+  // a day asked for in Crew: that green day is clicked, their "Is … correct?" is answered Yes once; a day that is not green, a calendar that does not take it, or a question naming another day: nothing more pressed
+  const day = await run("ask", "2099-01-06");
+  assert.deepEqual([day.r, day.title, day.pressed], [{ orderNo: "PSF_70001", total: 617.68, delivery: "2099-01-06", message: null }, "YES", 1]);
+  assert.deepEqual(day.seen, ["cart before Place Order", "delivery or pick-up", "delivery date", "delivery date chosen", "confirm delivery date", "after the last step"]);
+  for (const no of ["2099-01-05", "2099-01-02", "2099-01-09"]) { const r = await run("ask", no); assert.match(r.err, /Pearl cannot deliver on \w{3} \d Jan — the days their calendar shows green: Tue 6 Jan, Thu 8 Jan\. The date screen was left open, nothing was ordered/); assert.equal(r.title, ""); }
+  const deaf = await run("ask", "2099-01-06", true); assert.match(deaf.err, /calendar did not take Tue 6 Jan \(it holds no day\)/); assert.equal(deaf.title, "");
+  const other = await run("ask7", "2099-01-06"); assert.match(other.err, /Pearl asked "Confirm delivery date Is January 7, 2099.* but the day chosen was Tue 6 Jan — nothing pressed on it/); assert.equal(other.title, "");
   console.log("pearl order steps ok (made-up page)");
 }
 // Nippon: the real checkout page kept from the last real order (out/step-nippon-1.html) (no site contacted) — the boxes are found, delivery ticked, the comment read back
@@ -78,7 +86,7 @@ if (has("step-nippon-1.html")) {
 // Nippon's order step on a made-up checkout with the real page's names (Confirm Order itself has never been pressed): one press, order read from the history
 {
   const NOTE = "Leave at the back door, thanks";
-  const run = async ({ note = NOTE, box = `<textarea name="comments"></textarea>`, qty = 1, said = note, during } = {}) => {
+  const run = async ({ note = NOTE, box = `<textarea name="comments"></textarea>`, qty = 1, said = note, during, deliverOn = null, deaf = false } = {}) => {
     const ctx = await browser.newContext();
     let posted = null;
     const row = (no, date, total) => `<tr><td class="order_id"><a href="https://www.nipponfoodsupplies.com.au/account/order/${no}">Order #${no}</a></td><td class="status">New</td><td class="date">${date}</td><td class="total">${total}</td></tr>`;
@@ -88,14 +96,17 @@ if (has("step-nippon-1.html")) {
       const body = u === "/account/order" ? `<table class="orders"><tbody>${posted ? row(536999, "03-12-2026", "$15.50") : ""}${row(536152, "30-11-2026", "$221.60")}</tbody></table>`
         : /\/account\/order\/\d+/.test(u) ? `<table><tr><td class="comments">Delivery Date Requested: 07-12-2026 ${said ?? ""}</td></tr></table>`
         : `<form class="search" method="post" action="/search"><input type="submit" value="Search"></form><form class="checkout" method="post" action="/checkout">
-            <input type="radio" name="shipping_method" value="advanced|7"><input type="radio" name="shipping_method" value="pick_up|pick_up"><input readonly name="delivery_date" id="delivery_date" value="04-12-2026">
+            <input type="radio" name="shipping_method" value="advanced|7"><input type="radio" name="shipping_method" value="pick_up|pick_up"><fieldset class="delivery-date"><legend>Select Delivery Date</legend><div id="delivery-date-div"><input readonly name="delivery_date" id="delivery_date" value="04-12-2026"><span class="add-on" onclick="cal.style.display='block'">cal</span></div></fieldset>
+            <script>var possibleDates = [ new Date('2026\\/12\\/04') , new Date('2026\\/12\\/05') , new Date('2026\\/12\\/07') ];</script>
+            <div id="cal" class="datepicker dropdown-menu" style="display:none"><div class="datepicker-days"><table><thead><tr><th class="switch">December 2026</th><th class="next">next</th></tr></thead><tbody><tr><td class="day disabled old">30</td><td class="day active">4</td><td class="day ">5</td><td class="day disabled">6</td><td class="day ">7</td><td class="day disabled new">5</td></tr></tbody></table></div></div>
+            <script>document.querySelectorAll("#cal td.day").forEach(td => td.onclick = () => { if (!/disabled/.test(td.className) && !${deaf}) delivery_date.value = String(td.textContent).padStart(2, "0") + "-12-2026"; });</script>
             <table class="cart"><tbody><tr class="item"><td class="product"><div class="code"><div class="value">AB70013</div></div></td><td class="quantity">${qty}</td></tr></tbody><tfoot><tr class="total"><td class="value">$15.50</td></tr></tfoot></table>
             ${box}<input type="submit" value="Confirm Order"></form>`;
       return route.fulfill({ contentType: "text/html", body });
     });
     const page = await ctx.newPage();
     let pressed = 0, r, err; const seen = [];
-    try { r = await SITES.nippon.place(page, { note, lines: [{ code: "AB70013", qty: 1 }] }, { press: async () => { pressed++; }, save: async l => { seen.push(l); if (l === "checkout before Confirm Order") await during?.(page); } }); } catch (e) { err = e.message; }
+    try { r = await SITES.nippon.place(page, { note, deliverOn, lines: [{ code: "AB70013", qty: 1 }] }, { press: async () => { pressed++; }, save: async l => { seen.push(l); if (l === "checkout before Confirm Order") await during?.(page); } }); } catch (e) { err = e.message; }
     await ctx.close();
     return { r, err, pressed, posted, seen };
   };
@@ -115,6 +126,11 @@ if (has("step-nippon-1.html")) {
   assert.match(wiped.err, /changed just before the button \(comment ""/); assert.deepEqual(pick(wiped), none);
   const lost = await run({ said: "" }); // ordered, but their order page does not show the note: said, not hidden
   assert.match(lost.r.message, /Order 536999 went in, but the note does not show/); assert.equal(lost.pressed, 1);
+  // a day asked for in Crew: taken in the checkout's calendar and read back before the button; a day the page does not list, or a calendar that does not take it: nothing pressed
+  const day = await run({ deliverOn: "2026-12-05" }); assert.deepEqual([day.r?.orderNo, day.pressed, day.posted], ["536999", 1, 1]);
+  const same = await run({ deliverOn: "2026-12-04" }); assert.deepEqual([same.r?.orderNo, same.pressed], ["536999", 1]); // already the day shown
+  const shut = await run({ deliverOn: "2026-12-06" }); assert.match(shut.err, /Nippon cannot deliver on Sun 6 Dec — their checkout offers: Fri 4 Dec, Sat 5 Dec, Mon 7 Dec\. Nothing pressed/); assert.deepEqual(pick(shut), none);
+  const stuck = await run({ deliverOn: "2026-12-07", deaf: true }); assert.match(stuck.err, /checkout shows delivery 04-12-2026 after Mon 7 Dec was chosen — nothing pressed/); assert.deepEqual(pick(stuck), none);
   console.log("nippon order step ok (made-up page)");
 }
 // Green Star's login on a made-up page with the real screen's names: password form only, the agreement box only when the site asks, never "Send"
@@ -208,6 +224,9 @@ if (has("step-nippon-1.html")) {
   }
   const twice = await order({ ask2: "Over the usual amount: SNB17" }); // a second box after Confirm: nothing more pressed
   assert.match(twice.r.message, /asked "Over the usual amount: SNB17" after Confirm on the delivery day — nothing pressed on it/); assert.deepEqual([twice.r.placed, twice.presses, twice.confirms, twice.orders], [false, 1, 1, 1]);
+  const sameDay = await order({}, { ...job, deliverOn: "2026-12-04" }); assert.deepEqual([sameDay.r.placed, sameDay.presses, sameDay.confirms], [true, 1, 1]); // the day asked in Crew is the day their screen shows
+  const otherDay = await order({}, { ...job, deliverOn: "2026-12-07" }); // another day than their screen shows: the button is not pressed
+  assert.match(otherDay.r.message, /set to deliver on Friday 4\/12, not Mon 7 Dec as asked in Crew — nothing pressed/); assert.deepEqual([otherDay.r.pressed, otherDay.presses, otherDay.orders], [false, 0, 1]);
   const other = await order({ screenQty: 9 }); // the order screen lists another amount than the order
   assert.match(other.r.message, /order screen does not match the order: SNB17 qty 9/); assert.deepEqual([other.r.pressed, other.presses], [false, 0]);
   const cut = await order({ max: 4 }); // the site shortened the note

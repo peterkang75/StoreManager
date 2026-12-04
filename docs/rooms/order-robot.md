@@ -423,3 +423,22 @@ node run.mjs try <site> CODE=QTY # Crew 없이 담아 보기
 ## 24. Green Star 첫 실제 로봇 주문 통과 (2026-12-04 6:59 pm)
 
 사장님이 Crew에서 다시 보낸 주문(SNB17×12)을 로봇이 끝까지 넣었다. 주문 버튼 1번 → "Please confirm the delivery time: Saturday 5/12" 창 → Confirm 1번 → 완료 화면 → 주문 목록에서 새 주문 확인. Green Star 주문 상세: In Process, 배송 5/12/2026, 합계 $797.40(소계 $823.20, 할인 −$28.80, 유류 할증 +$3), Order Number 1326258582466990080, 주문 시각 18:59:12. 새 주문의 번호는 예전 주문(S261…)과 달리 긴 숫자로 보인다 — 처리되면 바뀌는지 다음 주문 기록 읽기에서 확인할 것.
+
+## 25. Crew에서 고른 배송일(deliverOn)을 사이트에 맞추기 (2026-12-04, 사장님: "날짜 작업 이어서 하라고 해")
+
+주문 화면이 작업에 `deliverOn: "YYYY-MM-DD"`를 실어 보낸다(없으면 null = 전과 똑같이). 원칙: 그 날로 주문하거나, 아니면 주문하지 않는다. 다른 날로 몰래 바꾸지 않는다.
+
+| 사이트 | 날짜를 고를 수 있나 | 로봇이 하는 일 |
+|---|---|---|
+| Pearl | 고를 수 있음 (Place Order **뒤에** 뜨는 달력) | 달력에서 그 날이 초록(`bgGreen`, 막히지 않음)일 때만 누름 → 달력이 그 날 하나만 잡았는지 다시 읽음 → Continue → "Confirm delivery date — Is December 5, 2026 … correct?" 창이 그 날을 말할 때만 Yes 한 번 |
+| Nippon | 고를 수 있음 (결제 화면의 달력, 화면이 가능한 날 목록을 갖고 있음) | 목록에 그 날이 있으면 달력에서 눌러 고르고, 날짜 칸을 다시 읽어 확인. 주문 버튼 직전에 한 번 더 비교 |
+| Green Star | 고를 수 있음 (주문 화면의 배송일 줄을 누르면 굴리는 선택기) | **아직 고르지 않고 비교만**: 사이트가 정한 날이 그 날과 같으면 진행, 다르면 주문 버튼 전에 멈춤. 선택기는 실제 화면을 본 적이 없어 다음 작업 |
+| Escalate(Unleashed) | 모름 | 로봇이 주문 버튼을 누르지 않는 사이트(장바구니까지만)라 해당 없음. 결제 화면을 본 적이 없다 |
+
+**멈출 때 하는 말**: "Pearl cannot deliver on Sat 5 Dec — the days their calendar shows green: Mon 7 Dec, …", "Nippon cannot deliver on Sun 6 Dec — their checkout offers: …", "Green Star's order screen is set to deliver on Saturday 5/12, not Mon 7 Dec as asked in Crew".
+
+**Pearl에서 알아둘 것**
+- 달력이 Place Order를 누른 **뒤에** 뜬다. 그래서 그 날이 안 되면 "주문 버튼 전에 멈춤"이 불가능하다. 달력 창을 그대로 두고 멈추며(주문은 안 들어감 — 달력의 Continue와 그 뒤 Yes가 있어야 주문이 간다), Crew에는 "버튼은 눌렀고 결과 불명" 쪽으로 표시된다. 주문 화면이 Pearl이 실제로 여는 요일만 고르게 하면 이 상황이 줄어든다.
+- "Is … correct?" 창은 Pearl 화면의 공개 스크립트에서 찾았다. 전에는 이 창을 "모르는 화면"으로 보고 멈췄을 것이다(Pearl은 로봇 실제 주문이 아직 없었다). 이제 로봇이 방금 고른 날과 같을 때만 Yes를 한 번 누른다 — **deliverOn이 없는 주문에도 적용**(Green Star의 배송일 확인 창과 같은 성격).
+
+**확인한 것**: 가짜 화면 시험(각 사이트: 그 날 고르기/같은 날/안 되는 날/달력이 안 먹을 때/다른 날을 묻는 창), Nippon 실제 결제 화면(12월 3일 저장분)에서 가능한 날 목록 읽기, Pearl·Green Star·Nippon 화면 스크립트 읽기. **실제 사이트에서 날짜를 고른 적은 없다** — 각 사이트의 첫 실제 주문이 첫 실행이다.

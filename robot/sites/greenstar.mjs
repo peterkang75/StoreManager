@@ -3,7 +3,7 @@
 // no fallback to the code flow. The agreement box is ticked only when the site refuses to log in without it.
 // Never pressed anywhere: Cancel / Repurchase / Pay Now on the order list. The word "Confirm" is on both the final order button and
 // on plain notice boxes, so the order button is found by its place (the one button in the bottom bar of the order screen), never by its word.
-import { typeQty, isoDay } from "./common.mjs";
+import { typeQty, isoDay, dayName } from "./common.mjs";
 import { compareCart } from "./check.mjs";
 const BASE = "https://98260693.com";
 const route = p => `${BASE}/#/pages/${p}`;
@@ -226,6 +226,8 @@ export default {
     const at0 = await this.setNote(page, note);
     const wrong = compareCart(job.lines, at0.lines);
     if (wrong.length) throw new Error(`Green Star's order screen does not match the order: ${wrong.join("; ")}`);
+    // shortcut: the day can be changed on their order screen (a wheel chooser nobody has looked at yet); the robot only compares. Drive the chooser once its screen has been seen.
+    if (job.deliverOn && gsDay(at0.delivery) !== job.deliverOn) throw new Error(`Green Star's order screen is set to deliver on ${at0.delivery}, not ${dayName(job.deliverOn)} as asked in Crew — nothing pressed. The day can be changed on their order screen by hand`);
     const btn = await only(P(page, "order/index").locator(".statistics-box .btn"), "order button at the bottom of the order screen");
     await save("order screen before the button");
     const now = await checkoutState(page); // read it all once more right before the button

@@ -138,3 +138,6 @@ export async function syncCart(site, page, job, log, snap) {
   }
   return unavailable;
 }
+
+/** "2026-12-05" → "Sat 5 Dec": how a day is named in a message to the owner. */
+export const dayName = iso => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).replace(",", "");

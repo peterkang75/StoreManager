@@ -468,6 +468,8 @@ All tables use `varchar` UUID primary keys (`gen_random_uuid()`).
   - [x] Green Star "배송일 확인" 창 (2026-12-04, 사장님 "로봇 고쳐"): 주문 버튼 뒤 매번 뜨는 "Please confirm the delivery time: <날>" 창의 Confirm을 한 번 누름 — 문구가 글자 그대로이고 주문 화면의 배송일과 같을 때만. 다른 문구·다른 날·두 번째 창은 누르지 않고 멈춤, Cancel은 안 누름. 실제 Confirm은 다음 실제 주문이 첫 실행 (docs/rooms/order-robot.md 22)
   - [x] 공급처 장바구니에 남은 물건은 먼저 비움 (2026-12-04, 사장님 결정 — 장바구니는 로봇 것): 이 주문 것이 아닌 물건이 있으면 사진·기록 한 줄 남기고 통째로 비운 뒤 담음, 안 비워지면 멈춤. 네 사이트 공통 (docs/rooms/order-robot.md 23)
   - [x] Green Star 첫 실제 로봇 주문 통과 (2026-12-04 6:59 pm): SNB17×12, 배송일 확인 창 Confirm 1번, 배송 12/5, $797.40 (docs/rooms/order-robot.md 24)
+  - [x] Crew에서 고른 배송일(deliverOn)을 사이트에 맞춤 (2026-12-04): Pearl·Nippon은 사이트 달력에서 그 날을 고르고 확인, Green Star는 비교만(다르면 주문 전 멈춤), 안 되는 날이면 주문하지 않음. Pearl의 "Is … correct?" 날짜 확인 창도 처리. 실제 사이트 첫 실행은 다음 실제 주문 (docs/rooms/order-robot.md 25)
+  - [ ] Green Star 배송일 선택기(굴리는 선택기)를 로봇이 직접 고르게 — 실제 화면을 읽기 전용으로 본 뒤. Escalate 결제 화면의 배송일도 미확인
   - [ ] 남은 것: 주문 화면에 `placing`·주문번호·증거·가격 경고·대조 패널 붙이기([주문 화면] 방 커밋 뒤), 메뉴 링크, 알림 연결(`watchProblems`, [문자·알림] 방), 사이트별 메모·주문 버튼·완료 읽기(Escalate부터, 실제 주문 날).
   - [ ] 조사에서 남은 것 (2026-12-03): Nippon·Pearl은 Aside 로그인이 풀려 주문 기록·상세 화면 구조를 못 봄. 세 곳 결제·완료 화면 못 봄. 주문 확인 메일은 개인 Gmail엔 없음(회사 메일함·Crew 받은 메일은 미확인). Nippon 약관에 로봇 금지 문구 — 사장님 결정 필요. 직원 계정의 새 확인 화면은 직접 못 봄.
   - [ ] 다음: Escalate·Pearl도 Crew에서 실제 로봇 주문 시험 → 통과하면 ROBOT_READY에 켜서 직원 화면에 버튼. '조치 필요' 메일이 실제로 오는지 확인(15분 둬 보기). 배송 메모 넣기, 자동 주문(place) 단계. 휴대폰에서 수량 칸 키보드가 안 뜬 곳 확인(사장님 제보, 어느 칸인지 미확인).

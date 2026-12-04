@@ -1,4 +1,4 @@
-import { ensureLogin, go, typeQty, dbg, confirmBox, money, isoDay } from "./common.mjs";
+import { ensureLogin, go, typeQty, dbg, confirmBox, money, isoDay, dayName } from "./common.mjs";
 const BASE = "https://orders.pearlseafoods.au";
 export default {
   hosts: ["orders.pearlseafoods.au"],
@@ -74,7 +74,7 @@ export default {
     await press();
     await page.locator(".order-btn a", { hasText: /^\s*Place Order\s*$/i }).click();
     // from here: no closePopups (it would click through the order pop-ups unasked)
-    let delivery = null, orderNo = null;
+    let delivery = null, orderNo = null, dayAsked = false;
     for (let i = 0, idle = 0; i < 10 && idle < 4 && !orderNo; i++) {
       await page.waitForTimeout(2500);
       orderNo = /PSF_\d+/.exec(await page.locator("body").innerText().catch(() => ""))?.[0] ?? null;
@@ -92,12 +92,27 @@ export default {
         await btn(/^\s*continue\s*$/i).click();
       } else if (id === "modalDeliveryDate") {
         const cells = await d.locator(".datepicker--cell-day").evaluateAll(cs => cs.map((c, i) => ({ i, cls: c.className, d: Number(c.dataset.date), m: Number(c.dataset.month), y: Number(c.dataset.year) })));
-        const day = chooseDay(cells, new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Sydney" }));
-        if (!day) throw new Error("Delivery date: no day could be chosen — nothing pressed");
+        if (delivery) throw new Error(`Pearl's date screen came up a second time — nothing more pressed. It is ordered only if their order history shows it`);
         await save("delivery date");
+        const day = chooseDay(cells, new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Sydney" }), job.deliverOn);
+        if (!day) throw new Error("Delivery date: no day could be chosen — nothing pressed");
         if (!day.selected) await d.locator(".datepicker--cell-day").nth(day.i).click();
+        if (job.deliverOn) { // the day asked for in Crew must be the one the calendar now holds, and the only one
+          await page.waitForTimeout(500);
+          const held = await d.locator(".datepicker--cell-day.-selected-").evaluateAll(cs => cs.map(c => `${c.dataset.year}-${String(Number(c.dataset.month) + 1).padStart(2, "0")}-${String(c.dataset.date).padStart(2, "0")}`));
+          if (held.length !== 1 || held[0] !== job.deliverOn) throw new Error(`Pearl's calendar did not take ${dayName(job.deliverOn)} (it holds ${held.map(dayName).join(", ") || "no day"}) — the date screen was left open, nothing was ordered`);
+          await save("delivery date chosen");
+        }
         delivery = day.iso;
         await btn(/^\s*continue\s*$/i).click();
+      } else if (/^Confirm delivery date\b/i.test(text)) {
+        // their own question after the date screen (their cart script: "Is <b>December 5, 2026 …</b> correct?" — cancel / Yes). Yes once, only for the day just chosen.
+        const said = /\bIs (\w+ \d{1,2}, \d{4})\b/.exec(text)?.[1], t = said ? new Date(`${said} UTC`) : null, iso = t && !isNaN(t) ? t.toISOString().slice(0, 10) : null;
+        await save("confirm delivery date");
+        const yes = d.locator("button").filter({ hasText: /^\s*yes\s*$/i });
+        if (dayAsked || !delivery || iso !== delivery || (await yes.count()) !== 1) throw new Error(`Pearl asked "${text}"${delivery ? ` but the day chosen was ${dayName(delivery)}` : ""} — nothing pressed on it. It is ordered only if their order history shows it`);
+        dayAsked = true;
+        await yes.click();
       } else if (id === "modalOrderIn") {
         await save("order-in items");
         await btn(/^\s*yes\s*$/i).click();
@@ -140,8 +155,14 @@ export function pearlNote(note) {
 }
 
 /** The day to take in Pearl's calendar: the one already chosen, else the first day from today that is not greyed out. */
-export function chooseDay(cells, today) {
+export function chooseDay(cells, today, want = null) {
   const all = cells.map(c => ({ ...c, iso: `${c.y}-${String(c.m + 1).padStart(2, "0")}-${String(c.d).padStart(2, "0")}` })); // months count from 0
+  if (want) { // a day asked for in Crew: that day or nothing. Their cart script marks a day that can be had "bgGreen" (a past cut-off is bgRed and disabled).
+    const open = all.filter(c => /\bbgGreen\b/.test(c.cls) && !/-disabled-/.test(c.cls) && c.iso >= today).sort((a, b) => a.iso.localeCompare(b.iso));
+    const hit = open.filter(c => c.iso === want);
+    if (hit.length !== 1) throw new Error(`Pearl cannot deliver on ${dayName(want)} — the days their calendar shows green: ${open.map(c => dayName(c.iso)).join(", ") || "none"}. The date screen was left open, nothing was ordered`);
+    return { ...hit[0], selected: /-selected-/.test(hit[0].cls), why: "the day asked for in Crew" };
+  }
   const picked = all.filter(c => /-selected-/.test(c.cls));
   if (picked.length === 1) return { ...picked[0], selected: true, why: "already chosen by the site" };
   const free = all.filter(c => !/-disabled-|-other-month-/.test(c.cls) && c.iso >= today).sort((a, b) => a.iso.localeCompare(b.iso))[0];
