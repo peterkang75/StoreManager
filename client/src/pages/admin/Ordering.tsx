@@ -205,6 +205,29 @@ function MinOrderNote({ t, b, mo }: { t: (typeof T)[Lang]; b: SupplierBlock; mo:
 /** mobile: the staff portal; Settings shows wherever the user has the usage permission. */
 /** onSheet: told when one supplier's sheet is open (the portal hides its bottom menu there). openAt: arrive on that supplier's sheet (from the portal's Home). */
 /** A supplier ordered from (almost) every day: its own group on the phone, and always on Home's "Orders to send today". */
+/** The days a supplier can be asked to deliver on: its delivery days in the week ahead (the next seven days when none are set). */
+const deliveryDays = (b: SupplierBlock) => deliveryChoices(new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney" }).format(new Date()), b.orderDays);
+/**
+ * "Delivery · Usual day" on the order sheet: one quiet line that opens to the day chips and folds back on a pick. Not a step —
+ * untouched, no day is sent on any channel and the supplier's usual next delivery day applies.
+ */
+function DeliverLine({ b, value, onChange, t, className = "" }: { b: SupplierBlock; value: string | null; onChange: (d: string | null) => void; t: (typeof T)[Lang]; className?: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className={`min-w-0 ${className}`} data-testid="block-deliver-on">
+      <button type="button" className="flex min-h-[48px] w-full items-center justify-between gap-3 text-[15px]" aria-expanded={open} onClick={() => setOpen(o => !o)} data-testid="button-deliver-on">
+        <span className="text-[#6a6a6a]">{t.deliverOn}</span>
+        <span className="flex items-center gap-1.5 font-semibold" data-testid="text-deliver-on">{value ? dayLabel(value) : t.anyDay}<ChevronDown className={`h-4 w-4 text-[#6a6a6a] transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`} /></span>
+      </button>
+      {open && (
+        <div className="flex gap-1.5 overflow-x-auto pb-3">
+          {[null, ...deliveryDays(b)].map(d => <button key={d ?? "any"} type="button" aria-pressed={d === value} onClick={() => { setOpen(false); onChange(d); }} data-testid={`chip-deliver-${d ?? "any"}`}
+            className={`h-11 shrink-0 whitespace-nowrap rounded-full px-4 text-[14px] font-semibold ${d === value ? "bg-[#222222] text-white" : "border border-[#dddddd] bg-white text-[#222222]"}`}>{d ? dayLabel(d) : t.anyDay}</button>)}
+        </div>
+      )}
+    </div>
+  );
+}
 export const everyDaySupplier = (b: SupplierBlock) => Math.max(b.placeDays.length, b.orderDays.length) >= 6;
 export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, openAt }: { stores: Store[]; lang: Lang; isAdmin: boolean; mobile?: boolean; onSheet?: (open: boolean) => void; openAt?: { storeId: string; supplierId: string } | null }) {
   const t = T[lang], m = M[lang];
@@ -224,6 +247,9 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
   const photoFor = useRef<Item | null>(null);
   const [counts, setCounts] = useState<Record<string, string>>({}); // typed but not yet saved
   const [orderQty, setOrderQty] = useState<Record<string, string>>({}); // order amounts typed by hand
+  // the delivery day picked on a supplier's sheet: part of that draft, gone once the order is sent; a day no longer on offer is dropped
+  const [dayPick, setDayPick] = useState<Record<string, string | null>>({});
+  const dayOf = (b: SupplierBlock) => { const v = dayPick[b.supplierId]; return v && deliveryDays(b).includes(v) ? v : null; };
   const [stockTouched, setStockTouched] = useState<Set<string>>(new Set()); // stock entered on this visit → use the suggestion
   const [supplierPick, setSupplierPick] = useState<string | null>(null); // suppliers first, then one supplier's screen
   const arrived = useRef(false); // openAt is honoured once, on arrival
@@ -507,6 +533,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
                 const mo = minOf(b, lines);
                 return (
                   <div className="sticky bottom-0 flex flex-wrap items-baseline justify-between gap-x-2 border-t bg-background/95 px-3 py-2 text-sm backdrop-blur" data-testid="text-order-total">
+                    <DeliverLine b={b} value={dayOf(b)} onChange={d => setDayPick(p => ({ ...p, [b.supplierId]: d }))} t={t} className="w-full sm:max-w-sm" />
                     <span className="text-muted-foreground">{t.estTotal}{missing > 0 && <span className="text-[11px]"> · {t.noPrice(missing)}</span>}</span>
                     <span className="text-base font-semibold">{mo.state === "none" ? money(total) : <>{money(mo.incl)} <span className="text-[11px] font-normal text-muted-foreground">{t.inclGst}</span></>}</span>
                     <MinOrderNote t={t} b={b} mo={mo} />
@@ -586,8 +613,8 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
           onDone={() => setWait(null)} onLeave={() => setWait(null)} onRetry={d => waitAct("retry", d)} onCancel={() => waitAct("cancel")} />;
       })()}
       {draft && sheet && (
-        <OrderDialog isAdmin={isAdmin} storeId={storeId} block={{ ...draft.block, robot: draft.block.robot || (isAdmin && draft.block.robotTest) }} lang={lang} initial={draft.qty} mates={sheet.suppliers.flatMap(b => b.items.filter(i => i.groupName).map(i => ({ ...i, supplier: b.supplierName })))} robotOnline={!!sheet.robotSeenAt && Date.now() - Date.parse(sheet.robotSeenAt) < 5 * 60_000}
-          onClose={(sent, waitFor) => { setDraft(null); if (waitFor) setWait(waitFor); if (sent) { setSupplierPick(null); /* the order is done: back to the supplier list, where its card shows the status */ setOrderQty(o => { const n = { ...o }; draft.block.items.forEach(i => delete n[i.productId]); return n; }); setStockTouched(s => { const n = new Set(s); draft.block.items.forEach(i => n.delete(i.productId)); return n; }); } }} />
+        <OrderDialog isAdmin={isAdmin} storeId={storeId} block={{ ...draft.block, robot: draft.block.robot || (isAdmin && draft.block.robotTest) }} lang={lang} initial={draft.qty} deliverOn={dayOf(draft.block)} mates={sheet.suppliers.flatMap(b => b.items.filter(i => i.groupName).map(i => ({ ...i, supplier: b.supplierName })))} robotOnline={!!sheet.robotSeenAt && Date.now() - Date.parse(sheet.robotSeenAt) < 5 * 60_000}
+          onClose={(sent, waitFor) => { setDraft(null); if (waitFor) setWait(waitFor); if (sent) { setDayPick(p => ({ ...p, [draft.block.supplierId]: null })); setSupplierPick(null); /* the order is done: back to the supplier list, where its card shows the status */ setOrderQty(o => { const n = { ...o }; draft.block.items.forEach(i => delete n[i.productId]); return n; }); setStockTouched(s => { const n = new Set(s); draft.block.items.forEach(i => n.delete(i.productId)); return n; }); } }} />
       )}
   </>);
 
@@ -660,6 +687,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
           </div>}
         </>)}
         <div className="sticky bottom-0 z-20 mt-auto border-t border-black/[0.08] bg-white px-4 pt-2.5" style={{ paddingBottom: "calc(10px + env(safe-area-inset-bottom))" }} data-testid="text-order-total">
+          <DeliverLine b={b} value={dayOf(b)} onChange={d => setDayPick(p => ({ ...p, [b.supplierId]: d }))} t={t} className="-mt-2.5 mb-2 border-b border-black/[0.06]" />
           <MinOrderNote t={t} b={b} mo={mo} />
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
@@ -963,7 +991,7 @@ function UsageInput({ label, value, hint, active, onSave, testId, big }: {
   );
 }
 
-function OrderDialog({ storeId, block, lang, initial, robotOnline, isAdmin, mates, onClose }: { storeId: string; block: SupplierBlock; lang: Lang; initial: Record<string, string>; robotOnline: boolean; isAdmin: boolean; mates: (Item & { supplier: string })[]; onClose: (sent?: boolean, waitFor?: string) => void }) {
+function OrderDialog({ storeId, block, lang, initial, deliverOn, robotOnline, isAdmin, mates, onClose }: { storeId: string; block: SupplierBlock; lang: Lang; initial: Record<string, string>; deliverOn: string | null; robotOnline: boolean; isAdmin: boolean; mates: (Item & { supplier: string })[]; onClose: (sent?: boolean, waitFor?: string) => void }) {
   // auto-order is on and the script can press the order button: ordering here is the last step for staff
   const robotPlaces = block.robot && block.autoPlace && ROBOT_PLACE.has(robotSiteOf(block.orderTarget) ?? "");
   const t = T[lang];
@@ -975,12 +1003,8 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, isAdmin, mate
   const isSms = !block.robot && block.orderMethod === "sms" && !!block.orderTarget; // order by text from Crew's number
   const isWeb = block.robot || block.orderMethod === "website"; // ordered on the supplier's site: a check list, not an email
   const isEmail = !isWeb && block.orderMethod === "email"; // emailed: the same check list, then Send (the email text itself is not shown)
-  // "Deliver on": changing the day is rare, so it is one quiet line that opens to the supplier's delivery days in the week ahead
-  // (the next seven days when none are set). Untouched = no day: the order goes out exactly as before this field existed and the
-  // supplier's usual next delivery day applies. Only a picked day is sent — robot: deliverOn, message: the "Delivery: <day>" line.
-  const days = deliveryChoices(new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney" }).format(new Date()), block.orderDays);
-  const [deliverOn, setDeliverOn] = useState<string | null>(null);
-  const [dayOpen, setDayOpen] = useState(false);
+  // deliverOn is picked on the order sheet (DeliverLine) and only read here. null = no day: the order goes out as it did before the
+  // field existed. Only a picked day is sent — robot: deliverOn, message: the "Delivery: <day>" line.
   const payload = (day = deliverOn) => ({
     supplierId: block.supplierId, note, deliverOn: day,
     lines: block.items.map(i => ({ productId: i.productId, qty: Number(qty[i.productId] || 0), stock: i.stock })).filter(l => l.qty > 0),
@@ -1148,25 +1172,8 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, isAdmin, mate
         {preview && under && block.minOrder
           ? <p className="flex gap-2 rounded-2xl bg-[#FBE9E7] px-4 py-3 text-[14px] font-medium leading-snug text-[#c13515]" role="alert" data-testid="text-min-order-block"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{t.minBlock(block.supplierName, usd(block.minOrder), `$${mo.incl.toFixed(2)}`, `$${mo.ex.toFixed(2)}`, `$${mo.short.toFixed(2)}`)}</p>
           : preview && <MinOrderNote t={t} b={block} mo={mo} />}
-        {preview && (
-          <div className="min-w-0 rounded-2xl bg-[#f7f7f7]" data-testid="block-deliver-on">
-            <button type="button" className="flex min-h-[48px] w-full items-center justify-between gap-3 px-4 text-[15px]" aria-expanded={dayOpen} onClick={() => setDayOpen(o => !o)} data-testid="button-deliver-on">
-              <span className="text-[#6a6a6a]">{t.deliverOn}</span>
-              <span className="flex items-center gap-1.5 font-semibold" data-testid="text-deliver-on">{deliverOn ? dayLabel(deliverOn) : t.anyDay}<ChevronDown className={`h-4 w-4 text-[#6a6a6a] transition-transform ${dayOpen ? "rotate-180" : ""}`} /></span>
-            </button>
-            {dayOpen && (
-              <div className="flex gap-1.5 overflow-x-auto px-3 pb-3">
-                {[null, ...days].map(d => {
-                  const on = d === deliverOn;
-                  // picking folds it back to one line; a text shown above is rebuilt so it reads what will be sent
-                  const pick = () => { setDayOpen(false); if (on) return; setDeliverOn(d); if (!(isWeb || isEmail)) doPreview(d); };
-                  return <button key={d ?? "any"} type="button" aria-pressed={on} disabled={busy} onClick={pick} data-testid={`chip-deliver-${d ?? "any"}`}
-                    className={`h-11 shrink-0 whitespace-nowrap rounded-full px-4 text-[14px] font-semibold ${on ? "bg-[#222222] text-white" : "border border-[#dddddd] bg-white text-[#222222]"}`}>{d ? dayLabel(d) : t.anyDay}</button>;
-                })}
-              </div>
-            )}
-          </div>
-        )}
+        {/* read only: the day is changed on the order sheet ("Edit" goes back there) */}
+        {preview && <p className="flex min-h-[48px] items-center justify-between gap-3 rounded-2xl bg-[#f7f7f7] px-4 text-[15px]" data-testid="text-deliver-on-check"><span className="text-[#6a6a6a]">{t.deliverOn}</span><span className="font-semibold">{deliverOn ? dayLabel(deliverOn) : t.anyDay}</span></p>}
         {/* the lighter buttons first, the one red action last — within thumb reach on a phone */}
         <div className="flex flex-col gap-2.5">
           {!preview ? (
@@ -1177,7 +1184,7 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, isAdmin, mate
           ) : (
             <>
               <div className="flex gap-2.5">
-                <button type="button" className={`${quiet} basis-1/3`} disabled={busy} onClick={() => setPreview(null)}>{t.back}</button>
+                <button type="button" className={`${quiet} basis-1/3`} disabled={busy} onClick={() => onClose()} data-testid="button-order-edit">{t.back}</button>
                 <button type="button" className={`${quiet} basis-2/3 whitespace-nowrap`} disabled={busy} onClick={copy} data-testid="button-order-copy">{t.copy}</button>
               </div>
               {isEmail && isAdmin && <button type="button" className={quiet} disabled={busy} onClick={doTest} data-testid="button-order-test-email">{t.testMail}</button>}
