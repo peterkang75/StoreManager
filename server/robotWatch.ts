@@ -70,7 +70,7 @@ export async function queueChecks() {
 /** The robot has no order to work on: give it a read of one site's order history, if one is due. */
 export async function claimCheck() {
   await queueChecks();
-  await db.execute(sql`UPDATE robot_checks SET status = 'failed', done_at = now(), error = 'The order robot did not finish in time'
+  await db.execute(sql`UPDATE robot_checks SET status = 'failed', done_at = now(), error = 'Reading their order history did not finish in time'
     WHERE status = 'working' AND claimed_at < now() - make_interval(mins => ${CHECK_STALE_MIN})`);
   const [c] = await q(sql`UPDATE robot_checks SET status = 'working', claimed_at = now()
     WHERE id = (SELECT id FROM robot_checks WHERE status = 'queued' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id, site`);
@@ -213,7 +213,7 @@ export async function placeResult(id: string, r: { placed: boolean; orderNo: str
       status = ${sure ? "sent" : "placing"}, sent_at = CASE WHEN ${sure} THEN now() ELSE sent_at END,
       supplier_order_no = coalesce(${r.orderNo}, supplier_order_no), supplier_total = coalesce(${r.total}, supplier_total), supplier_delivery = coalesce(${r.delivery}, supplier_delivery),
       placed_shot = coalesce(${r.shot}, placed_shot), robot_shot = coalesce(${r.cartShot ?? null}, robot_shot), last_alert_at = NULL,
-      error = ${sure ? r.message?.slice(0, 500) ?? null : `The robot pressed the order button but did not finish (${r.message?.slice(0, 300) ?? "no order number seen"}). Look at the supplier's site: if the order is not in their order history, finish it there.`}
+      error = ${sure ? r.message?.slice(0, 500) ?? null : `The order button was pressed but the order did not finish (${r.message?.slice(0, 300) ?? "no order number seen"}). Look at the supplier's site: if the order is not in their order history, finish it there.`}
     WHERE id = ${id} AND channel = 'robot' AND status = 'placing' RETURNING status`);
   return (o?.status as string | undefined) ?? null;
 }

@@ -442,3 +442,15 @@ node run.mjs try <site> CODE=QTY # Crew 없이 담아 보기
 - "Is … correct?" 창은 Pearl 화면의 공개 스크립트에서 찾았다. 전에는 이 창을 "모르는 화면"으로 보고 멈췄을 것이다(Pearl은 로봇 실제 주문이 아직 없었다). 이제 로봇이 방금 고른 날과 같을 때만 Yes를 한 번 누른다 — **deliverOn이 없는 주문에도 적용**(Green Star의 배송일 확인 창과 같은 성격).
 
 **확인한 것**: 가짜 화면 시험(각 사이트: 그 날 고르기/같은 날/안 되는 날/달력이 안 먹을 때/다른 날을 묻는 창), Nippon 실제 결제 화면(12월 3일 저장분)에서 가능한 날 목록 읽기, Pearl·Green Star·Nippon 화면 스크립트 읽기. **실제 사이트에서 날짜를 고른 적은 없다** — 각 사이트의 첫 실제 주문이 첫 실행이다.
+
+## 26. 직원에게 보이는 문구에서 "robot" 빼기 (2026-12-04, 사장님: "Robot이라는 단어는 빼. 헷갈려 … 우리 시스템 안에서 처리되는 것처럼 보이면 돼")
+
+로봇과 서버가 주문 카드에 보내는 문구를 Crew가 말하는 것처럼 바꿨다. 단호함은 그대로다(NOT ordered / 장바구니에만 있음 / 불명확 — 공급처 주문 목록 확인).
+- 'Press "Try robot again"…' → 'Press "Try again"…, or … press "Ordered on site", or "Cancel"…' (화면의 지금 버튼 이름)
+- "Could not log in — …" → "Could not log in to the supplier's site — check the login saved in Crew"
+- "A screen the robot does not know…" → "A screen Crew does not know…"
+- "No robot script for X" → "This supplier's site (X) is not set up for ordering from Crew yet"
+- "The order robot did not finish in time" → "The order did not finish in time" / (주문 기록 읽기) "Reading their order history did not finish in time"
+- "The robot pressed the order button but did not finish (…)" → "The order button was pressed but the order did not finish (…)"
+
+**그대로 둔 것**: 로봇 기록(robot.log), 코드 주석, 사장님에게만 가는 경고 문자의 문구(orderingStore의 "the order robot is off …" 등)와 Settings의 스위치 이름. 배송일을 고르지 않은 주문(deliverOn 없음)은 전과 똑같이 사이트가 정한 날로 간다(25번).

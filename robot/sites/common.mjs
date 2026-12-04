@@ -73,7 +73,7 @@ export async function ensureLogin(site, page, getLogin) {
   await go(page, site.home);
   const ok = await site.loggedIn(page);
   if (typed) await getLogin.report?.(ok);
-  if (!ok) throw Object.assign(new Error("Could not log in — check the login saved in Crew"), { final: true });
+  if (!ok) throw Object.assign(new Error("Could not log in to the supplier's site — check the login saved in Crew"), { final: true });
 }
 
 /** "$1,234.50 excluding Tax" → 1234.5; null when there is no amount. */

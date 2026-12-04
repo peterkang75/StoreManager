@@ -423,7 +423,7 @@ export async function claimRobotJob(info: string | null) {
   await db.execute(sql`INSERT INTO order_robot_heartbeat (id, seen_at, info) VALUES ('mac', now(), ${info}) ON CONFLICT (id) DO UPDATE SET seen_at = now(), info = ${info}`);
   await db.execute(sql`UPDATE purchase_orders SET attempts = attempts + 1,
       status = CASE WHEN attempts + 1 >= ${ROBOT_TRIES} THEN 'failed' ELSE 'queued' END, next_try_at = now(),
-      error = 'The order robot did not finish in time'
+      error = 'The order did not finish in time'
     WHERE channel = 'robot' AND status = 'working' AND robot_claimed_at < now() - make_interval(mins => ${ROBOT_STALE_MIN})`);
   await db.execute(sql`UPDATE purchase_orders SET attempts = attempts + 1, next_try_at = now(),
       status = CASE WHEN attempts + 1 >= ${ROBOT_TRIES} THEN 'cancel_failed' ELSE 'cancelling' END

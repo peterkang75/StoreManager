@@ -118,7 +118,7 @@ export default {
         await btn(/^\s*yes\s*$/i).click();
       } else {
         await save("unexpected screen");
-        throw new Error(`A screen the robot does not know came up after "Place Order" — nothing pressed on it: ${text}`);
+        throw new Error(`A screen Crew does not know came up after "Place Order" — nothing pressed on it: ${text}`);
       }
     }
     await save("after the last step");

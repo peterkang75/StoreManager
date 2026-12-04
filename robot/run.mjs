@@ -53,7 +53,7 @@ async function browser({ front = process.env.ROBOT_FRONT === "1", guard = true }
       const port = fs.existsSync(portFile) ? fs.readFileSync(portFile, "utf8").split("\n")[0].trim() : "";
       if (port) b = await chromium.connectOverCDP(`http://127.0.0.1:${port}`).catch(() => null);
     }
-    if (!b) throw new Error("The robot's Chrome did not start (is another Chrome already open on the robot profile?)");
+    if (!b) throw new Error("The browser on the ordering computer did not start (is another Chrome already open on its profile?)");
     const cdp = await b.newBrowserCDPSession();
     ctx = b.contexts()[0];
     let first = true;
@@ -82,7 +82,7 @@ async function browser({ front = process.env.ROBOT_FRONT === "1", guard = true }
 /** One job: log in if needed, make the cart equal the order, check it, maybe place it. Never throws. */
 async function runJob(ctx, job, getLogin) {
   const site = SITES[job.site];
-  if (!site) return { ok: false, final: true, message: `No robot script for ${job.site}` };
+  if (!site) return { ok: false, final: true, message: `This supplier's site (${job.site}) is not set up for ordering from Crew yet` };
   const page = await ctx.newPage();
   const snap = async () => { try { const b = await page.screenshot({ fullPage: true }); fs.writeFileSync(path.join(out, `${job.site}-${Date.now()}.png`), b); return b.toString("base64"); } catch { return undefined; } };
   try {
@@ -107,7 +107,7 @@ async function runJob(ctx, job, getLogin) {
       const cartScreenshot = await snap(); // the cart as it stood before the order button (kept next to the confirmation picture)
       const p = await pressOrder(site, page, job, async () => (await crew(`/api/robot/orders/${job.id}/pressing`)).go === true, keepPages(page, job));
       // not pressed: nothing was ordered and the cart is full — a person finishes on the supplier's site (red band "In cart")
-      if (!p.pressed) return { ok: true, message: [`NOT ordered — ${p.message}. Nothing was sent; the items are in the supplier cart. Press "Try robot again" once that is put right, or order on their site and press "Ordered on site", or Cancel to take the items back out.`, soldOut].filter(Boolean).join("; "), screenshot: await snap(), ...extra };
+      if (!p.pressed) return { ok: true, message: [`NOT ordered — ${p.message}. Nothing was sent; the items are in the supplier cart. Press "Try again" once that is put right, or order on their site and press "Ordered on site", or "Cancel" to take the items back out.`, soldOut].filter(Boolean).join("; "), screenshot: await snap(), ...extra };
       return { ...p, message: [p.message, soldOut].filter(Boolean).join("; ") || null, screenshot: await snap(), cartScreenshot };
     }
     return { ok: true, message: soldOut, screenshot: await snap(), ...extra };
