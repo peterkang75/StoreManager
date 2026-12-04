@@ -85,7 +85,8 @@ async function runJob(ctx, job, getLogin) {
   const site = SITES[job.site];
   if (!site) { const message = `This supplier's site (${job.site}) is not set up for ordering from Crew yet`; return { ok: false, final: true, message, why: whyOf(message) }; }
   const page = await ctx.newPage();
-  const snap = async () => { try { const b = await page.screenshot({ fullPage: true }); fs.writeFileSync(path.join(out, `${job.site}-${Date.now()}.png`), b); return b.toString("base64"); } catch { return undefined; } };
+  // with each picture, the words on the page at that moment (for the second look on the server; only sent when the order stops)
+  const snap = async () => { try { job.pageText = (await page.locator("body").innerText({ timeout: 3000 }).catch(() => "")).replace(/[ \t]+/g, " ").slice(0, 12000); const b = await page.screenshot({ fullPage: true }); fs.writeFileSync(path.join(out, `${job.site}-${Date.now()}.png`), b); return b.toString("base64"); } catch { return undefined; } };
   try {
     await site.ensureLogin(page, getLogin);
     if (job.kind === "clear") { // the order was cancelled in Crew: take its items back out of the cart, then check
@@ -288,8 +289,8 @@ if (cmd === "login") {
         try { r = await runJob(ctx, job, loginFor(`/api/robot/orders/${job.id}/login`, job.site)); } finally { await ctx.close().catch(() => {}); }
         // once the order button was pressed the order has its own way back (never the retry path)
         const back = r.pressed
-          ? await crew(`/api/robot/orders/${job.id}/placed`, { placed: !!r.placed, orderNo: r.orderNo, total: r.total, delivery: r.delivery, message: r.message ?? null, why: r.why ?? null, leftOut: r.leftOut ?? [], screenshot: r.screenshot ?? null, cartScreenshot: r.cartScreenshot ?? null })
-          : await crew(`/api/robot/orders/${job.id}/result`, { ok: r.ok, placed: false, final: !!r.final, message: r.message ?? null, why: r.why ?? null, screenshot: r.screenshot ?? null, cart: r.cart, unavailable: r.unavailable, leftOut: r.leftOut ?? [] });
+          ? await crew(`/api/robot/orders/${job.id}/placed`, { placed: !!r.placed, orderNo: r.orderNo, total: r.total, delivery: r.delivery, message: r.message ?? null, why: r.why ?? null, pageText: r.placed ? null : job.pageText ?? null, leftOut: r.leftOut ?? [], screenshot: r.screenshot ?? null, cartScreenshot: r.cartScreenshot ?? null })
+          : await crew(`/api/robot/orders/${job.id}/result`, { ok: r.ok, placed: false, final: !!r.final, message: r.message ?? null, why: r.why ?? null, screenshot: r.screenshot ?? null, cart: r.cart, unavailable: r.unavailable, leftOut: r.leftOut ?? [], pageText: r.ok ? null : job.pageText ?? null });
         log("→", back.status, r.message ?? "");
         continue;
       }

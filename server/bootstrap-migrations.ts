@@ -446,6 +446,7 @@ const STATEMENTS: string[] = [
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS press_note text`,
   `ALTER TABLE supplier_site_orders ADD COLUMN IF NOT EXISTS first_seen_at timestamptz NOT NULL DEFAULT now()`, // when Crew first read the order on their list: one read before a press is not that press
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS delivery_change jsonb`, // the owner recorded that the supplier moved the delivery day: { was (the day their site gave, or null), by, at }; supplier_delivery then holds the new day
+  `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS second_look jsonb`, // server/secondLook.ts: { state: running|done|unknown, reason, who, confidence, sentence, model, was, at } — once per order
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS left_out jsonb`, // sold-out lines the order went without: [{ code, name }]
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS stop_reason jsonb`, // why the order stopped, as data the order screen acts on: { reason, who, ordered, items?, day?, note?, min?, said? } (robot/sites/why.mjs); NULL once it is ordered or sent again // what was seen after the order button when the result was unclear (kept while the supplier's order list is being read)
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS supplier_order_no text`,

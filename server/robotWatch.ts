@@ -305,6 +305,7 @@ export function registerRobotWatch(app: Express, robotOk: (req: Request) => bool
   app.post("/api/robot/orders/:id/placed", robot(async (req, res) => {
     const b = req.body ?? {};
     const status = await placeResult(req.params.id, { placed: b.placed === true, orderNo: str(b.orderNo, 60), total: numOrNull(b.total), delivery: str(b.delivery, 60), shot: await saveShot(b.screenshot, "robot-placed"), cartShot: await saveShot(b.cartScreenshot, "robot-cart"), message: str(b.message), why: b.why, leftOut: b.leftOut });
+    if (status === "failed" || status === "placing") setTimeout(() => import("./secondLook").then(m => m.secondLook(req.params.id, { shotB64: b.screenshot, pageText: b.pageText })).catch(e => console.error("second look failed", e)), 0);
     status ? res.json({ status }) : res.status(409).json({ error: "The order button was not pressed for this order" });
   }));
   // owner: what the supplier sites show against Crew's orders; read a site now; resume paused logins

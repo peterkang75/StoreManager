@@ -4819,6 +4819,8 @@ export async function registerRoutes(
       // the cart is in: say (never stop) when prices are over 10% off or something is sold out
       if (b.ok === true && (Array.isArray(b.cart) || Array.isArray(b.unavailable))) setTimeout(() => cartNotes(req.params.id, b.cart, b.unavailable).catch(e => console.error("cart notes failed", e)), 0);
       const status = await robotResult(req.params.id, { ok: b.ok === true, placed: b.placed === true, final: b.final === true, message: typeof b.message === "string" ? b.message : null, shot, why: b.why, leftOut: b.leftOut });
+      // a stop the scripts could not explain gets one look by Claude before the owner is told (off unless SECOND_LOOK=on and a key is set)
+      if (status === "failed") setTimeout(() => import("./secondLook").then(m => m.secondLook(req.params.id, { shotB64: b.screenshot, pageText: b.pageText })).catch(e => console.error("second look failed", e)), 0);
       status ? res.json({ status }) : res.status(409).json({ error: "Not a running robot job" });
     } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
