@@ -186,6 +186,18 @@
     - This week: Hours, Shifts, Est. cost(관리자에게도 보임 — 사장님 결정), Draft / Published와 Publish. 시간 한도를 넘으면 PC와 같이 공개를 막고 이유를 보여 준다.
     - 휴대폰에 없는 것(PC에서만): Roster builder(Generate), Timeline 보기, 학기/방학 한도 사용량 줄.
 
+43. **휴대폰 Attendance history 화면** (12-04, 사장님: "이대로 만들어" — 1단계 셋째 화면):
+    - 한 화면 두 배치(`client/src/pages/admin/Timesheets.tsx`가 자료·숫자·되돌리기 호출을 맡고, 휴대폰 그림은 `AttendancePhone.tsx`). 좁은 화면이거나 Manage에서 열면 휴대폰 배치, 넓으면 PC의 List / Grid / Timeline 그대로.
+    - 위: 급여 주기 바꾸기(PC와 같은 주기), 가게 고르기. 요약: Worked, Rostered, Difference(넘으면 빨강) — PC 화면의 합계와 같은 숫자.
+    - Sales, Wages 두 줄은 사장님에게만. 관리자에게는 줄 자체를 그리지 않는다. Wages는 PC의 "Labour"와 같은 숫자(근무 시간 × 시급)라 실제 지급액이 아니다 — 그래서 "Wages paid"가 아니라 "Wages"로 적었다.
+    - By day: 하루에 한 줄, 최근 날부터. 로스터와 달랐던 날에만 표시(결근 > 시간 차이 > 로스터에 없음 순으로 하나). 누르면 그날 사람들이 펼쳐진다. 다섯 날 뒤는 "N earlier days".
+    - 결근으로 치지 않는 것: 아직 승인 대기 중인 근무("Not approved yet"), 오늘 아직 안 낸 근무("Not submitted yet"), 앞으로 올 날. PC 화면은 이 구분 없이 모두 결근으로 센다(그대로 둠).
+    - By person: 사람별 근무 수·시간·차이. 차이는 PC List 화면의 DIFF와 같은 기준(일한 근무의 실제 − 로스터). 누르면 그 사람 기록: 근무마다 로스터/실제, 적은 이유, "Manager approved: 이름" / "Not approved by a manager", 그리고 "Send back to pending".
+    - 되돌리기: PC와 같은 호출(`/api/admin/approvals/bulk-revert`). 휴대폰은 근무 한 건씩도, 전부도 되돌릴 수 있다(PC는 그 사람 전부만). 먼저 묻고, 급여가 나간 사람은 잠금 안내만 보인다.
+    - 같이 고친 것: 관리자가 PC에서 이 화면을 열면 매출·급여 자료가 거절되면서 화면이 깨질 수 있었다(거절 답을 목록처럼 다뤄서). 거절이면 빈 목록으로 다루게 했다. 서버는 손대지 않았다.
+    - 알아둘 것: 진행 중인 주기에서는 위쪽 Rostered에 아직 오지 않은 날의 로스터도 들어가 Difference가 크게 마이너스로 보인다. PC도 같다 — 계산을 바꾸지 말라는 조건이라 그대로 두었다. 사장님 결정 대기.
+    - 휴대폰에 없는 것(PC에서만): Grid, Timeline, Payroll Paid 숫자 칸.
+
 ## 진행 중 · 미결
 - Yangzi 문자 번호 임시 변경은 끝남 (12-03 저녁): 사장님 시험 두 번(6:09, 6:22) 뒤 원래 번호(끝 373)로 되돌렸고, 시험 주문은 사본(`data/deleted-test-orders-2026-12-03*.json`)을 뜬 뒤 지움. 지금 Sushi 최근 주문은 Nippon 537641 하나.
 - **거래처 답장이 갈 곳** — 사장님 결정 대기. 지금은 보내는 메일함으로 감(Reply-To 설정 안 함). 문자 답장은 Crew가 못 읽음.

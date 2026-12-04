@@ -39,6 +39,7 @@ import {
 } from "@/components/attendance/attendanceModel";
 import { AttendanceGridView } from "@/components/attendance/AttendanceGridView";
 import { AttendanceTimelineView } from "@/components/attendance/AttendanceTimelineView";
+import { AttendancePhone } from "./AttendancePhone";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -427,9 +428,12 @@ export function HistoryModal({
 
 // ── Main Page ──────────────────────────────────────────────────────────────────
 
-export function AdminTimesheets() {
+/** `portal`: shown inside the phone Staff Portal (Manage → Attendance history), where the person's role comes from the PIN login. */
+export function AdminTimesheets({ portal }: { portal?: { role: string; onBack: () => void } } = {}) {
   const { currentRole } = useAdminRole();
-  const isManager = currentRole === "MANAGER";
+  const isManager = portal ? portal.role.toUpperCase() === "MANAGER" : currentRole === "MANAGER";
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
   const today = getAEDTToday();
   const currentCycleStart = getPayrollCycleStart(today);
   const [cycleStart, setCycleStart] = useState(currentCycleStart);
@@ -484,7 +488,7 @@ export function AdminTimesheets() {
   const { data: cycleSales = [] } = useQuery<DailySales[]>({
     queryKey: ["/api/daily-sales", "cycle", cycleStart, cycleEnd],
     queryFn: () =>
-      fetch(`/api/daily-sales?start_date=${cycleStart}&end_date=${cycleEnd}`).then(r => r.json()),
+      fetch(`/api/daily-sales?start_date=${cycleStart}&end_date=${cycleEnd}`).then(r => (r.ok ? r.json() : [])), // owner only: a manager is refused, and a refusal is not a list
     staleTime: 30_000,
   });
 
@@ -494,7 +498,7 @@ export function AdminTimesheets() {
   // Fetch payrolls for this cycle to detect PAID employees
   const { data: cyclePayrolls = [] } = useQuery<Payroll[]>({
     queryKey: ["/api/payrolls", "cycle", cycleStart],
-    queryFn: () => fetch(`/api/payrolls?period_start=${cycleStart}`).then(r => r.json()),
+    queryFn: () => fetch(`/api/payrolls?period_start=${cycleStart}`).then(r => (r.ok ? r.json() : [])), // owner only, as above
     staleTime: 30_000,
   });
 
@@ -570,7 +574,8 @@ export function AdminTimesheets() {
   // silently — a one-day figure beside a 14-day hours total — is what makes this
   // kind of card misread, so the label always names its own range.
   const isMobile = useIsMobile();
-  const revenueIsDaily = viewMode === "timeline" || (viewMode === "grid" && isMobile);
+  const phone = !!portal || isMobile;
+  const revenueIsDaily = !phone && viewMode === "timeline"; // the phone layout always shows the whole cycle
 
   const revenue = useMemo(() => {
     const inScope = cycleSales.filter(s =>
@@ -625,6 +630,33 @@ export function AdminTimesheets() {
   const handleReverted = useCallback(() => {
     setSelectedGroup(null);
   }, []);
+
+  // One page, two layouts: a narrow screen (or the Staff Portal's Manage tab) gets the phone layout — same data, same figures.
+  if (phone) {
+    const body = (
+      <AttendancePhone
+        onBack={portal?.onBack} owner={!isManager}
+        cycleStart={cycleStart} cycleEnd={cycleEnd} today={today} goToCycle={goToCycle}
+        stores={rosterStores} storeFilter={storeFilter} setStoreFilter={setStoreFilter}
+        model={model} loading={isLoading || rostersPending}
+        sales={revenue} wages={labour.cost} wagesPct={labourPct}
+        pendingKeys={new Set(allRows.filter(r => r.status === "PENDING").map(r => `${r.employeeId}|${r.date}|${r.storeId}`))}
+        paid={paidEmployeeIds}
+        revert={async (ids, who) => {
+          // the computer's revert call (History modal), for the shifts chosen
+          try {
+            await apiRequest("POST", "/api/admin/approvals/bulk-revert", { ids });
+            toast({ title: "Sent back to pending", description: `${ids.length} shift${ids.length !== 1 ? "s" : ""} for ${who} moved back to Pending.` });
+          } catch {
+            toast({ title: "Could not send back", description: "Nothing was changed. The pay cycle may be locked.", variant: "destructive" });
+          } finally {
+            await queryClient.invalidateQueries({ queryKey: ["/api/admin/approvals"] });
+          }
+        }}
+      />
+    );
+    return portal ? body : <AdminLayout title="Attendance History"><div className="-m-3">{body}</div></AdminLayout>;
+  }
 
   return (
     <AdminLayout title="Attendance History">

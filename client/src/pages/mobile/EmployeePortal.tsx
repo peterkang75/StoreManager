@@ -72,6 +72,7 @@ import { Badge, MyHours, OrdersToday, dur, orderStores } from "./HomeCards";
 import { ManageTab, isManagerial } from "./Manage";
 import { AdminTimesheetApprovals } from "@/pages/admin/TimesheetApprovals";
 import { AdminRosters } from "@/pages/admin/Rosters";
+import { AdminTimesheets } from "@/pages/admin/Timesheets";
 import { getPayrollCycleStart, getPayrollCycleEnd, shiftDate } from "@shared/payrollCycle";
 import { storeColorFor } from "@shared/storeColors";
 
@@ -218,7 +219,7 @@ function saveSession(s: Session | null) {
 // A link sent to an employee (e.g. "Copy Portal Link" on the admin Employee
 // Detail page) can carry ?dest=edit-profile so that, whether they're already
 // logged in or have to PIN in first, they land on that screen instead of Home.
-type SubView = "edit-profile" | "poll" | "approvals" | "roster" | null;
+type SubView = "edit-profile" | "poll" | "approvals" | "roster" | "attendance" | null;
 type Dest = { activeTab: Tab; subView: SubView } | null;
 function readDest(): Dest {
   let raw: string | null = null;
@@ -3189,7 +3190,8 @@ function AppShell({
         {activeTab === "manage" && isManagerial(session.role) && (subView === "approvals"
           ? <AdminTimesheetApprovals portal={{ role: session.role ?? "", onBack: () => setSubView(null) }} />
           : subView === "roster" ? <AdminRosters portal={{ onBack: () => setSubView(null) }} />
-          : <ManageTab role={session.role} today={getTodayStr()} onOpenApprovals={() => setSubView("approvals")} onOpenRoster={() => setSubView("roster")} />)}
+          : subView === "attendance" ? <AdminTimesheets portal={{ role: session.role ?? "", onBack: () => setSubView(null) }} />
+          : <ManageTab role={session.role} today={getTodayStr()} onOpenApprovals={() => setSubView("approvals")} onOpenRoster={() => setSubView("roster")} onOpenAttendance={() => setSubView("attendance")} />)}
         {activeTab === "settings"   && (
           <SettingsTab
             session={session}
