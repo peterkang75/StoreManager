@@ -220,6 +220,18 @@
     - 표시만 바꿨다. 급여·승인·저장된 자료는 그대로. 계산은 `attendanceModel.ts`의 `rosterDue`(작은 검사 `attendanceModel.check.ts`).
     - 아직 그대로인 것: PC는 앞으로 올 날의 근무도 "No show" 개수로 센다(43번에 적은 것).
 
+47. **직원이 보는 화면에 "robot"이라는 말은 없다** (12-04, 사장님: "Robot 이라는 단어는 빼. 헷갈려 … 우리 시스템안에서 처리되는것처럼 보이면 돼"):
+    - 버튼 "Order with the robot" → "Confirm order". 대기·담는 중·주문 넣는 중 세 상태는 모두 "Processing". 끝난 주문은 "Ordered" 그대로(옆의 "Emailed"·"Texted"와 나란히 읽히고, "Ordered · Waiting for invoice"가 자연스러워서 "Completed"로 바꾸지 않았다).
+    - 알림 "Order received. Processing now." / 장바구니까지만 담는 공급처는 "Received. It will be in the supplier's cart in a few minutes — not ordered yet."(아직 주문 아님을 그대로 말한다).
+    - "Try robot again" → "Try again", "Cart screenshot from the robot" → "Cart screenshot". 느릴 때: "This order may take longer than usual — it is not placed yet. If urgent, order by hand."
+    - 실패·"Action needed — not ordered yet"·장바구니에 담겼지만 주문 안 됨은 한 글자도 누그러뜨리지 않았다.
+    - 그대로 둔 것: 사장님만 보는 설정의 "Robot" 제목, "Auto-order (robot presses…)", "Open the robot button to staff"; 로봇이 직접 적어 보내는 실패 문구(`robot/run.mjs`의 'Press "Try robot again"…' 등 — 주문 로봇 방 몫); 사장님께 가는 알림 문자의 "the robot could not add it"(`server/orderingStore.ts`).
+48. **주문 확인 창은 주문 화면과 같은 모양** (12-04, 사장님: "옛날거고, 버튼도 너무 작아"):
+    - 흰 카드(모서리 20px, 세 겹 그림자), 글자 #222 / 보조 #6a6a6a, 빨강은 맨 아래 주 버튼 하나에만. 버튼은 모두 폭을 꽉 채운 알약 모양 48px 이상, 밝은 버튼(Edit · Copy & send myself)이 위, 빨간 주 버튼이 맨 아래.
+    - 글자만 있던 작은 링크("Copy & send myself", "Send test email")는 버튼이 됐다. 경고는 전부 남기고 모양만 바꿨다(최소 주문 미달은 연한 빨강 상자, 나머지는 삼각형 선 아이콘 + 갈색 글씨). 이모지 표시(⚠ ⛔)는 선 아이콘으로.
+    - 문자·이메일·사이트 주문이 모두 같은 창이라 한 번에 같이 바뀌었다. PC도 같은 창.
+    - 보내는 내용·시점은 그대로. 한 번 누르면 한 번 보낸다.
+
 ## 진행 중 · 미결
 - Yangzi 문자 번호 임시 변경은 끝남 (12-03 저녁): 사장님 시험 두 번(6:09, 6:22) 뒤 원래 번호(끝 373)로 되돌렸고, 시험 주문은 사본(`data/deleted-test-orders-2026-12-03*.json`)을 뜬 뒤 지움. 지금 Sushi 최근 주문은 Nippon 537641 하나.
 - **거래처 답장이 갈 곳** — 사장님 결정 대기. 지금은 보내는 메일함으로 감(Reply-To 설정 안 함). 문자 답장은 Crew가 못 읽음.

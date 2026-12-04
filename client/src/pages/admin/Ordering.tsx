@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { ArrowLeft, Calculator, Camera, ChevronDown, ChevronRight, Loader2, Mail, Minus, Phone, Plus, Receipt, Send, Settings as SettingsIcon, ShoppingCart } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Calculator, Camera, ChevronDown, ChevronRight, Loader2, Mail, Minus, Phone, Plus, Receipt, Send, Settings as SettingsIcon, ShoppingCart } from "lucide-react";
 import { SiWhatsapp } from "react-icons/si";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
@@ -82,19 +82,19 @@ const T = {
     back: "고치기", copy: "복사해서 직접 보내기", send: "메일 보내기", sent: "주문 메일을 보냈습니다", sendFail: "메일을 보내지 못했습니다 — 주문은 기록해 두었습니다",
     copyAsk: "복사했습니다. Ordermentum이나 문자로 이 주문을 넣으시나요?\n'확인'을 누르면 보낸 주문으로 기록해서 나중에 인보이스와 맞춰 봅니다.",
     recorded: "주문을 기록했습니다", copyFail: "복사하지 못했습니다", buildFail: "주문서를 만들지 못했습니다",
-    recent: "최근 보낸 주문", st: { email: "메일 보냄", manual: "직접 보냄", sms: "문자 보냄", robot: "주문 완료", failed: "보내기 실패", sending: "보내는 중", queued: "로봇 대기 중", working: "로봇이 담는 중", placing: "로봇이 주문 넣는 중", in_cart: "장바구니에 담김 — 주문 버튼 필요", cancelled: "취소됨", cancelling: "취소 — 로봇이 장바구니 비우는 중", clearing: "취소 — 로봇이 장바구니 비우는 중", cancel_failed: "취소했지만 장바구니에 남음 — 직접 빼 주세요" },
+    recent: "최근 보낸 주문", st: { email: "메일 보냄", manual: "직접 보냄", sms: "문자 보냄", robot: "주문 완료", failed: "보내기 실패", sending: "보내는 중", queued: "처리 중", working: "처리 중", placing: "처리 중", in_cart: "장바구니에 담김 — 주문 버튼 필요", cancelled: "취소됨", cancelling: "취소 — 장바구니 비우는 중", clearing: "취소 — 장바구니 비우는 중", cancel_failed: "취소했지만 장바구니에 남음 — 직접 빼 주세요" },
     cleared: "장바구니 직접 비웠어요",
     smsBtn: "문자로 보내기", smsSent: "주문 문자를 보냈습니다", smsTo: "받는 번호", smsNote: "Crew 전용 번호로 보냅니다. 이 번호로 온 답장은 Crew에서 볼 수 없습니다 — 문의는 연락 버튼으로.", contact: "거래처에 연락", contactNone: "연락처 없음 — 사장님이 Settings에 WhatsApp 링크를 넣어 주세요",
     deliverOn: "받는 날", anyDay: "아무 날", deliverRec: (d: string) => `받는 날 ${d}`,
-    robotBtn: "공급처 장바구니에 담기", robotQueued: "로봇에게 맡겼습니다. 몇 분 안에 장바구니에 담깁니다.", robotOff: "주문 로봇이 꺼져 있는 것 같습니다 — 맡겨 두면 켜질 때 담습니다. 급하면 직접 주문하세요.",
-    robotPlaceBtn: "로봇으로 주문하기", robotPlaceHelp: "이 버튼을 누르면 로봇이 위 물건·수량·메모 그대로 공급처 사이트에서 주문까지 넣습니다. 더 묻지 않습니다. 배달일은 공급처 사이트가 정해 주는 가장 빠른 날입니다. 사이트에서 따로 주문하지 마세요. 문제가 생기면 위쪽 빨간 띠에 안내가 뜹니다.",
-    placingHelp: "로봇이 지금 공급처 사이트에서 주문을 넣고 있습니다. 사이트에서 따로 주문하지 마세요.",
+    robotBtn: "공급처 장바구니에 담기", robotQueued: "주문을 받았습니다. 지금 처리 중입니다.", cartQueued: "받았습니다. 몇 분 안에 공급처 장바구니에 담깁니다 — 아직 주문된 것은 아닙니다.", robotOff: "이 주문은 평소보다 오래 걸릴 수 있습니다 — 아직 주문된 것이 아닙니다. 급하면 직접 주문하세요.",
+    robotPlaceBtn: "주문 확정", robotPlaceHelp: "위 물건·수량·메모를 확인하세요. 확정하면 그대로 주문이 들어갑니다. 더 묻지 않습니다. 배달일은 공급처가 정해 주는 가장 빠른 날입니다. 공급처 사이트에서 따로 주문하지 마세요. 문제가 생기면 위쪽 빨간 띠에 안내가 뜹니다.",
+    placingHelp: "이 주문은 지금 처리 중입니다. 공급처 사이트에서 따로 주문하지 마세요.",
     orderNoLbl: "공급처 주문번호", deliveryLbl: "배달", proofShot: "주문 완료 화면", supTotal: "공급처 합계", crewEst: "Crew 예상", supCancel: "공급처가 이 주문을 취소했어요", supCancelAsk: "공급처가 취소한 이유를 짧게 적어 주세요 (꼭 적어 주세요)",
-    robotHelp: "로봇은 공급처 장바구니까지만 담습니다. 담긴 뒤 사이트에서 장바구니를 확인하고 주문 버튼을 누른 다음, 여기서 '주문 완료'를 눌러 주세요.",
+    robotHelp: "아직 주문된 것이 아닙니다 — 공급처 장바구니까지만 담습니다. 담긴 뒤 사이트에서 장바구니를 확인하고 주문 버튼을 누른 다음, 여기서 '주문 완료'를 눌러 주세요.",
     flagMore: (n: number, u: string) => `지난번(${n} ${u})보다 훨씬 많음`,
     flagCheaper: (name: string, sup: string, per: string) => `같은 묶음에 더 싼 것: ${name} (${sup}) ${per}`, siteDone: "사이트에서 주문했어요", siteHelp: "공급처 사이트에서 직접 주문한 뒤 버튼을 눌러 기록하세요.",
-    cartShot: "로봇이 찍은 장바구니 화면", placed: "사이트에서 주문 완료했어요", placedOk: "주문 완료로 기록했습니다", noteLbl: "메모",
-    needTitle: (n: number) => `조치 필요 — 아직 주문 안 된 것 ${n}건`, needHelp: "해결될 때까지 이 띠가 남습니다.", retry: "다시 로봇에게", cancelBtn: "취소", cancelAsk: "왜 취소하나요? (꼭 적어 주세요)", openSite: "공급처 사이트 열기", robotDown: "주문 로봇이 응답하지 않습니다 — 직접 주문하세요.",
+    cartShot: "장바구니 화면", placed: "사이트에서 주문 완료했어요", placedOk: "주문 완료로 기록했습니다", noteLbl: "메모",
+    needTitle: (n: number) => `조치 필요 — 아직 주문 안 된 것 ${n}건`, needHelp: "해결될 때까지 이 띠가 남습니다.", retry: "다시 시도", cancelBtn: "취소", cancelAsk: "왜 취소하나요? (꼭 적어 주세요)", openSite: "공급처 사이트 열기", robotDown: "이 주문이 처리되지 않고 있습니다 — 직접 주문하세요.",
     autoPlace: "자동 주문 (로봇이 공급처 주문 버튼까지 누름)", autoPlaceHelp: "켜면 Crew에서 주문하면 로봇이 공급처 주문 버튼까지 누릅니다. 이 공급처 대본이 여러 번 문제없이 담은 뒤에 켜세요.",
     robotStaff: "직원에게 로봇 버튼 열기", robotStaffHelp: "꺼져 있으면 로봇 버튼은 사장님에게만 보입니다. 이 공급처의 첫 실제 주문 시험이 통과한 뒤에 켜세요.",
     chk: { pending: "⏳ 인보이스 대기", match: "✅ 일치", diff: "⚠️ 차이 있음", no_items: "❔ 품목 정보 없음", unmatched: "인보이스 없음" } as Record<Check, string>,
@@ -129,19 +129,19 @@ const T = {
     back: "Edit", copy: "Copy & send myself", send: "Send email", sent: "Order emailed", sendFail: "Email failed — the order is kept",
     copyAsk: "Copied. Are you placing this order in Ordermentum or by text?\nOK records it as sent so it can be checked against the invoice.",
     recorded: "Order recorded", copyFail: "Couldn't copy", buildFail: "Couldn't build the order",
-    recent: "Recent orders", st: { email: "Emailed", manual: "Sent manually", sms: "Texted", robot: "Ordered", failed: "Failed", sending: "Sending", queued: "Waiting for robot", working: "Robot adding", placing: "Robot ordering", in_cart: "In cart — press order", cancelled: "Cancelled", cancelling: "Cancelled — robot emptying the cart", clearing: "Cancelled — robot emptying the cart", cancel_failed: "Cancelled, still in the cart — remove it by hand" },
+    recent: "Recent orders", st: { email: "Emailed", manual: "Sent manually", sms: "Texted", robot: "Ordered", failed: "Failed", sending: "Sending", queued: "Processing", working: "Processing", placing: "Processing", in_cart: "In cart — press order", cancelled: "Cancelled", cancelling: "Cancelled — emptying the cart", clearing: "Cancelled — emptying the cart", cancel_failed: "Cancelled, still in the cart — remove it by hand" },
     cleared: "Cart emptied",
     smsBtn: "Send SMS", smsSent: "Order texted", smsTo: "To", smsNote: "Sent from Crew's own number. Replies to it cannot be read in Crew — use Contact supplier for questions.", contact: "Contact supplier", contactNone: "No contact yet — owner: add a WhatsApp link in Settings",
     deliverOn: "Deliver on", anyDay: "Any day", deliverRec: (d: string) => `Deliver ${d}`,
-    robotBtn: "Add to supplier cart", robotQueued: "Handed to the robot. It will be in the cart in a few minutes.", robotOff: "The order robot seems to be off — it will add it when it is back. If urgent, order by hand.",
-    robotPlaceBtn: "Order with the robot", robotPlaceHelp: "Pressing this makes the robot place the order on the supplier's site with exactly the items, amounts and note above — it does not ask again. Delivery is the earliest day their site offers. Do not order on the site yourself. If something goes wrong, the red band at the top will say what to do.",
-    placingHelp: "The robot is placing this order on the supplier's site now. Do not order on the site yourself.",
+    robotBtn: "Add to supplier cart", robotQueued: "Order received. Processing now.", cartQueued: "Received. It will be in the supplier's cart in a few minutes — not ordered yet.", robotOff: "This order may take longer than usual — it is not placed yet. If urgent, order by hand.",
+    robotPlaceBtn: "Confirm order", robotPlaceHelp: "Check the items, amounts and note above. Confirming places the order — it does not ask again. Delivery is the earliest day the supplier offers. Do not order on the supplier's site yourself. If something goes wrong, the red band at the top will say what to do.",
+    placingHelp: "This order is being processed. Do not order on the supplier's site yourself.",
     orderNoLbl: "Supplier order no.", deliveryLbl: "delivery", proofShot: "Order confirmation screen", supTotal: "supplier total", crewEst: "Crew expected", supCancel: "Supplier cancelled this order", supCancelAsk: "Why did the supplier cancel it? (required)",
     robotHelp: "Not ordered yet — this only fills the cart on the supplier's site. Then press order on their site and tap 'Ordered on site' here.",
     flagMore: (n: number, u: string) => `Much more than last time (${n} ${u})`,
     flagCheaper: (name: string, sup: string, per: string) => `Cheaper in this group: ${name} (${sup}) ${per}`, siteDone: "I ordered on the site", siteHelp: "Order on the supplier's site yourself, then tap the button to record it.",
-    cartShot: "Cart screenshot from the robot", placed: "Ordered on site", placedOk: "Marked as ordered", noteLbl: "Note",
-    needTitle: (n: number) => `Action needed — ${n} not ordered yet`, needHelp: "This stays here until it is sorted.", retry: "Try robot again", cancelBtn: "Cancel", cancelAsk: "Why cancel? (required)", openSite: "Open supplier site", robotDown: "The order robot is not answering — order by hand.",
+    cartShot: "Cart screenshot", placed: "Ordered on site", placedOk: "Marked as ordered", noteLbl: "Note",
+    needTitle: (n: number) => `Action needed — ${n} not ordered yet`, needHelp: "This stays here until it is sorted.", retry: "Try again", cancelBtn: "Cancel", cancelAsk: "Why cancel? (required)", openSite: "Open supplier site", robotDown: "This order is not going through — order by hand.",
     autoPlace: "Auto-order (robot presses the supplier's order button)", autoPlaceHelp: "When on, ordering in Crew is the last step. Turn on once this supplier has gone into the cart right several times.",
     robotStaff: "Open the robot button to staff", robotStaffHelp: "When off, only the owner sees the robot button. Turn on after this supplier's first real order went through.",
     chk: { pending: "⏳ Waiting for invoice", match: "✅ Matches", diff: "⚠️ Differences", no_items: "❔ No item details", unmatched: "No invoice" } as Record<Check, string>,
@@ -1006,7 +1006,7 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, isAdmin, mate
   };
   const doRobot = async () => {
     setBusy(true);
-    try { await apiRequest("POST", `/api/ordering/${storeId}/robot`, payload()); done(); toast({ title: t.robotQueued }); onClose(true); }
+    try { await apiRequest("POST", `/api/ordering/${storeId}/robot`, payload()); done(); toast({ title: robotPlaces ? t.robotQueued : t.cartQueued }); onClose(true); }
     catch (e: any) { toast({ title: t.saveFail, description: e?.message, variant: "destructive" }); }
     finally { setBusy(false); }
   };
@@ -1023,19 +1023,26 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, isAdmin, mate
     finally { setBusy(false); }
   };
 
+  const btn = "flex min-h-[48px] w-full items-center justify-center rounded-full px-4 text-[15px] font-semibold disabled:opacity-40";
+  const primary = `${btn} bg-[#ef4444] text-white`, quiet = `${btn} bg-[#f2f2f2] text-[#222222]`;
+  const help = "text-[13px] leading-snug text-[#6a6a6a]", label = "mb-1.5 text-[13px] font-semibold text-[#6a6a6a]", box = "rounded-2xl border-[#dddddd] text-[15px]";
+  const Warn = ({ children, ...rest }: { children: React.ReactNode; "data-testid"?: string }) =>
+    <p className="flex gap-1.5 text-[13px] font-medium leading-snug text-[#633806]" {...rest}><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{children}</p>;
+  const spin = busy && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />;
+
   return (
     <Dialog open onOpenChange={o => { if (!o && !busy) onClose(); }}>
-      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
-        <DialogHeader><DialogTitle>{t.dlgTitle(block.supplierName)}</DialogTitle></DialogHeader>
+      <DialogContent className="max-h-[90vh] w-[calc(100%-24px)] max-w-lg gap-4 overflow-y-auto rounded-[20px] border-0 bg-white p-5 text-[#222222] sm:rounded-[20px] sm:p-6" style={{ boxShadow: CARD_SHADOW }}>
+        <DialogHeader><DialogTitle className="pr-6 text-left text-[20px] font-semibold leading-tight tracking-tight">{t.dlgTitle(block.supplierName)}</DialogTitle></DialogHeader>
         {!preview ? (
           <div className="space-y-3">
-            <p className="text-xs text-muted-foreground">{t.dlgHelp}</p>
-            <div className="divide-y rounded-md border">
+            <p className={help}>{t.dlgHelp}</p>
+            <div className="divide-y divide-[#ebebeb] rounded-2xl bg-[#f7f7f7] px-2">
               {block.items.map(i => (
-                <label key={i.productId} className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm">
+                <label key={i.productId} className="flex items-center justify-between gap-2 px-2 py-2 text-[15px]">
                   <span className="min-w-0">{i.name}</span>
                   <span className="flex items-center gap-1.5 shrink-0">
-                    <Input className="h-9 w-20 text-right" inputMode="decimal" value={qty[i.productId] ?? ""}
+                    <Input className="h-11 w-20 rounded-xl bg-white text-right text-[15px]" inputMode="decimal" value={qty[i.productId] ?? ""}
                       onChange={e => { setQty(q => ({ ...q, [i.productId]: e.target.value })); setPreview(null); }} data-testid={`input-order-qty-${i.productId}`} />
                     <span className="w-10 text-xs text-muted-foreground">{i.unit || "EA"}</span>
                     {i.staffPer ? <span className="text-xs text-muted-foreground">{toSupplier(i, qty[i.productId] ?? "")}</span> : null}
@@ -1044,16 +1051,16 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, isAdmin, mate
               ))}
             </div>
             <div>
-              <p className="text-xs mb-1">{t.note}</p>
-              <Textarea rows={2} value={note} onChange={e => { setNote(e.target.value); setPreview(null); }} placeholder="e.g. Please deliver before 10am Friday" />
+              <p className={label}>{t.note}</p>
+              <Textarea rows={2} className={box} value={note} onChange={e => { setNote(e.target.value); setPreview(null); }} placeholder="e.g. Please deliver before 10am Friday" />
             </div>
           </div>
         ) : isWeb || isEmail ? (() => {
           const lines = block.items.map(i => ({ i, q: effQty(i, qty[i.productId] || 0) })).filter(l => l.q > 0);
           const noPrice = lines.filter(l => l.i.price == null).length;
           return (
-            <div className="space-y-2 text-sm">
-              <div className="divide-y rounded-md border">
+            <div className="space-y-3 text-[15px]">
+              <div className="divide-y divide-[#ebebeb] rounded-2xl bg-[#f7f7f7] px-2">
                 {lines.map(({ i, q }) => {
                   // the owner's own pick is never called "cheaper elsewhere"
                   const isPick = mates.some(m => m.groupName === i.groupName && m.pickedOther?.supplier === block.supplierName && [i.name, i.officialName].includes(m.pickedOther.name));
@@ -1064,102 +1071,89 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, isAdmin, mate
                     cheap ? t.flagCheaper(cheap.name, cheap.supplier, unitPriceLabel(cheap.price, cheap.pack, t.each) ?? "") : null,
                   ].filter(Boolean);
                   return (
-                    <div key={i.productId} className="flex items-start gap-2 px-2 py-2" data-testid={`row-check-${i.productId}`}>
-                      <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-muted/40">
+                    <div key={i.productId} className="flex items-start gap-3 px-2 py-3" data-testid={`row-check-${i.productId}`}>
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white">
                         {i.photoUrl && <img src={i.photoUrl} alt="" loading="lazy" className="h-full w-full object-cover" />}
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="leading-snug">{i.name}</p>
-                        {flags.map(f => <p key={f} className="text-[11px] font-medium leading-snug text-amber-700 dark:text-amber-300">⚠ {f}</p>)}
+                        {flags.map(f => <Warn key={f}>{f}</Warn>)}
                       </div>
                       <div className="shrink-0 text-right">
-                        <p className="font-medium">{q} {itemUnit(i)}</p>
-                        {i.staffPer ? <p className="text-[11px] text-muted-foreground">{toSupplier(i, String(q))}</p> : null}
-                        <p className="text-[11px] text-muted-foreground">{i.price == null ? "—" : `${i.staffPer ? "≈" : ""}$${(q * i.price).toFixed(2)}`}</p>
+                        <p className="font-semibold">{q} {itemUnit(i)}</p>
+                        {i.staffPer ? <p className="text-[13px] text-[#6a6a6a]">{toSupplier(i, String(q))}</p> : null}
+                        <p className="text-[13px] text-[#6a6a6a]">{i.price == null ? "—" : `${i.staffPer ? "≈" : ""}$${(q * i.price).toFixed(2)}`}</p>
                       </div>
                     </div>
                   );
                 })}
               </div>
-              <p className="flex justify-between px-2 font-medium" data-testid="text-order-total"><span>{t.estTotal}</span><span>≈ ${lines.reduce((s, l) => s + l.q * (l.i.price ?? 0), 0).toFixed(2)}</span></p>
-              {noPrice > 0 && <p className="px-2 text-[11px] text-muted-foreground">{t.noPrice(noPrice)}</p>}
+              <p className="flex justify-between px-2 text-[16px] font-semibold" data-testid="text-order-total"><span>{t.estTotal}</span><span>≈ ${lines.reduce((s, l) => s + l.q * (l.i.price ?? 0), 0).toFixed(2)}</span></p>
+              {noPrice > 0 && <p className={`px-2 ${help}`}>{t.noPrice(noPrice)}</p>}
               <div>
-                <p className="text-xs mb-1">{t.note}</p>
-                <Textarea rows={2} value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. Please deliver before 10am Friday" data-testid="input-order-note" />
+                <p className={label}>{t.note}</p>
+                <Textarea rows={2} className={box} value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. Please deliver before 10am Friday" data-testid="input-order-note" />
               </div>
-              {isEmail ? <p className="text-[11px] text-muted-foreground" data-testid="text-order-email-to">{preview.to ? t.emailTo(preview.to) : <span className="text-destructive">{t.noTo}</span>}</p>
-                : <p className="text-[11px] text-muted-foreground">{robotPlaces ? t.robotPlaceHelp : block.robot ? t.robotHelp : t.siteHelp}</p>}
-              {block.robot && !robotOnline && <p className="text-[11px] text-amber-700 dark:text-amber-300">{t.robotOff}</p>}
-              {isEmail ? isAdmin && <button type="button" className="text-[11px] text-muted-foreground underline" disabled={busy} onClick={doTest} data-testid="button-order-test-email">{t.testMail}</button>
-                : <button type="button" className="text-[11px] text-muted-foreground underline" disabled={busy} onClick={copy} data-testid="button-order-copy">{t.copy}</button>}
+              {isEmail ? <p className={help} data-testid="text-order-email-to">{preview.to ? t.emailTo(preview.to) : <span className="text-[#c13515]">{t.noTo}</span>}</p>
+                : <p className={help}>{robotPlaces ? t.robotPlaceHelp : block.robot ? t.robotHelp : t.siteHelp}</p>}
+              {block.robot && !robotOnline && <Warn>{t.robotOff}</Warn>}
             </div>
           );
         })() : (
-          <div className="space-y-2 text-sm">
+          <div className="space-y-3 text-[15px]">
             {block.items.filter(i => i.pickedOther && effQty(i, qty[i.productId] || 0) > 0).map(i =>
-              <p key={i.productId} className="text-[11px] font-medium leading-snug text-amber-700 dark:text-amber-300" data-testid={`text-check-picked-other-${i.productId}`}>⚠ {i.name}: {pickNote(i, t.each, t.pickedOther)}</p>)}
-            {isSms ? <p><span className="text-muted-foreground">{t.smsTo}:</span> {preview.to}</p>
-              : !block.robot && <p><span className="text-muted-foreground">{t.to}:</span> {preview.to ?? <span className="text-destructive">{t.noTo}</span>}</p>}
-            {!isSms && <p><span className="text-muted-foreground">{t.subject}:</span> {preview.subject}</p>}
-            <pre className="whitespace-pre-wrap rounded-md border bg-muted/30 p-3 text-xs font-sans">{preview.body}</pre>
-            {!block.robot && <p className="text-[11px] text-muted-foreground">{isSms ? t.smsNote : t.fromNote}</p>}
+              <Warn key={i.productId} data-testid={`text-check-picked-other-${i.productId}`}>{i.name}: {pickNote(i, t.each, t.pickedOther)}</Warn>)}
+            {isSms ? <p><span className="text-[#6a6a6a]">{t.smsTo}:</span> {preview.to}</p>
+              : !block.robot && <p><span className="text-[#6a6a6a]">{t.to}:</span> {preview.to ?? <span className="text-[#c13515]">{t.noTo}</span>}</p>}
+            {!isSms && <p><span className="text-[#6a6a6a]">{t.subject}:</span> {preview.subject}</p>}
+            <pre className="whitespace-pre-wrap rounded-2xl bg-[#f7f7f7] p-4 font-sans text-[14px] leading-relaxed">{preview.body}</pre>
+            {!block.robot && <p className={help}>{isSms ? t.smsNote : t.fromNote}</p>}
             <div>
-              <p className="text-xs mb-1">{t.note}</p>
-              <Textarea rows={2} value={note} onChange={e => setNote(e.target.value)} onBlur={() => { if (preview) doPreview(); }} placeholder="e.g. Please deliver before 10am Friday" data-testid="input-order-note" />
+              <p className={label}>{t.note}</p>
+              <Textarea rows={2} className={box} value={note} onChange={e => setNote(e.target.value)} onBlur={() => { if (preview) doPreview(); }} placeholder="e.g. Please deliver before 10am Friday" data-testid="input-order-note" />
             </div>
-            {block.robot && <p className="text-[11px] text-muted-foreground">{t.robotHelp}</p>}
-            {block.robot && !robotOnline && <p className="text-[11px] text-amber-700 dark:text-amber-300">{t.robotOff}</p>}
+            {block.robot && <p className={help}>{t.robotHelp}</p>}
+            {block.robot && !robotOnline && <Warn>{t.robotOff}</Warn>}
           </div>
         )}
         {preview && under && block.minOrder
-          ? <p className="rounded-md border border-destructive bg-destructive/10 px-3 py-2 text-sm font-medium text-destructive" role="alert" data-testid="text-min-order-block">⛔ {t.minBlock(block.supplierName, usd(block.minOrder), `$${mo.incl.toFixed(2)}`, `$${mo.ex.toFixed(2)}`, `$${mo.short.toFixed(2)}`)}</p>
+          ? <p className="flex gap-2 rounded-2xl bg-[#FBE9E7] px-4 py-3 text-[14px] font-medium leading-snug text-[#c13515]" role="alert" data-testid="text-min-order-block"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{t.minBlock(block.supplierName, usd(block.minOrder), `$${mo.incl.toFixed(2)}`, `$${mo.ex.toFixed(2)}`, `$${mo.short.toFixed(2)}`)}</p>
           : preview && <MinOrderNote t={t} b={block} mo={mo} />}
         {preview && (
           <div className="min-w-0" data-testid="block-deliver-on">
-            <p className="mb-1.5 text-xs">{t.deliverOn}</p>
+            <p className={label}>{t.deliverOn}</p>
             <div className="flex gap-1.5 overflow-x-auto pb-1">
               {[null, ...days].map(d => {
                 const on = d === deliverOn;
                 // a text shown above is rebuilt so it reads what will be sent
                 const pick = () => { if (on) return; setDeliverOn(d); if (!(isWeb || isEmail)) doPreview(d); };
                 return <button key={d ?? "any"} type="button" aria-pressed={on} disabled={busy} onClick={pick} data-testid={`chip-deliver-${d ?? "any"}`}
-                  className={`h-10 shrink-0 whitespace-nowrap rounded-full px-3.5 text-[13px] font-semibold ${on ? "bg-[#222222] text-white" : "border border-[#dddddd] bg-white text-[#222222]"}`}>{d ? dayLabel(d) : t.anyDay}</button>;
+                  className={`h-11 shrink-0 whitespace-nowrap rounded-full px-4 text-[14px] font-semibold ${on ? "bg-[#222222] text-white" : "border border-[#dddddd] bg-white text-[#222222]"}`}>{d ? dayLabel(d) : t.anyDay}</button>;
               })}
             </div>
           </div>
         )}
-        <DialogFooter className="gap-2">
+        {/* the lighter buttons first, the one red action last — within thumb reach on a phone */}
+        <div className="flex flex-col gap-2.5">
           {!preview ? (
             <>
-              <Button variant="outline" disabled={busy} onClick={() => onClose()}>{t.cancel}</Button>
-              <Button disabled={busy || bad || count === 0} onClick={() => doPreview()} data-testid="button-order-preview">
-                {busy && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />}{t.preview(count)}
-              </Button>
+              <button type="button" className={quiet} disabled={busy} onClick={() => onClose()}>{t.cancel}</button>
+              <button type="button" className={primary} disabled={busy || bad || count === 0} onClick={() => doPreview()} data-testid="button-order-preview">{spin}{t.preview(count)}</button>
             </>
           ) : (
             <>
-              <Button variant="outline" disabled={busy} onClick={() => setPreview(null)}>{t.back}</Button>
-              {!isWeb && <Button variant="outline" disabled={busy} onClick={copy} data-testid="button-order-copy">{t.copy}</Button>}
-              {isWeb && !block.robot ? (
-                <Button disabled={busy || under} onClick={record} data-testid="button-order-site-done">
-                  {busy && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />}{t.siteDone}
-                </Button>
-              ) : isSms ? (
-                <Button disabled={busy || under || !preview.to} onClick={doSms} data-testid="button-order-sms">
-                  {busy && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />}{t.smsBtn}
-                </Button>
-              ) : block.robot ? (
-                <Button disabled={busy || under} onClick={doRobot} data-testid="button-order-robot">
-                  {busy && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />}{robotPlaces ? t.robotPlaceBtn : t.robotBtn}
-                </Button>
-              ) : (
-                <Button disabled={busy || under || !preview.to} onClick={doSend} data-testid="button-order-send">
-                  {busy && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />}{t.send}
-                </Button>
-              )}
+              <div className="flex gap-2.5">
+                <button type="button" className={`${quiet} basis-1/3`} disabled={busy} onClick={() => setPreview(null)}>{t.back}</button>
+                <button type="button" className={`${quiet} basis-2/3 whitespace-nowrap`} disabled={busy} onClick={copy} data-testid="button-order-copy">{t.copy}</button>
+              </div>
+              {isEmail && isAdmin && <button type="button" className={quiet} disabled={busy} onClick={doTest} data-testid="button-order-test-email">{t.testMail}</button>}
+              {isWeb && !block.robot ? <button type="button" className={primary} disabled={busy || under} onClick={record} data-testid="button-order-site-done">{spin}{t.siteDone}</button>
+                : isSms ? <button type="button" className={primary} disabled={busy || under || !preview.to} onClick={doSms} data-testid="button-order-sms">{spin}{t.smsBtn}</button>
+                : block.robot ? <button type="button" className={primary} disabled={busy || under} onClick={doRobot} data-testid="button-order-robot">{spin}{robotPlaces ? t.robotPlaceBtn : t.robotBtn}</button>
+                : <button type="button" className={primary} disabled={busy || under || !preview.to} onClick={doSend} data-testid="button-order-send">{spin}{t.send}</button>}
             </>
           )}
-        </DialogFooter>
+        </div>
       </DialogContent>
     </Dialog>
   );

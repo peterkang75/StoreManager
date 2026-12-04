@@ -410,7 +410,7 @@ const ALERT_EVERY_MIN = 30;
 export async function queueRobotOrder(storeId: string, supplierId: string, lines: OrderLineInput[], note: string | null, senderId: string | null, owner = false, deliverOn: string | null = null) {
   const [how] = ((await db.execute(sql`SELECT order_method, order_target, robot_staff FROM ordering_supplier_settings WHERE store_id = ${storeId} AND supplier_id = ${supplierId}`)) as any).rows;
   const site = how?.order_method === "website" ? (owner ? robotSiteOf(how.order_target) : robotSiteFor(how.order_target, !!how.robot_staff)) : null; // the owner may try a script before staff get it
-  if (!site) throw new Error("The order robot can't order from this supplier's website yet");
+  if (!site) throw new Error("Crew can't order from this supplier's website yet");
   const mail = await buildOrderEmail(storeId, supplierId, lines, note, senderId, deliverOn, false); // the robot picks the day on the site
   const noCode = mail.items.filter(i => !i.sku?.trim());
   if (noCode.length) throw new Error(`No supplier code for: ${noCode.map(i => i.name).join(", ")}`);
