@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { AlertTriangle, ArrowLeft, Calculator, Camera, ChevronDown, ChevronRight, Loader2, Mail, Minus, Phone, Plus, Receipt, Send, Settings as SettingsIcon, ShoppingCart } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Calculator, CalendarDays, Camera, ChevronDown, ChevronRight, Loader2, Mail, Minus, Phone, Plus, Receipt, Send, Settings as SettingsIcon, ShoppingCart } from "lucide-react";
 import { SiWhatsapp } from "react-icons/si";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
@@ -27,7 +27,7 @@ type Item = {
 export type SupplierBlock = { supplierId: string; supplierName: string; shortName?: string | null; about?: string | null; prevFromCrew?: boolean; lastCrewOrder?: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; prevOrderDate: string | null; items: Item[] };
 type Check = "pending" | "match" | "diff" | "no_items" | "unmatched";
 type CheckLine = { name: string; nick?: string | null; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null; productId?: string; fill?: number | null };
-export type SentOrder = { deliverOn?: string | null; stop?: OrderStop | null; id: string; supplierId: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "placing" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot" | "sms"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null; supplierOrderNo: string | null; supplierDelivery: string | null; supplierTotal?: number | null; crewEstimate?: number | null; placedShot: string | null;
+export type SentOrder = { deliverOn?: string | null; stop?: OrderStop | null; /** the owner recorded that the supplier moved the delivery day; was = the day their site gave */ deliveryChange?: { was: string | null; by: string; at: string } | null; id: string; supplierId: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "placing" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot" | "sms"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null; supplierOrderNo: string | null; supplierDelivery: string | null; supplierTotal?: number | null; crewEstimate?: number | null; placedShot: string | null;
   sentAt: string | null; createdAt: string; sentByName: string | null; check: Check; lines: CheckLine[];
   invoice: { id: string; number: string; date: string; amount?: number; mode: "auto" | "manual" } | null };
 export type Sheet = { season: "TERM" | "HOLIDAY"; weekStart: string; today: string; orderName: string | null; suppliers: SupplierBlock[]; robotSeenAt: string | null; perms: { canOrder: boolean; canSetUsage: boolean } };
@@ -90,6 +90,7 @@ const T = {
     robotBtn: "공급처 장바구니에 담기", robotQueued: "주문을 받았습니다. 지금 처리 중입니다.", cartQueued: "받았습니다. 몇 분 안에 공급처 장바구니에 담깁니다 — 아직 주문된 것은 아닙니다.", robotOff: "이 주문은 평소보다 오래 걸릴 수 있습니다 — 아직 주문된 것이 아닙니다. 급하면 직접 주문하세요.",
     robotPlaceBtn: "주문 확정", robotPlaceHelp: "위 물건·수량·메모를 확인하세요. 확정하면 그대로 주문이 들어갑니다. 더 묻지 않습니다. 공급처 사이트에서 따로 주문하지 마세요.",
     placingHelp: "이 주문은 지금 처리 중입니다. 공급처 사이트에서 따로 주문하지 마세요.",
+    dayChanged: "사장님이 변경", dayChangeBtn: "공급처가 배달일을 바꿨어요", daySave: "저장", dayOk: "배달일을 바꿔 적었어요", dayWas: (d: string) => `주문 때 공급처 날짜 ${d}`,
     orderNoLbl: "공급처 주문번호", deliveryLbl: "배달", proofShot: "주문 완료 화면", supTotal: "공급처 합계", crewEst: "Crew 예상", supCancel: "공급처가 이 주문을 취소했어요", supCancelAsk: "공급처가 취소한 이유를 짧게 적어 주세요 (꼭 적어 주세요)",
     robotHelp: "아직 주문된 것이 아닙니다 — 공급처 장바구니까지만 담습니다. 담긴 뒤 사이트에서 장바구니를 확인하고 주문 버튼을 누른 다음, 여기서 '주문 완료'를 눌러 주세요.",
     flagMore: (n: number, u: string) => `지난번(${n} ${u})보다 훨씬 많음`,
@@ -137,6 +138,7 @@ const T = {
     robotBtn: "Add to supplier cart", robotQueued: "Order received. Processing now.", cartQueued: "Received. It will be in the supplier's cart in a few minutes — not ordered yet.", robotOff: "This order may take longer than usual — it is not placed yet. If urgent, order by hand.",
     robotPlaceBtn: "Confirm order", robotPlaceHelp: "Check the items, amounts and note above. Confirming places the order — it does not ask again. Do not order on the supplier's site yourself.",
     placingHelp: "This order is being processed. Do not order on the supplier's site yourself.",
+    dayChanged: "changed by owner", dayChangeBtn: "Supplier changed the delivery day", daySave: "Save", dayOk: "Delivery day recorded", dayWas: (d: string) => `their site said ${d} when ordered`,
     orderNoLbl: "Supplier order no.", deliveryLbl: "delivery", proofShot: "Order confirmation screen", supTotal: "supplier total", crewEst: "Crew expected", supCancel: "Supplier cancelled this order", supCancelAsk: "Why did the supplier cancel it? (required)",
     robotHelp: "Not ordered yet — this only fills the cart on the supplier's site. Then press order on their site and tap 'Ordered on site' here.",
     flagMore: (n: number, u: string) => `Much more than last time (${n} ${u})`,
@@ -1388,7 +1390,8 @@ function RecentOrders({ storeId, lang, isAdmin }: { storeId: string; lang: Lang;
               </div>
               {o.invoice && <p className="text-xs text-muted-foreground mt-0.5">{t.invoiceLbl} {o.invoice.number} · {o.invoice.date}{o.invoice.amount != null ? ` · $${o.invoice.amount.toFixed(2)}` : ""} · {o.invoice.mode === "manual" ? t.manualLbl : t.autoLbl}</p>}
               {o.deliverOn && <p className="text-xs text-muted-foreground mt-0.5" data-testid={`text-deliver-on-${o.id}`}>{t.deliverRec(dayLabel(o.deliverOn))}</p>}
-              {o.supplierOrderNo && <p className="text-xs text-muted-foreground mt-0.5" data-testid={`text-supplier-order-no-${o.id}`}>{t.orderNoLbl} {o.supplierOrderNo}{o.supplierDelivery ? ` · ${t.deliveryLbl} ${o.supplierDelivery}` : ""}{o.supplierTotal != null ? ` · ${t.supTotal} $${o.supplierTotal.toFixed(2)}${o.crewEstimate != null ? ` (${t.crewEst} $${o.crewEstimate.toFixed(2)}${Math.abs(o.supplierTotal - o.crewEstimate) >= 0.01 ? `, ${o.supplierTotal > o.crewEstimate ? "+" : "−"}$${Math.abs(o.supplierTotal - o.crewEstimate).toFixed(2)}` : ""})` : ""}` : ""}</p>}
+              {o.supplierOrderNo && <p className="text-xs text-muted-foreground mt-0.5" data-testid={`text-supplier-order-no-${o.id}`}>{t.orderNoLbl} {o.supplierOrderNo}{o.supplierDelivery ? ` · ${t.deliveryLbl} ${showDay(o.supplierDelivery)}${o.deliveryChange ? ` · ${t.dayChanged}` : ""}` : ""}{o.supplierTotal != null ? ` · ${t.supTotal} $${o.supplierTotal.toFixed(2)}${o.crewEstimate != null ? ` (${t.crewEst} $${o.crewEstimate.toFixed(2)}${Math.abs(o.supplierTotal - o.crewEstimate) >= 0.01 ? `, ${o.supplierTotal > o.crewEstimate ? "+" : "−"}$${Math.abs(o.supplierTotal - o.crewEstimate).toFixed(2)}` : ""})` : ""}` : ""}</p>}
+              {!o.supplierOrderNo && o.deliveryChange && o.supplierDelivery && <p className="text-xs text-muted-foreground mt-0.5" data-testid={`text-delivery-changed-${o.id}`}>{t.deliveryLbl} {showDay(o.supplierDelivery)} · {t.dayChanged}</p>}
               {o.error && <p className="text-xs text-destructive mt-0.5">{o.error}</p>}
             </button>
             {open === o.id && <OrderCheckDetail storeId={storeId} order={o} lang={lang} isAdmin={isAdmin} />}
@@ -1412,6 +1415,7 @@ function OrderCheckDetail({ storeId, order: o, lang, isAdmin }: { storeId: strin
       {o.placedShot && <a href={o.placedShot} target="_blank" rel="noreferrer" className="ml-3 text-xs underline">{t.proofShot}</a>}
       {o.channel === "robot" && (o.status === "in_cart" || o.status === "failed" || o.status === "cancel_failed") && <ResolveButtons storeId={storeId} order={o} lang={lang} isAdmin={isAdmin} />}
       {o.status === "sent" && o.check === "pending" && <p className="text-xs text-muted-foreground">{t.pendingHelp}</p>}
+      {isAdmin && o.status === "sent" && <DeliveryDayChange storeId={storeId} order={o} t={t} />}
       {/* no "Supplier cancelled this order" button (owner, 2026-12-03: it almost never happens and a mis-press cancels a real order); the server action and wording stay for when it is wanted again */}
       {o.check === "no_items" && <p className="text-xs text-muted-foreground">{t.noItemsHelp}</p>}
       <div className="overflow-x-auto">
@@ -1504,6 +1508,31 @@ function OrderRecord({ storeId, order: o, lang, isAdmin, tint }: { storeId: stri
           {o.placedShot && <a href={o.placedShot} target="_blank" rel="noreferrer" className={pill} aria-label={t.proofShot} data-testid={`link-proof-shot-${o.id}`}><Receipt className="h-4 w-4" />{m.proof}</a>}
         </p>
       )}
+    </div>
+  );
+}
+
+/** A site's own day text is shown as it came; a day Crew holds as YYYY-MM-DD reads "Mon 7 Dec". */
+const showDay = (d: string) => (/^\d{4}-\d{2}-\d{2}$/.test(d) ? dayLabel(d) : d);
+
+/** Owner only: the supplier moved this placed order's delivery day (asked by message or phone). Crew's record only — nothing happens on the supplier's site. */
+function DeliveryDayChange({ storeId, order: o, t }: { storeId: string; order: SentOrder; t: (typeof T)[Lang] }) {
+  const { toast } = useToast();
+  const [open, setOpen] = useState(false), [day, setDay] = useState(""), [busy, setBusy] = useState(false);
+  const save = async () => {
+    setBusy(true);
+    try { await apiRequest("PUT", `/api/ordering/${storeId}/orders/${o.id}/delivery-day`, { day }); queryClient.invalidateQueries({ queryKey: [`/api/ordering/${storeId}/orders`] }); toast({ title: t.dayOk }); setOpen(false); }
+    catch (e: any) { toast({ title: t.saveFail, description: e?.message, variant: "destructive" }); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className="space-y-2">
+      {o.deliveryChange?.was && <p className="text-xs text-muted-foreground">{t.dayWas(showDay(o.deliveryChange.was))}</p>}
+      {!open ? <button type="button" className={`${BTN_QUIET} gap-2 sm:max-w-sm`} onClick={() => setOpen(true)} data-testid={`button-delivery-day-${o.id}`}><CalendarDays className="h-4 w-4" />{t.dayChangeBtn}</button>
+        : <div className="flex items-center gap-2 sm:max-w-sm">
+            <input type="date" value={day} onChange={e => setDay(e.target.value)} aria-label={t.dayChangeBtn} className="h-11 min-w-0 flex-1 rounded-full border border-[#dddddd] px-4 text-[14px]" data-testid={`input-delivery-day-${o.id}`} />
+            <button type="button" disabled={!day || busy} className={`${BTN_QUIET} w-auto shrink-0 px-5 disabled:opacity-50`} onClick={save} data-testid={`button-delivery-day-save-${o.id}`}>{t.daySave}</button>
+          </div>}
     </div>
   );
 }

@@ -511,3 +511,14 @@ node run.mjs try <site> CODE=QTY # Crew 없이 담아 보기
 - 버튼 뒤에 멈췄지만 스크립트가 "확실히 주문 안 됨"을 아는 경우(주소 창, 날짜 화면, 날짜 전의 모르는 창)는 자동 확인을 기다리지 않고 바로 `failed`로 돌아온다. 문구는 고칠 사람에 따라 "Try again" 또는 "The owner has been told."
 
 **남은 것**: 주소 창 뒤의 날짜 달력과 "Is … correct?"는 아직 실제로 열린 적이 없다. 주소 창 시험은 임시로 돌려 통과했고 정식 시험 파일에는 아직 없다. 버튼을 누르기 직전에 주문 기록을 한 번 읽어 두면 "버튼 뒤 처음 본 옛 주문" 구멍이 닫힌다(Pearl은 지금 맨 윗줄 번호만 본다).
+
+---
+
+## 30. 사장님 전용 "공급처가 배달일을 바꿨어요" + 주문 직후 읽기 한도 (2026-12-04 밤, 사장님 "둘다해")
+
+- **배달일 변경 기록**: 주문됨(`sent`) 상태의 주문(채널 무관)에서 사장님만. `PUT /api/ordering/:storeId/orders/:orderId/delivery-day { day: "YYYY-MM-DD" }` — 서버에서 ADMIN 확인. **Crew 기록만 바꾼다. 공급처 사이트에는 아무것도 하지 않는다.**
+  - `supplier_delivery` = 새 날짜, `delivery_change` = `{ was, by, at }` (`was` = 주문 때 사이트가 준 날, 두 번 바꿔도 처음 값 유지). 주문 목록에는 `deliveryChange`로 나간다.
+  - 화면(`Ordering.tsx`): 주문 카드에 "delivery Mon 7 Dec · changed by owner", 카드를 펼치면 달력 아이콘의 회색 알약 버튼 → 날짜 칸 + Save.
+  - 첫 사용 예정: Pearl PSF_69728(사이트 5일 → 사장님이 Pearl에 7일로 요청, Pearl 확인 뒤 사장님이 직접 누름).
+- **주문 직후 읽기**: 하루 8번 한도에서 `after-order` 읽기를 뺐다. 12월 4일 밤 앞 주문의 연속 읽기가 한도를 다 써서, 실제로 들어간 주문(6bec282d)이 한 번도 안 읽힌 채 남았었다. 주문 직후 읽기는 주문이 정리되거나 사람에게 넘어가면 스스로 끝난다.
+- 참고: "Supplier cancelled this order" 버튼은 12월 3일에 사장님 지시로 화면에서 빠져 있다(서버 동작만 남음).

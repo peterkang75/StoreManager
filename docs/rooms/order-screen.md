@@ -342,3 +342,14 @@
 - 직원 단위: `shared/orderUnits.ts` + `.check.ts` / 포장 크기: `shared/packSize.ts`([상품] 방과 공유)
 - 표: `ordering_usage`, `ordering_supplier_settings`(order_days=배달 요일, place_days=주문 요일, 주문 방식), `ordering_stock`, `ordering_pins`, `purchase_orders`, `purchase_order_lines` — `shared/schema.ts` 579줄~, 추가 칸은 `server/bootstrap-migrations.ts`
 - 권한 줄: `server/bootstrap-migrations.ts` 438줄 ('Ordering – Settings')
+
+---
+
+## 주문 로봇 작업방이 남긴 메모 (2026-12-04 밤) — `Ordering.tsx`에 작은 추가
+
+사장님 승인("둘다해")으로 주문 로봇 작업방이 이 방 파일에 아래만 넣었다. 모양은 기존 것을 따랐고(회색 알약 `BTN_QUIET`, lucide `CalendarDays`), 다듬는 것은 이 방 몫.
+
+- `DeliveryDayChange` (펼친 주문 카드, 사장님 + `sent` 주문만): "Supplier changed the delivery day" 버튼 → `<input type="date">` + Save → `PUT /api/ordering/:storeId/orders/:orderId/delivery-day { day }`.
+- 주문 카드의 배달일 표시: `showDay()`로 `YYYY-MM-DD`는 "Mon 7 Dec"처럼, 바뀐 날이면 뒤에 "· changed by owner". 주문 목록 항목에 `deliveryChange { was, by, at }`가 새로 온다.
+- **안 건드린 것**: `OrderWait.tsx`의 완료 화면 "Delivery" 줄은 `supplierDelivery`를 그대로 보여 준다. 사장님이 바꾼 날은 `YYYY-MM-DD`로 저장되니, 거기서도 `dayLabel`로 보여 주려면 이 방에서 고칠 것.
+- 주문 목록에 같이 새로 오는 것: `stop`(멈춘 이유 자료), `leftOut`([{code, name}] — 품절로 빠진 줄). 설명은 docs/rooms/order-robot.md §28.
