@@ -608,7 +608,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
       })()}
       {waitId && sheet && (() => {
         const sup = sheet.suppliers.find(b => b.supplierId === waitOrder?.supplierId);
-        return <OrderWait order={waitOrder} storeName={sheet.orderName || stores.find(x => x.id === storeId)?.name || ""} supplierName={sup?.shortName || sup?.supplierName || waitOrder?.supplierName || ""}
+        return <OrderWait order={waitOrder} priceOf={id => sup?.items.find(i => i.productId === id)?.price} nameOf={id => sup?.items.find(i => i.productId === id)?.name} storeName={sheet.orderName || stores.find(x => x.id === storeId)?.name || ""} supplierName={sup?.shortName || sup?.supplierName || waitOrder?.supplierName || ""}
           online={!!sheet.robotSeenAt && Date.now() - Date.parse(sheet.robotSeenAt) < 5 * 60_000} isAdmin={isAdmin} busy={waitBusy}
           onDone={() => setWait(null)} onLeave={() => setWait(null)} onRetry={d => waitAct("retry", d)} onCancel={() => waitAct("cancel")} />;
       })()}
@@ -1239,7 +1239,8 @@ export function SupplierMark({ id, name }: { id: string; name: string }) {
 // Phone order rows — the dot says where an order stands: green = paired with its invoice, amber = sent or under way,
 // red = did not go through, grey = cancelled.
 const orderDot = (o: SentOrder) => (o.status === "failed" || o.status === "cancel_failed" ? "#ef4444" : o.status === "cancelled" ? "#b0b0b0" : o.status === "sent" && o.invoice ? "#16a34a" : "#f59e0b");
-const orderAmount = (o: SentOrder) => o.invoice?.amount ?? o.supplierTotal ?? o.crewEstimate ?? null; // prices reach the owner only
+// the supplier's cart figure counts only when Crew could price every line (crewEstimate null = a by-weight or unpriced line: the site figure is nominal)
+const orderAmount = (o: SentOrder) => o.invoice?.amount ?? (o.crewEstimate != null ? o.supplierTotal ?? o.crewEstimate : null); // prices reach the owner only
 function HistRow({ dot, title, sub, amount, onClick, testId }: { dot: string; title: string; sub: string; amount: number | null | undefined; onClick: () => void; testId: string }) {
   return (
     <button type="button" className="flex w-full items-center gap-3 py-2.5 text-left" onClick={onClick} data-testid={testId}>

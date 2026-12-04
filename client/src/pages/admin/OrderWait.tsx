@@ -38,6 +38,17 @@ const BTN = "flex min-h-[52px] w-full items-center justify-center rounded-full p
 const RED = `${BTN} bg-[#ef4444] text-white`, QUIET = `${BTN} bg-[#f2f2f2] text-[#222222]`;
 const money = (n: number) => `$${n.toFixed(2)}`;
 
+/** What the sheet said the order would cost: staff amount × the sheet's price, line by line; null when a line is not on the sheet or has no price. */
+export function sheetEstimate(lines: { productId?: string; fill?: number | null; flags: string[] }[], priceOf: (id: string) => number | null | undefined): number | null {
+  let sum = 0;
+  for (const l of lines.filter(x => !x.flags.includes("extra"))) {
+    const p = l.productId ? priceOf(l.productId) : null;
+    if (p == null || l.fill == null) return null;
+    sum += p * l.fill;
+  }
+  return sum;
+}
+
 export type WaitFace = "waiting" | "success" | "problem";
 /** Which face an order shows. Cancelled orders have no face — the screen closes. */
 export function waitFace(o: Pick<SentOrder, "status" | "error"> | undefined): WaitFace | null {
@@ -48,8 +59,8 @@ export function waitFace(o: Pick<SentOrder, "status" | "error"> | undefined): Wa
   return "problem";
 }
 
-export function OrderWait({ order: o, storeName, supplierName, online, isAdmin, busy, onDone, onLeave, onRetry, onCancel }: {
-  order: (SentOrder & { stop?: OrderStop | null }) | undefined; storeName: string; supplierName: string; online: boolean; isAdmin: boolean; busy: boolean;
+export function OrderWait({ order: o, priceOf, nameOf, storeName, supplierName, online, isAdmin, busy, onDone, onLeave, onRetry, onCancel }: {
+  order: (SentOrder & { stop?: OrderStop | null }) | undefined; /** the sheet's price and name for a product */ priceOf: (id: string) => number | null | undefined; nameOf: (id: string) => string | undefined; storeName: string; supplierName: string; online: boolean; isAdmin: boolean; busy: boolean;
   onDone: () => void; onLeave: () => void; /** a day = send again for that day, null = send again with no day, nothing = unchanged */ onRetry: (deliverOn?: string | null) => void; onCancel: () => void;
 }) {
   const face = waitFace(o);
@@ -60,8 +71,14 @@ export function OrderWait({ order: o, storeName, supplierName, online, isAdmin, 
   const [day, setDay] = useState<string | null | undefined>(undefined); // undefined = nothing picked yet, null = "No particular day"
   if (!face) return null;
 
-  const items = o ? `${o.lines.length} ${o.lines.length === 1 ? "item" : "items"}` : null;
-  const total = o?.supplierTotal ?? o?.crewEstimate ?? null;
+  // What the person saw on the sheet, not the supplier's cart: one line reads "2 × Salmon", several read "N items" (lines, as the sheet counts them).
+  const own = o ? o.lines.filter(l => !l.flags.includes("extra")) : [];
+  const items = !o ? null : own.length === 1 ? `${own[0].fill ?? own[0].ordered} × ${(own[0].productId && nameOf(own[0].productId)) || own[0].nick || own[0].name}` : `${own.length} items`;
+  // Crew's own estimate (the sheet's figure). The supplier's cart figure is never shown while waiting: by-weight items carry a nominal site price.
+  const est = o ? sheetEstimate(own, priceOf) ?? o.crewEstimate ?? null : null;
+  // The supplier's figure is the total only when Crew could price every line exactly (crewEstimate is null when a line is sold by weight or has no price).
+  const exact = o?.supplierTotal != null && o.crewEstimate != null;
+  const total = est;
   const shell = (children: React.ReactNode) => (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-white text-[#222222]" style={{ fontFamily: FONT }} role="dialog" aria-modal="true" data-testid={`order-wait-${face}`}>
       <div className="mx-auto flex min-h-full max-w-md flex-col px-6 pb-8 pt-12">{children}</div>
@@ -71,7 +88,7 @@ export function OrderWait({ order: o, storeName, supplierName, online, isAdmin, 
   if (face === "success") {
     const rows = [
       ["Delivery", o!.supplierDelivery || (o!.deliverOn ? dayLabel(o!.deliverOn) : null)], ["Items", items],
-      ["Total", total != null ? money(total) : null], ["Order no.", o!.supplierOrderNo],
+      exact ? ["Total", money(o!.supplierTotal!)] : ["Estimated total", est != null ? `≈ ${money(est)}` : null], ["Order no.", o!.supplierOrderNo],
     ].filter((r): r is [string, string] => !!r[1]);
     return shell(<>
       <span className="flex h-[72px] w-[72px] items-center justify-center rounded-full bg-[#EAF3DE]"><Check className="h-9 w-9 text-[#27500A]" strokeWidth={2.5} /></span>
@@ -89,6 +106,7 @@ export function OrderWait({ order: o, storeName, supplierName, online, isAdmin, 
           {rows.map(([k, v]) => <p key={k} className="flex justify-between gap-4 py-3.5 text-[16px]"><span className="text-[#6a6a6a]">{k}</span><b className="min-w-0 truncate font-semibold">{v}</b></p>)}
         </div>
       )}
+      {!exact && o!.supplierTotal != null && <p className="mt-3 px-1 text-[14px] leading-snug text-[#6a6a6a]" data-testid="text-wait-site-total">Supplier's site shows {money(o!.supplierTotal)} — the final price is on the invoice.</p>}
       <div className="mt-auto pt-8"><button type="button" className={RED} onClick={onDone} data-testid="button-wait-done">Done</button></div>
     </>);
   }
@@ -138,7 +156,7 @@ export function OrderWait({ order: o, storeName, supplierName, online, isAdmin, 
 .ow-sheet{animation:ow-bob 2.4s ease-in-out infinite;transition:left 1.4s cubic-bezier(.4,0,.2,1)}.ow-fill{transition:width 1.4s cubic-bezier(.4,0,.2,1)}.ow-dot{animation:ow-pulse 1.8s ease-out infinite}
 @media (prefers-reduced-motion:reduce){.ow-sheet,.ow-dot{animation:none}.ow-sheet,.ow-fill{transition:none}}`}</style>
     <h1 className="text-[28px] font-bold leading-tight tracking-tight">Placing your order</h1>
-    <p className="mt-1 text-[16px] text-[#6a6a6a]">{[supplierName, items, total != null ? money(total) : null].filter(Boolean).join(" · ")}</p>
+    <p className="mt-1 text-[16px] text-[#6a6a6a]">{[supplierName, items, total != null ? `≈ ${money(total)}` : null].filter(Boolean).join(" · ")}</p>
 
     <div className="mt-10" aria-hidden="true">
       <div className="relative h-[72px]">
