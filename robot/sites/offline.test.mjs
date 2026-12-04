@@ -152,7 +152,7 @@ if (has("step-nippon-1.html")) {
   const { syncCart, pressOrder } = await import("./common.mjs");
   const { gsDay } = await import("./greenstar.mjs");
   assert.equal(gsDay("Friday 4/12", new Date("2026-12-03")), "2026-12-04"); assert.equal(gsDay("Monday 4/1", new Date("2026-12-30")), "2027-01-04"); assert.equal(gsDay("3/12/2026"), "2026-12-03");
-  const app = o => `<uni-page></uni-page><uni-toast></uni-toast><uni-modal style="display:none"><div class="uni-modal"><div class="uni-modal__bd"></div><div class="uni-modal__btn_primary">Confirm</div></div></uni-modal>
+  const app = o => `<uni-page></uni-page><uni-toast></uni-toast><uni-modal style="display:none"><div class="uni-modal"><div class="uni-modal__bd"></div><div class="uni-modal__btn_default">Cancel</div><div class="uni-modal__btn_primary">Confirm</div></div></uni-modal>
   <script>
     const O = ${JSON.stringify(o)}, L = localStorage, get = k => JSON.parse(L[k] ?? "[]"), set = (k, v) => L[k] = JSON.stringify(v);
     L["gsf-token"] = "t"; if (!L.seeded) { L.seeded = 1; set("cart", O.cart ?? []); set("orders", [{ time: "1/12/2026 20:00:00", no: "S0", lines: [{ code: "SNB17", qty: 7 }], total: "468.40", note: "" }]); }
@@ -175,8 +175,8 @@ if (has("step-nippon-1.html")) {
     if (name === "order/index") { const cart = get("cart").map(l => ({ ...l, qty: O.screenQty ?? l.qty }));
       pg.innerHTML = '<div class="deliverytimeBox"><span class="selectTime">Friday 4/12</span></div><div class="shop-car">' + cart.map(l => item(l)).join("") + '</div><div class="price-box-bottom"><div class="deliveryType"><img src="./static/icon/select.png">Delivery</div><div class="deliveryType"><img src="./static/icon/not_select.png">Pick up</div></div>'
         + '<div class="remark-box"><input type="text" maxlength="' + (O.max ?? 200) + '"></div><div class="statistics-box"><div class="statistics"><span class="total-price-text">86.20</span><div class="btn greenBtn" id="buy">Confirm</div></div></div>';
-      buy.onclick = () => { L.presses = Number(L.presses ?? 0) + 1; if (O.ask) return ask(O.ask, null);
-        set("orders", [{ time: "3/12/2026 16:30:00", no: "S26120300001", lines: cart, total: "86.20", note: pg.querySelector(".remark-box input").value }, ...get("orders")]); set("cart", []); location.hash = "#/pages/order/orderCallBack"; }; }
+      buy.onclick = () => { L.presses = Number(L.presses ?? 0) + 1; ask(O.ask ?? "Please confirm the delivery time: " + (O.askDay ?? "Friday 4/12"), () => { L.confirms = Number(L.confirms ?? 0) + 1; if (O.ask2) return ask(O.ask2, null);
+        set("orders", [{ time: "3/12/2026 16:30:00", no: "S26120300001", lines: cart, total: "86.20", note: pg.querySelector(".remark-box input").value }, ...get("orders")]); set("cart", []); location.hash = "#/pages/order/orderCallBack"; }); }; }
     if (name === "order/list") { pg.innerHTML = '<div class="orderBox">' + get("orders").map((o, i) => '<div class="orderItem"><span class="orderTime">' + o.time + '</span><span class="orderStatus">In Process</span><div class="orderItem-time"><span class="txt2">4/12/2026</span></div><div class="orderItem-goodsBox" data-i="' + i + '">' + o.lines.map(l => '<div class="orderItem-goods-info"><span class="code">' + l.code + '</span><span class="quantity">' + l.qty + '</span></div>').join("") + '</div><span class="orderAmount">' + o.total + '</span><span class="btnCancel">Cancel</span></div>').join("") + '</div>';
       pg.querySelectorAll(".orderItem-goodsBox").forEach(g => g.onclick = () => location.hash = "#/pages/order/detail?id=" + g.dataset.i); }
     if (name === "order/detail") { const o = get("orders")[Number(location.hash.split("id=")[1])]; pg.innerHTML = '<div class="orderInfo-item"><span class="name">Order Number</span><span class="data">' + o.no + '</span></div><p>' + (O.hideNote ? "" : o.note) + '</p>'; }
@@ -186,7 +186,7 @@ if (has("step-nippon-1.html")) {
     const ctx = await browser.newContext(); ctx.setDefaultTimeout(8000);
     await ctx.route("**/*", route => route.fulfill({ contentType: "text/html", body: app(o) }));
     const page = await ctx.newPage();
-    try { return await f(page, () => page.evaluate(() => ({ cart: JSON.parse(localStorage.cart), orders: JSON.parse(localStorage.orders).length, presses: Number(localStorage.presses ?? 0) }))); } finally { await ctx.close(); }
+    try { return await f(page, () => page.evaluate(() => ({ cart: JSON.parse(localStorage.cart), orders: JSON.parse(localStorage.orders).length, presses: Number(localStorage.presses ?? 0), confirms: Number(localStorage.confirms ?? 0) }))); } finally { await ctx.close(); }
   };
   const gs = SITES.greenstar, lines = [{ code: "SNB17", qty: 3, name: "Schnitzel" }], job = { lines, note: "Back door please" };
   const order = (o, j = job) => run(o, async (page, state) => {
@@ -198,11 +198,16 @@ if (has("step-nippon-1.html")) {
   });
   const ok = await order({}); // exactly SNB17 (not SNB17T / SNB17U), amount set in the cart, one press, number read from their list
   assert.deepEqual(ok.filled, [{ code: "SNB17", qty: 3, price: 66.2 }]);
-  assert.deepEqual([ok.r, ok.presses, ok.orders], [{ pressed: true, placed: true, orderNo: "S26120300001", total: 86.2, delivery: "2026-12-04", message: null }, 1, 2]);
+  assert.deepEqual([ok.r, ok.presses, ok.confirms, ok.orders], [{ pressed: true, placed: true, orderNo: "S26120300001", total: 86.2, delivery: "2026-12-04", message: null }, 1, 1, 2]); // the delivery-day question (their real words, 4 Dec 2026) is confirmed once
   const quiet = await order({ hideNote: true }); // ordered, but their order screen does not show the note: said, not hidden
   assert.match(quiet.r.message, /Order S26120300001 went in, but the note does not show/);
   const asks = await order({ ask: "This is more than you usually order. Continue?" }); // a box after the button: nothing pressed on it, never pressed again
-  assert.match(asks.r.message, /asked "This is more than you usually order. Continue\?" after the order button — nothing pressed on it/); assert.deepEqual([asks.r.pressed, asks.r.placed, asks.presses, asks.orders], [true, false, 1, 1]);
+  assert.match(asks.r.message, /asked "This is more than you usually order. Continue\?" after the order button — nothing pressed on it/); assert.deepEqual([asks.r.pressed, asks.r.placed, asks.presses, asks.confirms, asks.orders], [true, false, 1, 0, 1]);
+  for (const o of [{ askDay: "Saturday 5/12" }, { ask: "Contains pre-order items.Please confirm the delivery time: Friday 4/12" }, { ask: "The selected date is a restricted delivery date. Confirm delivery: Friday 4/12" }]) { // another day than the order screen's, or their other questions: left alone
+    const no = await order(o); assert.match(no.r.message, /after the order button — nothing pressed on it|but the order screen shows/); assert.deepEqual([no.r.placed, no.presses, no.confirms, no.orders], [false, 1, 0, 1]);
+  }
+  const twice = await order({ ask2: "Over the usual amount: SNB17" }); // a second box after Confirm: nothing more pressed
+  assert.match(twice.r.message, /asked "Over the usual amount: SNB17" after Confirm on the delivery day — nothing pressed on it/); assert.deepEqual([twice.r.placed, twice.presses, twice.confirms, twice.orders], [false, 1, 1, 1]);
   const other = await order({ screenQty: 9 }); // the order screen lists another amount than the order
   assert.match(other.r.message, /order screen does not match the order: SNB17 qty 9/); assert.deepEqual([other.r.pressed, other.presses], [false, 0]);
   const cut = await order({ max: 4 }); // the site shortened the note

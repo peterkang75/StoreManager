@@ -392,3 +392,20 @@ node run.mjs try <site> CODE=QTY # Crew 없이 담아 보기
 **예외**: 사장님이 직접 로그인해야 할 때(`node run.mjs login`)만 창이 앞으로 나온다. 조용한 방식이 말썽이면 `ROBOT_FRONT=1`로 예전 방식.
 
 **알아둘 것**: 로봇의 Chrome은 일하는 동안만 이 맥 안에서만 열리는 임시 번호(포트)로 조종된다(매번 새 번호, 밖에서는 접근 불가). 창은 숨겨져 있어 Dock에 Chrome 아이콘이 잠깐 하나 더 보일 수 있다. 실제 주문 버튼까지 가는 흐름은 이 방식으로 아직 돌려 보지 않았다(같은 입력·클릭 방식이라 차이는 없을 것으로 보지만 첫 실제 주문이 첫 확인).
+
+## 22. Green Star "배송일 확인" 창 (2026-12-04, 사장님 결정: "로봇 고쳐")
+
+**있었던 일**: 12월 4일 6:36 pm 첫 실제 주문(SNB17×6)에서 맨 아래 주문 버튼 뒤에 "Please confirm the delivery time: Saturday 5/12" 창(Cancel / Confirm)이 떴다. 로봇은 규칙대로 아무것도 누르지 않고 멈췄고, 주문은 들어가지 않았다(그 주문은 Crew에서 취소되어 장바구니도 비워짐. 그날 주문은 사장님이 직접).
+
+**왜 뜨나(앱의 공개 스크립트로 확인)**: 배송(Delivery) 주문이면 **매번** 뜬다. 맨 아래 버튼은 창만 띄우고, 창의 Confirm이 실제 주문을 보낸다. 창 문구는 네 가지 중 하나다: 보통 "Please confirm the delivery time: <날>", 배송 제한일 "The selected date is a restricted delivery date. Confirm delivery: <날>", 예약 상품 "Contains pre-order items.Please confirm the delivery time: <날>", 나눠 배송 "Your items will be split into N shipments…". Confirm 뒤에는 "평소보다 많은 양" 창이 한 번 더 뜰 수 있다.
+
+**로봇이 Confirm을 누르는 조건(모두 맞을 때만, 한 번)**
+1. 창 문구가 글자 그대로 "Please confirm the delivery time: " + 주문 화면에 적힌 배송일이다(다른 세 문구는 해당 없음).
+2. 창 아래 주문 화면의 배송일을 다시 읽어도 버튼 누르기 전에 읽은 날과 같고, 날짜로 읽힌다.
+3. 창에 파란 확인 버튼이 정확히 하나다.
+
+하나라도 다르면 아무것도 누르지 않고 멈춘다. Cancel은 절대 누르지 않는다. Confirm 뒤 다른 창이 또 뜨면 그것도 누르지 않고 멈춘다("주문 목록에 보일 때만 주문된 것"). 주문 버튼 한 번, Confirm 한 번. 창 뜬 화면과 Confirm 뒤 화면을 저장한다.
+
+**참고**: Crew는 Green Star 배송일을 따로 정해 보내지 않는다(사이트가 고른 날 그대로). 그래서 "기대하는 배송일"은 주문 화면에서 버튼 전에 읽어 둔 날이다.
+
+**확인**: 가짜 앱 시험(정상 1회 확인, 다른 날짜, 다른 세 문구, Confirm 뒤 두 번째 창)과 12월 4일 저장된 실제 창 화면의 문구 대조. **실제 Confirm은 주문 없이는 시험할 수 없어 누른 적이 없다. 다음 실제 주문(Auto-order 켠 상태)이 첫 실행이다.**

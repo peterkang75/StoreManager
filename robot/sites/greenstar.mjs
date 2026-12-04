@@ -234,11 +234,21 @@ export default {
     if (up) throw new Error(`Green Star shows a box before ordering: "${up.slice(0, 120)}" — nothing pressed`);
     await press();
     await btn.click();
-    // never pressed again from here. A box nobody has seen (they may ask about an unusual amount or a split delivery) is left alone.
-    let asked = null;
-    for (let i = 0; i < 30 && at(page) !== "order/orderCallBack" && !asked; i++) { await page.waitForTimeout(1000); asked = await dialog(page); if (/^Parameter error!?$/i.test(asked ?? "")) asked = null; }
+    // The order button is never pressed again from here. Their app asks one question on every delivery order ("Please confirm the delivery time: <day>");
+    // its Confirm is what sends the order. That one is pressed, once, and only when it is word for word that question with the day the order screen shows.
+    // Any other box (a restricted day, a split delivery, pre-order items, an unusual amount) is left alone for a person. Cancel is never pressed.
+    const wait = async () => { let a = null; for (let i = 0; i < 30 && at(page) !== "order/orderCallBack" && !a; i++) { await page.waitForTimeout(1000); a = await dialog(page); if (/^Parameter error!?$/i.test(a ?? "")) a = null; } return a; };
+    let asked = await wait(), confirmed = false;
     await save("after the order button");
-    if (asked) throw new Error(`Green Star asked "${asked.slice(0, 150)}" after the order button — nothing pressed on it. It is ordered only if their order list shows it`);
+    if (asked?.replace(/\s+/g, " ") === `Please confirm the delivery time: ${now.delivery}`) {
+      const under = await checkoutState(page), yes = page.locator("uni-modal .uni-modal__btn_primary");
+      if (under.delivery !== now.delivery || !gsDay(now.delivery) || (await yes.count()) !== 1) throw new Error(`Green Star asked "${asked.slice(0, 150)}" but the order screen shows "${under.delivery}" — nothing pressed on it. It is ordered only if their order list shows it`);
+      await yes.click();
+      confirmed = true;
+      asked = await wait();
+      await save("after Confirm on the delivery day");
+    }
+    if (asked) throw new Error(`Green Star asked "${asked.slice(0, 150)}" after ${confirmed ? "Confirm on the delivery day" : "the order button"} — nothing pressed on it. It is ordered only if their order list shows it`);
     for (let i = 0; ; i++) {
       const all = await listOrders(page), fresh = all.filter(o => !before.has(o.time));
       if (fresh.length > 1) throw new Error(`Green Star: ${fresh.length} new orders in their list (${fresh.map(o => o.time).join(", ")}) — check their site`);
