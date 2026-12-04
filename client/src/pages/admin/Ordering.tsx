@@ -93,7 +93,7 @@ const T = {
     robotHelp: "아직 주문된 것이 아닙니다 — 공급처 장바구니까지만 담습니다. 담긴 뒤 사이트에서 장바구니를 확인하고 주문 버튼을 누른 다음, 여기서 '주문 완료'를 눌러 주세요.",
     flagMore: (n: number, u: string) => `지난번(${n} ${u})보다 훨씬 많음`,
     flagCheaper: (name: string, sup: string, per: string) => `같은 묶음에 더 싼 것: ${name} (${sup}) ${per}`, siteDone: "사이트에서 주문했어요", siteHelp: "공급처 사이트에서 직접 주문한 뒤 버튼을 눌러 기록하세요.",
-    cartShot: "장바구니 화면", placed: "사이트에서 주문 완료했어요", placedOk: "주문 완료로 기록했습니다", noteLbl: "메모",
+    cartShot: "장바구니 화면", placed: "사이트에서 주문 완료했어요", placedAsk: "공급처 사이트에서 이 주문을 정말 넣었나요? 주문 완료로 기록됩니다.", placedOk: "주문 완료로 기록했습니다", noteLbl: "메모",
     needTitle: (n: number) => `조치 필요 — 아직 주문 안 된 것 ${n}건`, needHelp: "해결될 때까지 이 띠가 남습니다.", retry: "다시 시도", cancelBtn: "취소", cancelAsk: "왜 취소하나요? (꼭 적어 주세요)", openSite: "공급처 사이트 열기", robotDown: "이 주문이 처리되지 않고 있습니다 — 직접 주문하세요.",
     autoPlace: "자동 주문 (로봇이 공급처 주문 버튼까지 누름)", autoPlaceHelp: "켜면 Crew에서 주문하면 로봇이 공급처 주문 버튼까지 누릅니다. 이 공급처 대본이 여러 번 문제없이 담은 뒤에 켜세요.",
     robotStaff: "직원에게 로봇 버튼 열기", robotStaffHelp: "꺼져 있으면 로봇 버튼은 사장님에게만 보입니다. 이 공급처의 첫 실제 주문 시험이 통과한 뒤에 켜세요.",
@@ -140,7 +140,7 @@ const T = {
     robotHelp: "Not ordered yet — this only fills the cart on the supplier's site. Then press order on their site and tap 'Ordered on site' here.",
     flagMore: (n: number, u: string) => `Much more than last time (${n} ${u})`,
     flagCheaper: (name: string, sup: string, per: string) => `Cheaper in this group: ${name} (${sup}) ${per}`, siteDone: "I ordered on the site", siteHelp: "Order on the supplier's site yourself, then tap the button to record it.",
-    cartShot: "Cart screenshot", placed: "Ordered on site", placedOk: "Marked as ordered", noteLbl: "Note",
+    cartShot: "Cart screenshot", placed: "Ordered on site", placedAsk: "Was this order really placed on the supplier's site? It will be recorded as ordered.", placedOk: "Marked as ordered", noteLbl: "Note",
     needTitle: (n: number) => `Action needed — ${n} not ordered yet`, needHelp: "This stays here until it is sorted.", retry: "Try again", cancelBtn: "Cancel", cancelAsk: "Why cancel? (required)", openSite: "Open supplier site", robotDown: "This order is not going through — order by hand.",
     autoPlace: "Auto-order (robot presses the supplier's order button)", autoPlaceHelp: "When on, ordering in Crew is the last step. Turn on once this supplier has gone into the cart right several times.",
     robotStaff: "Open the robot button to staff", robotStaffHelp: "When off, only the owner sees the robot button. Turn on after this supplier's first real order went through.",
@@ -1464,6 +1464,7 @@ function OrderRecord({ storeId, order: o, lang, isAdmin, tint }: { storeId: stri
 
 async function resolveOrder(storeId: string, id: string, action: "placed" | "retry" | "cancel" | "cleared" | "supplier_cancelled", t: (typeof T)[Lang], toast: ReturnType<typeof useToast>["toast"]) {
   let reason: string | null = null;
+  if (action === "placed" && !window.confirm(t.placedAsk)) return; // it records the order as placed — ask once
   if (action === "cancel" || action === "supplier_cancelled") { reason = window.prompt(action === "cancel" ? t.cancelAsk : t.supCancelAsk)?.trim() || null; if (!reason) return; }
   try { await apiRequest("PUT", `/api/ordering/${storeId}/orders/${id}/resolve`, { action, reason }); queryClient.invalidateQueries({ queryKey: [`/api/ordering/${storeId}/orders`] }); if (action === "placed") toast({ title: t.placedOk }); }
   catch (e: any) { toast({ title: t.saveFail, description: e?.message, variant: "destructive" }); }
@@ -1474,12 +1475,13 @@ function ResolveButtons({ storeId, order: o, lang }: { storeId: string; order: S
   if (o.status === "cancel_failed") return (
     <button type="button" className={`${BTN_RED} sm:max-w-sm`} onClick={() => resolveOrder(storeId, o.id, "cleared", t, toast)} data-testid={`button-order-cleared-${o.id}`}>{t.cleared}</button>
   );
-  // one red action (it was ordered on the site), the others lighter underneath
+  // The red action is "Try again". "Ordered on site" records an order as placed, so it is never the prominent button
+  // (pressed by habit, an order that was never placed would read as done) — where there is no retry, nothing is red (owner, 2026-12-04).
   return (
     <div className="flex flex-col gap-2 sm:max-w-sm">
-      <button type="button" className={BTN_RED} onClick={() => resolveOrder(storeId, o.id, "placed", t, toast)} data-testid={`button-order-placed-${o.id}`}>{t.placed}</button>
+      {o.status !== "placing" && <button type="button" className={BTN_RED} onClick={() => resolveOrder(storeId, o.id, "retry", t, toast)} data-testid={`button-order-retry-${o.id}`}>{t.retry}</button>}
       <div className="flex gap-2">
-        {o.status !== "placing" && <button type="button" className={BTN_QUIET} onClick={() => resolveOrder(storeId, o.id, "retry", t, toast)} data-testid={`button-order-retry-${o.id}`}>{t.retry}</button>}
+        <button type="button" className={`${BTN_QUIET} whitespace-nowrap px-2`} onClick={() => resolveOrder(storeId, o.id, "placed", t, toast)} data-testid={`button-order-placed-${o.id}`}>{t.placed}</button>
         <button type="button" className={BTN_QUIET} onClick={() => resolveOrder(storeId, o.id, "cancel", t, toast)} data-testid={`button-order-cancel-${o.id}`}>{t.cancelBtn}</button>
       </div>
     </div>

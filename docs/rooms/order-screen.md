@@ -240,6 +240,13 @@
     - 띠는 모서리 20px의 연한 빨강 상자(빨간 테두리, 삼각형 선 아이콘), 안의 주문 하나하나는 흰 카드. 버튼은 48px 알약: 빨간 주 버튼 하나("Ordered on site" / "Send again") 아래에 밝은 버튼("Try again" · "Cancel" / "Dismiss").
     - 상태·문구·누르면 일어나는 일은 그대로. 주문 기록 안의 같은 버튼도 같이 바뀌었다. PC도 같은 띠(버튼 폭만 제한).
 
+51. **빨간 띠의 주 버튼은 "Try again"** (12-04 저녁, 사장님: "Try again으로 바꿔") — 50번의 버튼 순서를 대신한다:
+    - 사이트 주문 카드(실패 / 장바구니에 담김): 빨간 주 버튼은 "Try again", 그 아래 "Ordered on site"와 "Cancel"이 밝은 버튼으로 나란히.
+    - 이유: "Ordered on site"는 주문을 "넣었다"고 기록하는 버튼이라, 가장 눈에 띄면 습관적으로 눌러 안 들어간 주문이 끝난 것처럼 보일 수 있다. 직원이 공급처 사이트에 직접 들어가지 않는다는 원칙과도 맞춘 것.
+    - "Try again"이 없는 상태(주문 버튼을 눌렀는데 확인이 안 온 경우)에는 빨간 버튼이 아예 없다. "Ordered on site"를 빨갛게 올리지 않는다.
+    - "Ordered on site"는 누르면 한 번 묻는다("Was this order really placed on the supplier's site? It will be recorded as ordered."). 전에는 묻지 않고 바로 기록했다.
+    - 문자·이메일 카드("Send again" / "Dismiss")와 취소 실패 카드("I removed it…" 하나)는 그대로. 주문 기록 안의 같은 버튼도 같은 순서. 휴대폰·PC 같음.
+
 ## 진행 중 · 미결
 - Yangzi 문자 번호 임시 변경은 끝남 (12-03 저녁): 사장님 시험 두 번(6:09, 6:22) 뒤 원래 번호(끝 373)로 되돌렸고, 시험 주문은 사본(`data/deleted-test-orders-2026-12-03*.json`)을 뜬 뒤 지움. 지금 Sushi 최근 주문은 Nippon 537641 하나.
 - **거래처 답장이 갈 곳** — 사장님 결정 대기. 지금은 보내는 메일함으로 감(Reply-To 설정 안 함). 문자 답장은 Crew가 못 읽음.
