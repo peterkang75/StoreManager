@@ -114,14 +114,20 @@ export async function pressOrder(site, page, job, ask, save = async () => {}) {
 }
 
 /** Make the cart equal the order: only adds what is missing, so running it again never doubles anything. */
-export async function syncCart(site, page, job, log) {
+export async function syncCart(site, page, job, log, snap) {
   const want = new Map(job.lines.map(l => [l.code.toUpperCase(), l]));
-  const before = await site.readCart(page);
+  let before = await site.readCart(page);
   const extra = before.filter(c => !want.has(c.code.toUpperCase()));
-  if (extra.length) throw Object.assign(new Error(`The supplier cart already has other items (${extra.map(c => c.code).join(", ")}) — empty it first`), { final: true });
+  const over = before.filter(c => Number(c.qty) > (want.get(c.code.toUpperCase())?.qty ?? Infinity));
+  // owner, 2026-12-04: the supplier carts are the robot's alone. Anything that is not this order's is emptied — whole cart, with a picture and a log line — never topped up on.
+  if (extra.length || over.length) {
+    await snap?.();
+    log("cart had:", before.map(c => `${c.code}×${c.qty}`).join(" "), "— emptied");
+    await site.removeItems(page, before.map(c => c.code));
+    before = await site.readCart(page);
+    if (before.length) throw Object.assign(new Error(`The supplier cart could not be emptied (still ${before.map(c => `${c.code}×${c.qty}`).join(", ")}) — nothing ordered`), { final: true });
+  }
   const have = new Map(before.map(c => [c.code.toUpperCase(), Number(c.qty)]));
-  const over = job.lines.filter(l => (have.get(l.code.toUpperCase()) ?? 0) > l.qty);
-  if (over.length) throw Object.assign(new Error(`The cart has more than ordered: ${over.map(l => l.code).join(", ")}`), { final: true });
   const todo = job.lines.map(l => ({ ...l, qty: l.qty - (have.get(l.code.toUpperCase()) ?? 0) })).filter(l => l.qty > 0);
   const unavailable = [];
   if (site.addItems) { // one shot for every missing line (Nippon's paste box)

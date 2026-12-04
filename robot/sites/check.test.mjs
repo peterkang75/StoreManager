@@ -6,10 +6,11 @@ assert.deepEqual(compareCart([{ code: "A1", qty: 2 }], []), ["A1 missing"]);
 assert.deepEqual(compareCart([], [{ code: "B2", qty: 1 }]), ["B2 not ordered"]);
 console.log("compareCart ok");
 
-// syncCart: tops up only what is missing, refuses foreign items, reports sold-out lines
+// syncCart: tops up only what is missing, empties leftovers first, reports sold-out lines
 import { syncCart } from "./common.mjs";
 const fake = cart => ({
   cart, async readCart() { return this.cart.map(c => ({ ...c })); },
+  async removeItems(_p, codes) { this.cart = this.cart.filter(c => !codes.includes(c.code)); },
   async addItem(_p, l) { if (l.code === "OUT") return { unavailable: true }; const c = this.cart.find(x => x.code === l.code); c ? (c.qty += l.qty) : this.cart.push({ code: l.code, qty: l.qty }); },
 });
 const job = { lines: [{ code: "A", qty: 3, name: "a" }, { code: "B", qty: 1, name: "b" }, { code: "OUT", qty: 2, name: "o" }] };
@@ -19,8 +20,12 @@ assert.deepEqual(s1.cart, [{ code: "A", qty: 3 }, { code: "B", qty: 1 }]);
 assert.deepEqual(un.map(l => l.code), ["OUT"]);
 await syncCart(s1, null, job, () => {}); // second run adds nothing
 assert.deepEqual(s1.cart, [{ code: "A", qty: 3 }, { code: "B", qty: 1 }]);
-await assert.rejects(syncCart(fake([{ code: "Z", qty: 1 }]), null, job, () => {}), e => e.final === true);
-await assert.rejects(syncCart(fake([{ code: "A", qty: 9 }]), null, job, () => {}), e => e.final === true);
+for (const old of [[{ code: "Z", qty: 1 }], [{ code: "A", qty: 9 }], [{ code: "A", qty: 3 }, { code: "Z", qty: 2 }]]) { // leftovers (another item, or more than ordered): the whole cart is emptied first, then filled — never 9 + 3
+  const s = fake(old), said = [];
+  await syncCart(s, null, job, (...a) => said.push(a.join(" ")));
+  assert.deepEqual(s.cart, [{ code: "A", qty: 3 }, { code: "B", qty: 1 }]); assert.match(said[0], /^cart had: .* — emptied$/);
+}
+await assert.rejects(syncCart({ ...fake([{ code: "Z", qty: 1 }]), async removeItems() {} }, null, job, () => {}), e => e.final === true && /could not be emptied/.test(e.message)); // emptying did not work: nothing ordered
 console.log("syncCart ok");
 
 // the order button: asked once, pressed once, an unclear result is never pressed again

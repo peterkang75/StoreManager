@@ -95,7 +95,7 @@ async function runJob(ctx, job, getLogin) {
       return left.length ? { ok: false, message: `Still in the cart: ${left.map(c => c.code).join(", ")}`, screenshot: await snap() }
         : { ok: true, message: null, screenshot: await snap() };
     }
-    const unavailable = await syncCart(site, page, job, log);
+    const unavailable = await syncCart(site, page, job, log, snap);
     const gone = new Set(unavailable.map(l => l.code.toUpperCase()));
     const problems = compareCart(job.lines.filter(l => !gone.has(l.code.toUpperCase())), await site.readCart(page));
     if (problems.length) return { ok: false, message: `Cart does not match the order: ${problems.join("; ")}`, screenshot: await snap() };
