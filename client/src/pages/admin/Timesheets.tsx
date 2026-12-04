@@ -542,8 +542,10 @@ export function AdminTimesheets({ portal }: { portal?: { role: string; onBack: (
   const groups = useMemo(() => groupByEmployee(approvedInCycle), [approvedInCycle]);
 
   const model = useMemo(
-    () => buildAttendanceModel(approvedInCycle, rostersInCycle, storeNameById, employeesById),
-    [approvedInCycle, rostersInCycle, storeNameById, employeesById]
+    // "now" makes Rostered and Difference count the roster up to today only (owner, 2026-12-04); a finished cycle is unaffected
+    () => buildAttendanceModel(approvedInCycle, rostersInCycle, storeNameById, employeesById,
+      { date: today, time: new Date().toLocaleTimeString("en-GB", { timeZone: "Australia/Sydney", hour: "2-digit", minute: "2-digit" }) }),
+    [approvedInCycle, rostersInCycle, storeNameById, employeesById, today]
   );
 
   // PAID map: employeeId → boolean
@@ -784,12 +786,13 @@ export function AdminTimesheets({ portal }: { portal?: { role: string; onBack: (
                 // and Timeline tell, reduced to one line.
                 sub: model.totalRosterHours > 0 ? (
                   <>
-                    Roster {fmtHours(model.totalRosterHours)}
+                    Roster {model.totalCycleRosterHours > model.totalRosterHours ? "to date " : ""}{fmtHours(model.totalRosterHours)}
                     {model.totalDiffMinutes !== 0 && (
                       <span className={`ml-1.5 font-semibold ${model.totalDiffMinutes > 0 ? "text-orange-600 dark:text-orange-400" : "text-blue-600 dark:text-blue-400"}`}>
                         {fmtDiffMinutes(model.totalDiffMinutes)}
                       </span>
                     )}
+                    {model.totalCycleRosterHours > model.totalRosterHours && <span className="ml-1.5" data-testid="text-roster-whole-cycle">· whole cycle {fmtHours(model.totalCycleRosterHours)}</span>}
                   </>
                 ) : null,
               },

@@ -132,7 +132,19 @@ export interface AttendanceEntry {
   /** actual − roster, in minutes. 0 when either side is missing. */
   diffMinutes: number;
   status: CellStatus;
+  /**
+   * The rostered hours count towards "rostered so far": a past day, or today once the
+   * shift has a record or has ended. False for shifts still to come, so a running pay
+   * cycle compares worked hours with the roster up to today, not with the whole cycle.
+   */
+  due: boolean;
 }
+
+/**
+ * shortcut: a shift that runs past midnight counts as ended only the next day, fine while no store rosters overnight.
+ */
+export const rosterDue = (e: Pick<AttendanceEntry, "date" | "roster" | "actual">, now?: { date: string; time: string }) =>
+  !now || e.date < now.date || (e.date === now.date && (!!e.actual || (!!e.roster && e.roster.end <= now.time)));
 
 export interface AttendanceRow {
   employeeId: string;
@@ -140,10 +152,13 @@ export interface AttendanceRow {
   fullName: string;
   /** date (YYYY-MM-DD) → entries on that date. Usually 1; 2 on dual-store days. */
   cells: Map<string, AttendanceEntry[]>;
+  /** Rostered hours so far (entries that are `due`). Equals cycleRosterHours once the cycle is over. */
   rosterHours: number;
+  /** Rostered hours of the whole cycle, shifts still to come included (planning). */
+  cycleRosterHours: number;
   actualHours: number;
   /**
-   * actual − roster across the cycle, in minutes. Derived from the HOUR TOTALS, not
+   * actual − roster so far, in minutes. Derived from the HOUR TOTALS, not
    * from summing per-cell `diffMinutes` — a NO_SHOW cell has no per-cell diff, so
    * summing cells would silently drop the missed hours and report a no-show employee
    * as roughly on-target.
@@ -156,7 +171,9 @@ export interface AttendanceRow {
 
 export interface AttendanceModel {
   rows: AttendanceRow[];
+  /** Rostered so far — see AttendanceEntry.due. */
   totalRosterHours: number;
+  totalCycleRosterHours: number;
   totalActualHours: number;
   totalDiffMinutes: number;
   /** True when the cycle has no roster data at all — pre-2025-04-14 cycles. */
@@ -194,6 +211,8 @@ export function buildAttendanceModel(
   rosters: Roster[],
   storeNameById: Map<string, string>,
   employeesById: Map<string, Employee>,
+  /** Sydney date and HH:MM now; omit to count the whole cycle. */
+  now?: { date: string; time: string },
 ): AttendanceModel {
   const entries = new Map<string, AttendanceEntry>();
 
@@ -205,7 +224,7 @@ export function buildAttendanceModel(
       e = {
         employeeId, date, storeId, storeName,
         storeColor: storeColorFor(storeName),
-        roster: null, actual: null, diffMinutes: 0, status: "NO_SHOW",
+        roster: null, actual: null, diffMinutes: 0, status: "NO_SHOW", due: true,
       };
       entries.set(key, e);
     }
@@ -263,6 +282,7 @@ export function buildAttendanceModel(
       ? Math.round((e.actual.hours - e.roster.hours) * 60)
       : 0;
     e.status = classify(e.roster, e.actual, e.diffMinutes);
+    e.due = rosterDue(e, now);
 
     let row = rowMap.get(e.employeeId);
     if (!row) {
@@ -273,6 +293,7 @@ export function buildAttendanceModel(
         fullName: full,
         cells: new Map(),
         rosterHours: 0,
+        cycleRosterHours: 0,
         actualHours: 0,
         diffMinutes: 0,
         storeNames: [],
@@ -287,7 +308,8 @@ export function buildAttendanceModel(
     onDate.sort((a, b) => a.storeName.localeCompare(b.storeName));
     row.cells.set(e.date, onDate);
 
-    row.rosterHours += e.roster?.hours ?? 0;
+    row.cycleRosterHours += e.roster?.hours ?? 0;
+    if (e.due) row.rosterHours += e.roster?.hours ?? 0;
     row.actualHours += e.actual?.hours ?? 0;
     if (e.status === "NO_SHOW") row.noShowCount += 1;
     if (e.status === "UNSCHEDULED") row.unscheduledCount += 1;
@@ -308,6 +330,7 @@ export function buildAttendanceModel(
   return {
     rows,
     totalRosterHours,
+    totalCycleRosterHours: rows.reduce((s, r) => s + r.cycleRosterHours, 0),
     totalActualHours,
     totalDiffMinutes: hoursDiffMinutes(totalActualHours, totalRosterHours),
     hasRosterData: rosters.length > 0,

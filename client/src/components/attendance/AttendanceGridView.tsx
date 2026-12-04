@@ -132,13 +132,15 @@ function WeekTable({
       (acc, d) => {
         (row.cells.get(d) ?? []).forEach(e => {
           acc.roster += e.roster?.hours ?? 0;
+          if (e.due) acc.due += e.roster?.hours ?? 0;
           acc.actual += e.actual?.hours ?? 0;
         });
         return acc;
       },
-      { roster: 0, actual: 0 },
+      { roster: 0, due: 0, actual: 0 },
     );
-    return { ...t, diff: hoursDiffMinutes(t.actual, t.roster) };
+    // the roster column stays the whole week (planning); the difference compares with the roster so far
+    return { ...t, diff: hoursDiffMinutes(t.actual, t.due) };
   };
 
   const dayTotals = (date: string) =>

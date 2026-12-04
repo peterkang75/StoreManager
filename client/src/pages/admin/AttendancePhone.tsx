@@ -86,7 +86,7 @@ export function AttendancePhone(p: AttendancePhoneProps) {
     .map(d => ({ d, list: entriesForDate(p.model.rows, d) }))
     .filter(x => x.list.some(y => y.entry.actual || !state(y.entry).wait)); // a day with nothing approved and nobody missing is not history yet
   const shownDays = allDays ? days : days.slice(0, FIRST);
-  const people = p.model.rows.filter(r => r.actualHours > 0 || r.rosterHours > 0);
+  const people = p.model.rows.filter(r => r.actualHours > 0 || r.cycleRosterHours > 0);
 
   return (
     <div className="flex flex-col gap-6 px-4 pb-8 pt-5 text-[#222222]" style={{ background: "#ffffff", minHeight: "100%", fontFamily: FONT }} data-testid="attendance-phone">
@@ -119,6 +119,7 @@ export function AttendancePhone(p: AttendancePhoneProps) {
       {p.loading ? <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-[#b0b0b0]" /></div> : (<>
         <div className={`${card} -mt-2`} style={{ boxShadow: CARD_SHADOW }}>
           <Summary worked={mins(p.model.totalActualHours)} rostered={mins(p.model.totalRosterHours)} diff={p.model.totalDiffMinutes} />
+          {p.model.totalCycleRosterHours > p.model.totalRosterHours && <p className="mt-2 text-[12.5px] text-[#6a6a6a]" data-testid="text-att-to-date">Rostered up to today. Whole cycle: {tile(mins(p.model.totalCycleRosterHours))}</p>}
           {p.owner && (
             <div className="mt-3 text-[14.5px]" data-testid="block-owner-money">
               <p className="flex justify-between py-1"><span className="text-[#6a6a6a]">Sales</span><b className="font-semibold tabular-nums" data-testid="text-att-sales">{p.sales.days === 0 ? "No sales recorded" : money(p.sales.total)}</b></p>
