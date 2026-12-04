@@ -612,6 +612,7 @@ export const purchaseOrders = pgTable("purchase_orders", {
   sentAt: timestamp("sent_at"),
   invoiceId: varchar("invoice_id").references(() => supplierInvoices.id, { onDelete: "set null" }), // C-4 pairing
   matchMode: text("match_mode"), // auto | manual (manual with no invoice = "none for this order")
+  deliverOn: date("deliver_on"), // the delivery day staff asked for on the order sheet
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 export const purchaseOrderLines = pgTable("purchase_order_lines", {

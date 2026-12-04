@@ -15,6 +15,16 @@ export function coverDays(dow: number, deliveryDays: number[], gapDays = 7) {
   return gapDays; // no delivery days
 }
 
+/**
+ * Days an order placed today can ask to be delivered on: the supplier's delivery days in the week ahead
+ * (every day when none are set), earliest first. The first one is the day coverDays() already assumes.
+ */
+export function deliveryChoices(today: string, deliveryDays: number[], ahead = 7): string[] {
+  const out: string[] = [];
+  for (let k = 1; k <= ahead; k++) { const d = dayShift(today, k); if (!deliveryDays.length || deliveryDays.includes(new Date(`${d}T00:00:00Z`).getUTCDay())) out.push(d); }
+  return out;
+}
+
 const dayShift = (d: string, n: number) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 
 /**

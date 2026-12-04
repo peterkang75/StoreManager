@@ -412,6 +412,7 @@ const STATEMENTS: string[] = [
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS match_mode text`,
   // website orders the Mac order robot puts in the supplier's cart (status queued → working → in_cart | failed → sent)
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS robot_site text`,
+  `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS deliver_on date`, // the delivery day staff asked for on the order sheet
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS robot_claimed_at timestamp`,
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS robot_shot text`,
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS attempts int NOT NULL DEFAULT 0`,

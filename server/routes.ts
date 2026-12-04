@@ -4647,7 +4647,7 @@ export async function registerRoutes(
     if (email && !validEmail(email)) return res.status(400).json({ error: "Not an email address" });
     try { await setOrderEmail(req.params.supplierId, email || null); res.json({ ok: true }); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
-  const orderInput = (b: any): { supplierId: string; lines: OrderLineInput[]; note: string | null } | null => {
+  const orderInput = (b: any): { supplierId: string; lines: OrderLineInput[]; note: string | null; deliverOn: string | null } | null => {
     if (typeof b?.supplierId !== "string" || !Array.isArray(b?.lines) || b.lines.length > 300) return null;
     const lines: OrderLineInput[] = [];
     for (const l of b.lines) {
@@ -4655,18 +4655,24 @@ export async function registerRoutes(
       if (typeof l?.productId !== "string" || !(qty >= 0 && qty < 100000) || (stock !== null && !(stock >= 0 && stock < 100000))) return null;
       lines.push({ productId: l.productId, qty, stock });
     }
-    return { supplierId: b.supplierId, lines, note: typeof b.note === "string" ? b.note.slice(0, 2000) : null };
+    // "Deliver on": a real day from today to three weeks ahead, or none
+    const day = b.deliverOn == null || b.deliverOn === "" ? null : String(b.deliverOn);
+    if (day !== null) {
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney" }).format(new Date()), t = Date.parse(`${day}T00:00:00Z`);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(t) || day < today || t - Date.parse(`${today}T00:00:00Z`) > 21 * 86400000) return null;
+    }
+    return { supplierId: b.supplierId, lines, note: typeof b.note === "string" ? b.note.slice(0, 2000) : null, deliverOn: day };
   };
   app.post("/api/ordering/:storeId/preview", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
     const input = orderInput(req.body); if (!input) return res.status(400).json({ error: "supplierId and lines [{productId, qty ≥ 0}] are required" });
-    try { const m = await buildOrderEmail(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null); res.json({ to: m.to, subject: m.subject, body: m.body }); }
+    try { const m = await buildOrderEmail(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, input.deliverOn); res.json({ to: m.to, subject: m.subject, body: m.body }); }
     catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });
   app.post("/api/ordering/:storeId/send", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
     const input = orderInput(req.body); if (!input) return res.status(400).json({ error: "supplierId and lines [{productId, qty ≥ 0}] are required" });
-    try { res.json(await sendOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, sendPlainEmail)); }
+    try { res.json(await sendOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, sendPlainEmail, input.deliverOn)); }
     catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });
   // owner only: the same email, to the company mailbox instead of the supplier; no order is recorded
@@ -4674,7 +4680,7 @@ export async function registerRoutes(
     if (req.user?.role !== "ADMIN") return res.status(403).json({ error: "FORBIDDEN_ADMIN_ONLY" });
     const input = orderInput(req.body); if (!input) return res.status(400).json({ error: "supplierId and lines [{productId, qty ≥ 0}] are required" });
     try {
-      const m = await buildOrderEmail(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null), to = process.env.SMTP_USER;
+      const m = await buildOrderEmail(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, input.deliverOn), to = process.env.SMTP_USER;
       if (!to) throw new Error("SMTP_USER is not configured");
       await sendPlainEmail({ to, subject: `[TEST] ${m.subject}`, text: m.body }); res.json({ to });
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
@@ -4691,27 +4697,27 @@ export async function registerRoutes(
   app.post("/api/ordering/:storeId/preview-sms", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
     const input = orderInput(req.body); if (!input) return res.status(400).json({ error: "supplierId and lines [{productId, qty ≥ 0}] are required" });
-    try { res.json(await previewOrderSms(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null)); }
+    try { res.json(await previewOrderSms(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, input.deliverOn)); }
     catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });
   app.post("/api/ordering/:storeId/send-sms", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
     const input = orderInput(req.body); if (!input) return res.status(400).json({ error: "supplierId and lines [{productId, qty ≥ 0}] are required" });
-    try { res.json(await sendOrderSms(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, (to, text, ref) => sendSms(to, text, "order", ref))); }
+    try { res.json(await sendOrderSms(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, (to, text, ref) => sendSms(to, text, "order", ref), input.deliverOn)); }
     catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });
   // the manager copied the order into Ordermentum / a text: keep it for invoice matching
   app.post("/api/ordering/:storeId/record", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
     const input = orderInput(req.body); if (!input) return res.status(400).json({ error: "supplierId and lines [{productId, qty ≥ 0}] are required" });
-    try { res.json(await sendOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, null)); }
+    try { res.json(await sendOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, null, input.deliverOn)); }
     catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });
   // website orders: staff queue it, the Mac order robot fills the supplier's cart, staff place it after checking
   app.post("/api/ordering/:storeId/robot", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
     const input = orderInput(req.body); if (!input) return res.status(400).json({ error: "supplierId and lines [{productId, qty ≥ 0}] are required" });
-    try { res.json(await queueRobotOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, req.user?.role === "ADMIN")); }
+    try { res.json(await queueRobotOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, req.user?.role === "ADMIN", input.deliverOn)); }
     catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });
   // a person closes a robot order: placed on the site / back to the robot / cancel (reason required)

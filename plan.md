@@ -428,6 +428,7 @@ All tables use `varchar` UUID primary keys (`gen_random_uuid()`).
     - 로그인 없이 뚫리던 길 막음 (12-04): 대문자 `/API/...` 주소가 로그인 검사를 건너뛰던 것. 검사를 주소 표기와 무관하게 걸도록 한 군데에서 고침 + 자동 시험(`npm test`). 규칙은 docs/rooms/order-screen.md 41번.
     - 휴대폰 Roster 화면 (12-04): 1단계 둘째 화면 완료 — By day / By person, "Copy last week" 카드(덮어쓰기 전 확인), 근무 창(빠른 시간 버튼 + 15분 단위), Shift buttons 편집(관리자도 가능하게 `/api/preset-buttons` 권한을 Roster와 같게), This week(시간·근무 수·예상 인건비·공개). PC 배치는 그대로. 남은 1단계: [ ] Attendance history. 규칙은 docs/rooms/order-screen.md 42번.
     - 휴대폰 Attendance history 화면 (12-04): 1단계 셋째 화면 완료 — 1단계(승인·Roster·출근 기록) 끝. By day / By person, 한 사람 기록과 "Send back to pending", 매출·급여 두 줄은 사장님만. PC 배치는 그대로. [ ] 진행 중인 주기의 Difference가 앞날 로스터 때문에 크게 마이너스로 보이는 것 — 사장님 결정 대기. 규칙은 docs/rooms/order-screen.md 43번.
+    - 주문서 "Deliver on"(받는 날) (12-04): 주문 확인 창에서 배송일을 고르고(가장 가까운 배송일이 기본), 주문에 저장, 문자·이메일에 "Delivery: Sat 5 Dec" 한 줄, 로봇 작업에 `deliverOn`. [ ] 로봇이 이 값을 쓰게 하는 것은 주문 로봇 방. [ ] 늦은 날을 고르면 추천 수량이 모자라게 나오는 것 — 사장님 결정 대기. 규칙은 docs/rooms/order-screen.md 44번.
     - 문자 길이: 물품 3개 + 링크 ≈ 270자(2통 분량), 7개 ≈ 400자(3통 분량). 링크 유무로는 거의 차이 없음.
     - [ ] 매장 자체 연락처(전화·메일) 칸은 Crew에 없음 — 링크 없는 문자 글은 매장 이름만 댐. 필요하면 사장님 결정 후 칸 추가.
     - [ ] 미정(사장님 결정 대기): 거래처 답장이 어디로 갈지(지금은 보내는 메일함 `SMTP_USER`으로 감, Reply-To 안 건드림) / 문자 답장은 Crew가 아직 못 읽음 — 문자 글에도 "reply here"가 들어가므로 주의.

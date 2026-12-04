@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { coverDays, minOrderCheck, onOrderList, pickNote, suggestQty } from "./orderQty";
+import { coverDays, deliveryChoices, minOrderCheck, onOrderList, pickNote, suggestQty } from "./orderQty";
+assert.deepEqual(deliveryChoices("2026-12-04", [1, 5]), ["2026-12-07", "2026-12-11"]); // Fri → Mon, next Fri (never today)
+assert.equal(deliveryChoices("2026-12-04", []).length, 7); // no delivery days set: the next seven days
+assert.equal(deliveryChoices("2026-12-04", [])[0], "2026-12-05");
 assert.equal(coverDays(1, [1, 5], 7), 11); // Nippon delivers Mon/Fri, ordered weekly: order Mon → arrives Fri (4) + 7
 assert.equal(coverDays(0, [1, 2, 3, 4, 5], 12), 13); // Escalate delivers any weekday, ordered every 12 days: Sun → Mon (1) + 12
 assert.equal(coverDays(5, [5], 7), 14); // Fri-only delivery, ordered Fri: arrives next Fri (7) + 7

@@ -15,8 +15,8 @@ import { ROBOT_PLACE, robotSiteOf } from "@shared/orderRobot";
 import { useAuth } from "@/contexts/AuthContext";
 import type { Store } from "@shared/schema";
 import { formatPack, unitPriceLabel, type Pack } from "@shared/packSize";
-import { contactHref } from "@shared/orderText";
-import { minOrderCheck, onOrderList, pickNote, suggestQty, muchMore, cheaperMate, type MinOrder } from "@shared/orderQty";
+import { contactHref, dayLabel } from "@shared/orderText";
+import { deliveryChoices, minOrderCheck, onOrderList, pickNote, suggestQty, muchMore, cheaperMate, type MinOrder } from "@shared/orderQty";
 
 type Item = {
   productId: string; photoUrl: string | null; price: number | null; orderUnit: string | null; staffPer: number | null; prevQty: number | null; name: string; officialName: string | null; unit: string | null; groupName: string | null; lastDate: string | null; lastOrdered: string | null; pinnedOn: string | null; exRatio: number | null; gstRate: number | null; pack: Pack | null; pickedOther: { name: string; supplier: string; price: number | null; pack: Pack | null } | null;
@@ -26,7 +26,7 @@ type Item = {
 export type SupplierBlock = { supplierId: string; supplierName: string; shortName?: string | null; about?: string | null; prevFromCrew?: boolean; lastCrewOrder?: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; prevOrderDate: string | null; items: Item[] };
 type Check = "pending" | "match" | "diff" | "no_items" | "unmatched";
 type CheckLine = { name: string; nick?: string | null; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null };
-export type SentOrder = { id: string; supplierId: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "placing" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot" | "sms"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null; supplierOrderNo: string | null; supplierDelivery: string | null; supplierTotal?: number | null; crewEstimate?: number | null; placedShot: string | null;
+export type SentOrder = { deliverOn?: string | null; id: string; supplierId: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "placing" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot" | "sms"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null; supplierOrderNo: string | null; supplierDelivery: string | null; supplierTotal?: number | null; crewEstimate?: number | null; placedShot: string | null;
   sentAt: string | null; createdAt: string; sentByName: string | null; check: Check; lines: CheckLine[];
   invoice: { id: string; number: string; date: string; amount?: number; mode: "auto" | "manual" } | null };
 export type Sheet = { season: "TERM" | "HOLIDAY"; weekStart: string; today: string; orderName: string | null; suppliers: SupplierBlock[]; robotSeenAt: string | null; perms: { canOrder: boolean; canSetUsage: boolean } };
@@ -85,6 +85,7 @@ const T = {
     recent: "최근 보낸 주문", st: { email: "메일 보냄", manual: "직접 보냄", sms: "문자 보냄", robot: "주문 완료", failed: "보내기 실패", sending: "보내는 중", queued: "로봇 대기 중", working: "로봇이 담는 중", placing: "로봇이 주문 넣는 중", in_cart: "장바구니에 담김 — 주문 버튼 필요", cancelled: "취소됨", cancelling: "취소 — 로봇이 장바구니 비우는 중", clearing: "취소 — 로봇이 장바구니 비우는 중", cancel_failed: "취소했지만 장바구니에 남음 — 직접 빼 주세요" },
     cleared: "장바구니 직접 비웠어요",
     smsBtn: "문자로 보내기", smsSent: "주문 문자를 보냈습니다", smsTo: "받는 번호", smsNote: "Crew 전용 번호로 보냅니다. 이 번호로 온 답장은 Crew에서 볼 수 없습니다 — 문의는 연락 버튼으로.", contact: "거래처에 연락", contactNone: "연락처 없음 — 사장님이 Settings에 WhatsApp 링크를 넣어 주세요",
+    deliverOn: "받는 날", deliverRec: (d: string) => `받는 날 ${d}`,
     robotBtn: "공급처 장바구니에 담기", robotQueued: "로봇에게 맡겼습니다. 몇 분 안에 장바구니에 담깁니다.", robotOff: "주문 로봇이 꺼져 있는 것 같습니다 — 맡겨 두면 켜질 때 담습니다. 급하면 직접 주문하세요.",
     robotPlaceBtn: "로봇으로 주문하기", robotPlaceHelp: "이 버튼을 누르면 로봇이 위 물건·수량·메모 그대로 공급처 사이트에서 주문까지 넣습니다. 더 묻지 않습니다. 배달일은 공급처 사이트가 정해 주는 가장 빠른 날입니다. 사이트에서 따로 주문하지 마세요. 문제가 생기면 위쪽 빨간 띠에 안내가 뜹니다.",
     placingHelp: "로봇이 지금 공급처 사이트에서 주문을 넣고 있습니다. 사이트에서 따로 주문하지 마세요.",
@@ -131,6 +132,7 @@ const T = {
     recent: "Recent orders", st: { email: "Emailed", manual: "Sent manually", sms: "Texted", robot: "Ordered", failed: "Failed", sending: "Sending", queued: "Waiting for robot", working: "Robot adding", placing: "Robot ordering", in_cart: "In cart — press order", cancelled: "Cancelled", cancelling: "Cancelled — robot emptying the cart", clearing: "Cancelled — robot emptying the cart", cancel_failed: "Cancelled, still in the cart — remove it by hand" },
     cleared: "Cart emptied",
     smsBtn: "Send SMS", smsSent: "Order texted", smsTo: "To", smsNote: "Sent from Crew's own number. Replies to it cannot be read in Crew — use Contact supplier for questions.", contact: "Contact supplier", contactNone: "No contact yet — owner: add a WhatsApp link in Settings",
+    deliverOn: "Deliver on", deliverRec: (d: string) => `Deliver ${d}`,
     robotBtn: "Add to supplier cart", robotQueued: "Handed to the robot. It will be in the cart in a few minutes.", robotOff: "The order robot seems to be off — it will add it when it is back. If urgent, order by hand.",
     robotPlaceBtn: "Order with the robot", robotPlaceHelp: "Pressing this makes the robot place the order on the supplier's site with exactly the items, amounts and note above — it does not ask again. Delivery is the earliest day their site offers. Do not order on the site yourself. If something goes wrong, the red band at the top will say what to do.",
     placingHelp: "The robot is placing this order on the supplier's site now. Do not order on the site yourself.",
@@ -949,8 +951,12 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, isAdmin, mate
   const isSms = !block.robot && block.orderMethod === "sms" && !!block.orderTarget; // order by text from Crew's number
   const isWeb = block.robot || block.orderMethod === "website"; // ordered on the supplier's site: a check list, not an email
   const isEmail = !isWeb && block.orderMethod === "email"; // emailed: the same check list, then Send (the email text itself is not shown)
-  const payload = () => ({
-    supplierId: block.supplierId, note,
+  // "Deliver on": the supplier's delivery days in the week ahead. Preselected: the next one (the day the suggested amounts already assume).
+  // A supplier with no delivery days set gets the next seven days and nothing preselected — Crew does not know when they deliver.
+  const days = deliveryChoices(new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney" }).format(new Date()), block.orderDays);
+  const [deliverOn, setDeliverOn] = useState<string | null>(block.orderDays.length || everyDaySupplier(block) ? days[0] : null);
+  const payload = (day = deliverOn) => ({
+    supplierId: block.supplierId, note, deliverOn: day,
     lines: block.items.map(i => ({ productId: i.productId, qty: Number(qty[i.productId] || 0), stock: i.stock })).filter(l => l.qty > 0),
   });
   const bad = block.items.some(i => qty[i.productId] && !(Number(qty[i.productId]) >= 0));
@@ -961,11 +967,11 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, isAdmin, mate
 
   // amounts come from the list, so open on the preview; "Edit" still allows changes and a note
   useEffect(() => { if (count > 0 && !bad) doPreview(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const doPreview = async () => {
+  const doPreview = async (day = deliverOn) => {
     setBusy(true);
     try {
-      if (isSms) { const p = await (await apiRequest("POST", `/api/ordering/${storeId}/preview-sms`, payload())).json(); setPreview({ to: p.to, subject: "", body: p.text }); }
-      else setPreview(await (await apiRequest("POST", `/api/ordering/${storeId}/preview`, payload())).json());
+      if (isSms) { const p = await (await apiRequest("POST", `/api/ordering/${storeId}/preview-sms`, payload(day))).json(); setPreview({ to: p.to, subject: "", body: p.text }); }
+      else setPreview(await (await apiRequest("POST", `/api/ordering/${storeId}/preview`, payload(day))).json());
     }
     catch (e: any) { toast({ title: t.buildFail, description: e?.message, variant: "destructive" }); }
     finally { setBusy(false); }
@@ -1107,11 +1113,25 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, isAdmin, mate
         {preview && under && block.minOrder
           ? <p className="rounded-md border border-destructive bg-destructive/10 px-3 py-2 text-sm font-medium text-destructive" role="alert" data-testid="text-min-order-block">⛔ {t.minBlock(block.supplierName, usd(block.minOrder), `$${mo.incl.toFixed(2)}`, `$${mo.ex.toFixed(2)}`, `$${mo.short.toFixed(2)}`)}</p>
           : preview && <MinOrderNote t={t} b={block} mo={mo} />}
+        {preview && (
+          <div className="min-w-0" data-testid="block-deliver-on">
+            <p className="mb-1.5 text-xs">{t.deliverOn}</p>
+            <div className="flex gap-1.5 overflow-x-auto pb-1">
+              {days.map(d => {
+                const on = d === deliverOn;
+                // tap again to send without a day; a text or email shown above is rebuilt so it reads what will be sent
+                const pick = () => { const next = on ? null : d; setDeliverOn(next); if (!(isWeb || isEmail)) doPreview(next); };
+                return <button key={d} type="button" aria-pressed={on} disabled={busy} onClick={pick} data-testid={`chip-deliver-${d}`}
+                  className={`h-10 shrink-0 whitespace-nowrap rounded-full px-3.5 text-[13px] font-semibold ${on ? "bg-[#222222] text-white" : "border border-[#dddddd] bg-white text-[#222222]"}`}>{dayLabel(d)}</button>;
+              })}
+            </div>
+          </div>
+        )}
         <DialogFooter className="gap-2">
           {!preview ? (
             <>
               <Button variant="outline" disabled={busy} onClick={() => onClose()}>{t.cancel}</Button>
-              <Button disabled={busy || bad || count === 0} onClick={doPreview} data-testid="button-order-preview">
+              <Button disabled={busy || bad || count === 0} onClick={() => doPreview()} data-testid="button-order-preview">
                 {busy && <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />}{t.preview(count)}
               </Button>
             </>
@@ -1319,6 +1339,7 @@ function RecentOrders({ storeId, lang }: { storeId: string; lang: Lang }) {
                 <span className="text-xs text-muted-foreground">{when(o.sentAt ?? o.createdAt)}{o.sentByName ? ` · ${o.sentByName}` : ""}</span>
               </div>
               {o.invoice && <p className="text-xs text-muted-foreground mt-0.5">{t.invoiceLbl} {o.invoice.number} · {o.invoice.date}{o.invoice.amount != null ? ` · $${o.invoice.amount.toFixed(2)}` : ""} · {o.invoice.mode === "manual" ? t.manualLbl : t.autoLbl}</p>}
+              {o.deliverOn && <p className="text-xs text-muted-foreground mt-0.5" data-testid={`text-deliver-on-${o.id}`}>{t.deliverRec(dayLabel(o.deliverOn))}</p>}
               {o.supplierOrderNo && <p className="text-xs text-muted-foreground mt-0.5" data-testid={`text-supplier-order-no-${o.id}`}>{t.orderNoLbl} {o.supplierOrderNo}{o.supplierDelivery ? ` · ${t.deliveryLbl} ${o.supplierDelivery}` : ""}{o.supplierTotal != null ? ` · ${t.supTotal} $${o.supplierTotal.toFixed(2)}${o.crewEstimate != null ? ` (${t.crewEst} $${o.crewEstimate.toFixed(2)}${Math.abs(o.supplierTotal - o.crewEstimate) >= 0.01 ? `, ${o.supplierTotal > o.crewEstimate ? "+" : "−"}$${Math.abs(o.supplierTotal - o.crewEstimate).toFixed(2)}` : ""})` : ""}` : ""}</p>}
               {o.error && <p className="text-xs text-destructive mt-0.5">{o.error}</p>}
             </button>
@@ -1407,6 +1428,7 @@ function OrderRecord({ storeId, order: o, lang, isAdmin, tint }: { storeId: stri
   const pill = "inline-flex h-9 items-center gap-1.5 rounded-full border border-[#dddddd] bg-white px-3 text-[13px] font-semibold text-[#222222]";
   return (
     <div className="mb-3 space-y-2.5 pl-5" data-testid={`order-record-${o.id}`}>
+      {o.deliverOn && <p className="text-[13px] font-semibold text-[#222222]" data-testid={`text-deliver-on-${o.id}`}>{t.deliverRec(dayLabel(o.deliverOn))}</p>}
       {o.note && <p className={`inline-block rounded-2xl px-3 py-1.5 text-[14px] text-[#222222] ${tint}`}>{o.note}</p>}
       {/* an order that did not go through keeps its reason and its buttons in plain sight */}
       {(o.status === "cancel_failed" ? o.robotNote : o.error) && <p className="text-[13px] text-[#c13515]">{o.status === "cancel_failed" ? o.robotNote : o.error}</p>}

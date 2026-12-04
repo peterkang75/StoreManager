@@ -281,7 +281,8 @@ export async function setOrderEmail(supplierId: string, email: string | null) {
 }
 
 /** The email a supplier would get. Products must belong to that supplier; zero-qty lines are dropped. */
-export async function buildOrderEmail(storeId: string, supplierId: string, lines: OrderLineInput[], note: string | null, senderId: string | null) {
+/** deliverOn: the day staff asked for (YYYY-MM-DD). inText = false keeps it out of the text: an order nobody is sent (robot, recorded by hand). */
+export async function buildOrderEmail(storeId: string, supplierId: string, lines: OrderLineInput[], note: string | null, senderId: string | null, deliverOn: string | null = null, inText = true) {
   const [store] = ((await db.execute(sql`SELECT name, order_name, body_aliases FROM stores WHERE id = ${storeId}`)) as any).rows;
   // the store's own email setting (Order by: Email) wins over the older supplier-wide order email
   const [sup] = ((await db.execute(sql`
@@ -306,8 +307,8 @@ export async function buildOrderEmail(storeId: string, supplierId: string, lines
     return { productId: l.productId, name: p.name as string, sku: (p.sku as string | null) ?? null, unit: (conv.staffPer ? conv.orderUnit ?? p.unit : p.last_unit ?? p.unit) as string | null,
       qty: staffToOrder(l.qty, conv), stock: l.stock ?? null };
   });
-  const body = orderText({ store: storeLabel, acc: sup.account_no ?? null, items, note, whatsapp: sup.whatsapp_link ?? null });
-  return { to: (sup.order_email as string | null) ?? null, subject: `Order - ${storeLabel} - ${today}`, body, items, store: storeLabel as string, acc: (sup.account_no as string | null) ?? null, whatsapp: (sup.whatsapp_link as string | null) ?? null };
+  const body = orderText({ store: storeLabel, acc: sup.account_no ?? null, items, note, whatsapp: sup.whatsapp_link ?? null, deliverOn: inText ? deliverOn : null });
+  return { deliverOn, to: (sup.order_email as string | null) ?? null, subject: `Order - ${storeLabel} - ${today}`, body, items, store: storeLabel as string, acc: (sup.account_no as string | null) ?? null, whatsapp: (sup.whatsapp_link as string | null) ?? null };
 }
 
 /**
@@ -316,8 +317,8 @@ export async function buildOrderEmail(storeId: string, supplierId: string, lines
  * kept (status failed) so nothing is lost and it can be retried.
  */
 export async function sendOrder(storeId: string, supplierId: string, lines: OrderLineInput[], note: string | null, senderId: string | null,
-  send: ((m: { to: string; subject: string; text: string }) => Promise<void>) | null) {
-  const mail = await buildOrderEmail(storeId, supplierId, lines, note, senderId);
+  send: ((m: { to: string; subject: string; text: string }) => Promise<void>) | null, deliverOn: string | null = null) {
+  const mail = await buildOrderEmail(storeId, supplierId, lines, note, senderId, deliverOn, !!send);
   if (send && (!mail.to || !validEmail(mail.to))) throw new Error("This supplier has no order email yet");
   const o = await saveOrder(storeId, supplierId, mail, note, senderId, send ? "sending" : "sent", send ? "email" : "manual", null);
   if (!send) return { id: o.id as string, status: "sent" as const };
@@ -334,8 +335,8 @@ export async function sendOrder(storeId: string, supplierId: string, lines: Orde
 async function saveOrder(storeId: string, supplierId: string, mail: Awaited<ReturnType<typeof buildOrderEmail>>, note: string | null, senderId: string | null,
   status: string, channel: string, site: string | null, toPhone: string | null = null) {
   const [o] = ((await db.execute(sql`
-    INSERT INTO purchase_orders (store_id, supplier_id, status, channel, to_email, to_phone, subject, body, note, sent_by, sent_at, robot_site)
-    VALUES (${storeId}, ${supplierId}, ${status}, ${channel}, ${channel === "email" ? mail.to : null}, ${toPhone}, ${mail.subject}, ${mail.body}, ${note?.trim() || null}, ${senderId}, ${status === "sent" ? sql`now()` : null}, ${site})
+    INSERT INTO purchase_orders (store_id, supplier_id, status, channel, to_email, to_phone, subject, body, note, sent_by, sent_at, robot_site, deliver_on)
+    VALUES (${storeId}, ${supplierId}, ${status}, ${channel}, ${channel === "email" ? mail.to : null}, ${toPhone}, ${mail.subject}, ${mail.body}, ${note?.trim() || null}, ${senderId}, ${status === "sent" ? sql`now()` : null}, ${site}, ${mail.deliverOn})
     RETURNING id`)) as any).rows;
   for (const i of mail.items) await db.execute(sql`
     INSERT INTO purchase_order_lines (order_id, product_id, name, sku, unit, qty, stock)
@@ -370,7 +371,7 @@ export async function retryOrder(storeId: string, id: string, drop: boolean,
 
 /** The order as a short text: the supplier's own wording and codes, the store, the note, who sent it. */
 export const orderSmsText = (mail: Awaited<ReturnType<typeof buildOrderEmail>>, note: string | null) =>
-  orderText({ store: mail.store, acc: mail.acc, items: mail.items, note, sms: true, whatsapp: mail.whatsapp });
+  orderText({ store: mail.store, acc: mail.acc, items: mail.items, note, sms: true, whatsapp: mail.whatsapp, deliverOn: mail.deliverOn });
 
 /** Where this store texts the supplier (Settings → order by SMS). */
 async function smsTarget(storeId: string, supplierId: string) {
@@ -378,17 +379,17 @@ async function smsTarget(storeId: string, supplierId: string) {
   return how?.order_method === "sms" && how.order_target ? (how.order_target as string) : null;
 }
 
-export async function previewOrderSms(storeId: string, supplierId: string, lines: OrderLineInput[], note: string | null, senderId: string | null) {
-  const mail = await buildOrderEmail(storeId, supplierId, lines, note, senderId);
+export async function previewOrderSms(storeId: string, supplierId: string, lines: OrderLineInput[], note: string | null, senderId: string | null, deliverOn: string | null = null) {
+  const mail = await buildOrderEmail(storeId, supplierId, lines, note, senderId, deliverOn);
   return { to: await smsTarget(storeId, supplierId), text: orderSmsText(mail, note) };
 }
 
 /** Save the order, then text it. A failed text is kept (status failed) so nothing is lost. */
 export async function sendOrderSms(storeId: string, supplierId: string, lines: OrderLineInput[], note: string | null, senderId: string | null,
-  send: (to: string, text: string, ref: string) => Promise<{ ok: true } | { ok: false; error: string }>) {
+  send: (to: string, text: string, ref: string) => Promise<{ ok: true } | { ok: false; error: string }>, deliverOn: string | null = null) {
   const to = await smsTarget(storeId, supplierId);
   if (!to) throw new Error("This supplier has no order phone number yet (Settings → order by SMS)");
-  const mail = await buildOrderEmail(storeId, supplierId, lines, note, senderId);
+  const mail = await buildOrderEmail(storeId, supplierId, lines, note, senderId, deliverOn);
   const text = orderSmsText(mail, note);
   const o = await saveOrder(storeId, supplierId, { ...mail, body: text }, note, senderId, "sending", "sms", null, to);
   const r = await send(to, text, o.id);
@@ -406,11 +407,11 @@ const ROBOT_DOWN_MIN = 10;    // no "alive" signal this long while orders wait �
 const ALERT_EVERY_MIN = 30;
 
 /** Staff hand a website order to the robot. Every line needs the supplier's code, so it never guesses by name. */
-export async function queueRobotOrder(storeId: string, supplierId: string, lines: OrderLineInput[], note: string | null, senderId: string | null, owner = false) {
+export async function queueRobotOrder(storeId: string, supplierId: string, lines: OrderLineInput[], note: string | null, senderId: string | null, owner = false, deliverOn: string | null = null) {
   const [how] = ((await db.execute(sql`SELECT order_method, order_target, robot_staff FROM ordering_supplier_settings WHERE store_id = ${storeId} AND supplier_id = ${supplierId}`)) as any).rows;
   const site = how?.order_method === "website" ? (owner ? robotSiteOf(how.order_target) : robotSiteFor(how.order_target, !!how.robot_staff)) : null; // the owner may try a script before staff get it
   if (!site) throw new Error("The order robot can't order from this supplier's website yet");
-  const mail = await buildOrderEmail(storeId, supplierId, lines, note, senderId);
+  const mail = await buildOrderEmail(storeId, supplierId, lines, note, senderId, deliverOn, false); // the robot picks the day on the site
   const noCode = mail.items.filter(i => !i.sku?.trim());
   if (noCode.length) throw new Error(`No supplier code for: ${noCode.map(i => i.name).join(", ")}`);
   const o = await saveOrder(storeId, supplierId, mail, note, senderId, "queued", "robot", site);
@@ -432,13 +433,15 @@ export async function claimRobotJob(info: string | null) {
     UPDATE purchase_orders SET status = CASE WHEN status = 'cancelling' THEN 'clearing' ELSE 'working' END, robot_claimed_at = now()
     WHERE id = (SELECT id FROM purchase_orders WHERE channel = 'robot' AND status IN ('queued', 'cancelling') AND coalesce(next_try_at, created_at) <= now()
                 ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-    RETURNING id, store_id, supplier_id, robot_site, note, attempts, status`)) as any).rows;
+    RETURNING id, store_id, supplier_id, robot_site, note, attempts, status, deliver_on::text AS deliver_on`)) as any).rows;
   if (!o) return null;
   const [how] = ((await db.execute(sql`SELECT order_target, robot_auto_place FROM ordering_supplier_settings WHERE store_id = ${o.store_id} AND supplier_id = ${o.supplier_id}`)) as any).rows;
   const lines = ((await db.execute(sql`SELECT sku, name, unit, qty FROM purchase_order_lines WHERE order_id = ${o.id} ORDER BY name`)) as any).rows
     .map((l: any) => ({ code: String(l.sku).trim(), name: l.name, unit: l.unit, qty: Number(l.qty) }));
   return { id: o.id as string, kind: (o.status === "clearing" ? "clear" : "fill") as "clear" | "fill", site: o.robot_site as string, url: (how?.order_target as string | null) ?? null,
-    note: (o.note as string | null) ?? null, attempt: Number(o.attempts) + 1, autoPlace: !!how?.robot_auto_place, lines };
+    note: (o.note as string | null) ?? null, attempt: Number(o.attempts) + 1, autoPlace: !!how?.robot_auto_place,
+    deliverOn: (o.deliver_on as string | null) ?? null, // the day staff asked for on the order sheet (YYYY-MM-DD); null = earliest, as before
+    lines };
 }
 
 /** Login for the supplier of a job the robot is working on right now (never otherwise). */
@@ -627,7 +630,7 @@ export async function recentOrders(storeId: string, withPrices = false, limit = 
   await autoMatch(storeId);
   const orders: any[] = ((await db.execute(sql`
     SELECT o.id, o.supplier_id, s.name AS supplier_name, o.status, o.channel, o.to_email, o.subject, o.error, o.sent_at, o.created_at, o.robot_shot, o.note, o.robot_note,
-           o.supplier_order_no, o.supplier_delivery, o.supplier_total, o.placed_shot,
+           o.supplier_order_no, o.supplier_delivery, o.supplier_total, o.placed_shot, o.deliver_on::text AS deliver_on,
            (SELECT sum(l.qty * (SELECT x.unit_price FROM product_prices x WHERE x.product_id = l.product_id AND x.store_id = o.store_id AND x.unit_price IS NOT NULL ORDER BY x.price_date DESC LIMIT 1))
               FROM purchase_order_lines l WHERE l.order_id = o.id AND l.qty > 0) AS crew_estimate,
            o.invoice_id, o.match_mode, i.invoice_number, i.invoice_date, i.amount AS invoice_amount,
@@ -640,7 +643,7 @@ export async function recentOrders(storeId: string, withPrices = false, limit = 
     const c = o.status === "sent" || o.channel === "robot" ? await compareOrder(o, withPrices && o.status === "sent") : { check: "pending" as OrderCheck, lines: [] };
     out.push({ id: o.id, supplierId: o.supplier_id, supplierName: o.supplier_name, status: o.status, channel: o.channel, toEmail: o.to_email,
       subject: o.subject, error: o.error, robotNote: o.robot_note, robotShot: o.robot_shot, note: o.note,
-      supplierOrderNo: o.supplier_order_no ?? null, supplierDelivery: o.supplier_delivery ?? null, placedShot: o.placed_shot ?? null,
+      supplierOrderNo: o.supplier_order_no ?? null, supplierDelivery: o.supplier_delivery ?? null, deliverOn: o.deliver_on ?? null, placedShot: o.placed_shot ?? null,
       // what the supplier's site charged against Crew's own sum (order lines × latest invoice price) — prices are the owner's business
       ...(withPrices ? { supplierTotal: o.supplier_total == null ? null : Number(o.supplier_total), crewEstimate: o.crew_estimate == null ? null : Number(o.crew_estimate) } : {}),
       sentAt: utcIso(o.sent_at), createdAt: utcIso(o.created_at), sentByName: o.sent_by_name,

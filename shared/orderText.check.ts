@@ -23,3 +23,7 @@ assert.equal(contactHref({ whatsapp: null, phone: "0406 262 343", email: "a@b.co
 assert.equal(contactHref({ whatsapp: "https://evil.com/x", phone: null, email: "order@maru-food.com" }), "mailto:order@maru-food.com");
 assert.equal(contactHref({ whatsapp: null, phone: "", email: null }), null);
 console.log("orderText ok");
+
+// the day staff picked: one line after the items, none when no day was picked
+assert.ok(orderText({ store: "S", acc: null, items, note: "thanks", sms: true, deliverOn: "2026-12-05" }).includes("NORI 100S\n\nDelivery: Sat 5 Dec\nNote: thanks\n\n"));
+assert.ok(!orderText({ store: "S", acc: null, items, note: null }).includes("Delivery"));
