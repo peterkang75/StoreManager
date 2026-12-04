@@ -112,6 +112,8 @@ export default {
         // the days are coloured a moment after the screen opens (4 Dec 2026: read too early, every day looked closed) — wait for the colours
         await d.locator(".datepicker--cell-day.bgGreen, .datepicker--cell-day.bgRed").first().waitFor({ timeout: 15_000 }).catch(() => {});
         const cells = await d.locator(".datepicker--cell-day").evaluateAll(cs => cs.map((c, i) => ({ i, cls: c.className, d: Number(c.dataset.date), m: Number(c.dataset.month), y: Number(c.dataset.year) })));
+        // no colours at all = the days never loaded: nothing can be told from it, so nothing is chosen (read like this on 4 Dec 2026 it said "no day is open")
+        if (!cells.some(c => /\bbg(Green|Red)\b/.test(c.cls))) { await save("delivery date without its colours"); throw Object.assign(new Error("Pearl's date screen did not load which days are open — nothing pressed, nothing was ordered"), { why: { reason: "site_down", who: "retry", ordered: "no" } }); }
         if (delivery) throw new Error(`Pearl's date screen came up a second time — nothing more pressed. It is ordered only if their order history shows it`);
         await save("delivery date");
         const day = chooseDay(cells, new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Sydney" }), job.deliverOn);

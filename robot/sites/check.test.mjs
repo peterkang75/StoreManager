@@ -90,4 +90,15 @@ console.log("pressOrder ok");
   assert.deepEqual(whyOf("NOT ordered — every item is out of stock at the supplier: Salmon (S1). Nothing was sent.", { items: [{ code: "S1", asked: 2, site: 0 }] }),
     { reason: "out_of_stock", who: "staff", items: [{ code: "S1", asked: 2, site: 0 }], ordered: "no" });
   console.log("stop reasons ok");
+  // Pearl's real date screen as saved on 4 Dec 2026 (robot/out/pearl-calendar.html): Mon 7 Dec is green and is taken; Sun 6 Dec is not offered
+  { const fs = await import("node:fs"), f = new URL("../out/pearl-calendar.html", import.meta.url);
+    if (fs.existsSync(f)) {
+      const { chooseDay } = await import("./pearl.mjs");
+      const cells = [...fs.readFileSync(f, "utf8").matchAll(/<div class="(datepicker--cell datepicker--cell-day[^"]*)"[^>]*data-date="(\d+)" data-month="(\d+)" data-year="(\d+)"/g)].map((m, i) => ({ i, cls: m[1], d: +m[2], m: +m[3], y: +m[4] }));
+      const mon = chooseDay(cells, "2026-12-04", "2026-12-07");
+      assert.equal(mon.iso, "2026-12-07"); assert.deepEqual(mon.offered, ["2026-12-05", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17"]);
+      assert.throws(() => chooseDay(cells, "2026-12-04", "2026-12-06"), /cannot deliver on Sun 6 Dec/);
+      assert.equal(chooseDay(cells, "2026-12-04").iso, "2026-12-05"); // no day asked: the first open one
+      console.log("pearl calendar (saved page) ok");
+    } else console.log("skip (no saved page): pearl-calendar.html"); }
 }
