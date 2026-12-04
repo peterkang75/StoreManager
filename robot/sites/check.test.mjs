@@ -87,5 +87,7 @@ console.log("pressOrder ok");
   assert.deepEqual(itemDiffs([{ code: "A", qty: 3 }, { code: "B", qty: 1 }, { code: "C", qty: 2 }], [{ code: "a", qty: 5 }, { code: "B", qty: 1 }, { code: "Z", qty: 4 }]),
     [{ code: "A", asked: 3, site: 5 }, { code: "C", asked: 2, site: 0 }, { code: "Z", asked: 0, site: 4 }]);
   for (const who of ["staff", "owner", "retry", "dev"]) assert.doesNotMatch(nextStep(who), /site|robot/i); // nobody is sent to the supplier's site
+  assert.deepEqual(whyOf("NOT ordered — every item is out of stock at the supplier: Salmon (S1). Nothing was sent.", { items: [{ code: "S1", asked: 2, site: 0 }] }),
+    { reason: "out_of_stock", who: "staff", items: [{ code: "S1", asked: 2, site: 0 }], ordered: "no" });
   console.log("stop reasons ok");
 }

@@ -17,6 +17,7 @@ const RULES = [
   [/not set up for ordering/i, "not_set_up", "dev"],
   [/already pressed once|new orders in|no new order shows|No order number seen/i, "unclear", "owner"],
   [/log ?in/i, "login", "owner"],
+  [/every item is out of stock/i, "out_of_stock", "staff"],
   [/answered \d+|did not open|did not load|could not be read before ordering|Timeout|net::ERR|browser .* did not start/i, "site_down", "retry"],
 ];
 /** pressed = the supplier's order button was pressed in this run. A stop after it is "unclear" unless the stop itself knows the order did not go ("no"). */

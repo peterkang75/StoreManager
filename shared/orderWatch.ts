@@ -97,6 +97,12 @@ export function cleanStop(v: any): StopReason | null {
   return s.length <= 6000 && ["staff", "owner", "retry", "dev"].includes(v.who) && ["no", "unclear"].includes(v.ordered) ? JSON.parse(s) : null;
 }
 
+/** The sold-out lines an order went without ([{ code, name }]), as the robot reports them; null when there are none. */
+export function cleanLeftOut(v: any): { code: string; name: string }[] | null {
+  const out = (Array.isArray(v) ? v : []).filter(x => typeof x?.code === "string" && x.code).slice(0, 60).map(x => ({ code: String(x.code).slice(0, 60), name: String(x.name ?? x.code).slice(0, 200) }));
+  return out.length ? out : null;
+}
+
 export type PriceLine = { code: string; name: string; qty: number; price: number | null };
 /**
  * Cart price against the price Crew expected (the latest invoice). The order is never stopped for this:

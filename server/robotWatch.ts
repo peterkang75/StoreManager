@@ -6,7 +6,7 @@ import { sql } from "drizzle-orm";
 import { db } from "./db";
 import { unseal } from "./gmailInbox";
 import { robotSiteOf } from "@shared/orderRobot";
-import { matchOrders, priceCheck, loginAfter, settlePress, cleanStop, type CrewOrder, type SiteOrder, type WatchRow } from "@shared/orderWatch";
+import { matchOrders, priceCheck, loginAfter, settlePress, cleanStop, cleanLeftOut, type CrewOrder, type SiteOrder, type WatchRow } from "@shared/orderWatch";
 
 const q = async (s: any) => ((await db.execute(s)) as any).rows as any[];
 const ms = (t: any) => (t ? new Date(t).getTime() : 0);
@@ -233,8 +233,8 @@ export async function pressing(id: string) {
 }
 
 /** Result of an order whose button was pressed. Sure (order number read) → sent with its proof; unsure → stays 'placing', shown as being processed, until settle() has read their order list. null = not such an order. */
-export async function placeResult(id: string, r: { placed: boolean; orderNo: string | null; total: number | null; delivery: string | null; shot: string | null; cartShot?: string | null; message: string | null; why?: unknown }) {
-  const sure = r.placed && !!r.orderNo, why = cleanStop(r.why);
+export async function placeResult(id: string, r: { placed: boolean; orderNo: string | null; total: number | null; delivery: string | null; shot: string | null; cartShot?: string | null; message: string | null; why?: unknown; leftOut?: unknown }) {
+  const sure = r.placed && !!r.orderNo, why = cleanStop(r.why), lo = cleanLeftOut(r.leftOut), left = lo ? JSON.stringify(lo) : null;
   // The one stop after the order button that is known not to have ordered: Pearl's date screen (it comes after "Place Order", and the order only goes with what follows it).
   // It goes straight back as NOT ordered, the press given back, so the day can be changed in Crew and sent again.
   if (!sure && why?.ordered === "no" && why.reason === "delivery_day") {
@@ -247,7 +247,7 @@ export async function placeResult(id: string, r: { placed: boolean; orderNo: str
   const [o] = await q(sql`UPDATE purchase_orders SET
       status = ${sure ? "sent" : "placing"}, sent_at = CASE WHEN ${sure} THEN now() ELSE sent_at END,
       supplier_order_no = coalesce(${r.orderNo}, supplier_order_no), supplier_total = coalesce(${r.total}, supplier_total), supplier_delivery = coalesce(${r.delivery}, supplier_delivery),
-      placed_shot = coalesce(${r.shot}, placed_shot), robot_shot = coalesce(${r.cartShot ?? null}, robot_shot), last_alert_at = NULL,
+      placed_shot = coalesce(${r.shot}, placed_shot), robot_shot = coalesce(${r.cartShot ?? null}, robot_shot), last_alert_at = NULL, left_out = ${left}::jsonb,
       error = ${sure ? r.message?.slice(0, 500) ?? null : null}, press_note = ${sure ? null : r.message?.slice(0, 300) ?? "no order number seen"},
       stop_reason = ${sure ? null : JSON.stringify({ ...(why ?? { reason: "unclear", who: "owner" }), ordered: "unclear" })}::jsonb
     WHERE id = ${id} AND channel = 'robot' AND status = 'placing' RETURNING status`);
@@ -302,7 +302,7 @@ export function registerRobotWatch(app: Express, robotOk: (req: Request) => bool
   app.post("/api/robot/orders/:id/pressing", robot(async (req, res) => { res.json({ go: await pressing(req.params.id) }); }));
   app.post("/api/robot/orders/:id/placed", robot(async (req, res) => {
     const b = req.body ?? {};
-    const status = await placeResult(req.params.id, { placed: b.placed === true, orderNo: str(b.orderNo, 60), total: numOrNull(b.total), delivery: str(b.delivery, 60), shot: await saveShot(b.screenshot, "robot-placed"), cartShot: await saveShot(b.cartScreenshot, "robot-cart"), message: str(b.message), why: b.why });
+    const status = await placeResult(req.params.id, { placed: b.placed === true, orderNo: str(b.orderNo, 60), total: numOrNull(b.total), delivery: str(b.delivery, 60), shot: await saveShot(b.screenshot, "robot-placed"), cartShot: await saveShot(b.cartScreenshot, "robot-cart"), message: str(b.message), why: b.why, leftOut: b.leftOut });
     status ? res.json({ status }) : res.status(409).json({ error: "The order button was not pressed for this order" });
   }));
   // owner: what the supplier sites show against Crew's orders; read a site now; resume paused logins

@@ -486,7 +486,8 @@ node run.mjs try <site> CODE=QTY # Crew 없이 담아 보기
   - `items`: `[{ code, asked, site }]` (`site` = 공급처 장바구니에 실제 들어간 수량, 0 = 없음)
   - `note`: `{ limit, kept }` · `said`: 사이트가 띄운 글 그대로
 - **내보내는 이유**: `delivery_day` `not_found` `add_failed` `qty_changed` `note_refused` `checkout_mismatch` `not_delivery` `no_delivery_day` `payment_screen` `cart_stuck` `not_set_up` `login` `site_down` `unknown_screen`(규칙에 없는 문장 전부) `unclear` + 서버가 붙이는 `not_ordered`(자동 확인 결과 없음).
-- **아직 안 내보내는 것**: `out_of_stock`(지금처럼 나머지만 주문하고 알려 줌 — 사장님 결정 대기), `min_order`·수량 단위(거절 화면을 본 적이 없어 읽을 것이 없음; 실제로 나오면 `unknown_screen`으로 화면과 글이 남는다).
+- **품절 (사장님 결정 2026-12-04 7:50 pm: "지금처럼 나머지만 주문")**: 일부 품절은 멈춤이 아니다 — 나머지를 주문하고, 빠진 줄을 주문 목록의 **`leftOut`** = `[{ code, name }]`(DB `left_out`)로 같이 보낸다(문장 "Out of stock, not in the cart: …"도 그대로). **전부 품절**이면 버튼을 누르지 않고 `failed` + `stop.reason = "out_of_stock"`(`who: staff`, `items`에 줄마다 `site: 0`). `cart_stuck`·"판단 불가"는 사장님 전용 유지.
+- **아직 안 내보내는 것**: `min_order`·수량 단위(거절 화면을 본 적이 없어 읽을 것이 없음; 실제로 나오면 `unknown_screen`으로 화면과 글이 남는다).
 - **Pearl 달력**: 달력이 Place Order 뒤에 뜨므로, 고른 날이 초록이 아니어서 달력에서 멈추면 `ordered: "no"`로 바로 돌려준다 → 서버가 자동 확인을 기다리지 않고 곧바로 `failed` + 버튼 한 번 제한 해제(다시 보낼 수 있음). 근거: Pearl 스크립트(`cartPageJS.js`)에서 주문 저장(`placeOrderToDB`)은 달력의 Continue → "Is … correct?"의 Yes 뒤에만 불린다. 실제 화면에서 달력이 열린 것은 아직 한 번도 못 봤다.
 - **문구**: 직원에게 보이는 글에서 "사이트에서 하라"는 말을 뺐다. `who`에 따라 "Change the order in Crew and press "Try again", or press "Cancel"." / "Nothing needs changing — press "Try again" in a few minutes…" / "The owner has been told. Do not send this order again until it is settled." 사장님 문자(`alertRobotOrders`)는 그대로.
 - **속도**: 일 받아 가는 간격 30초 → 10초. Green Star 대기와 주문 전 기록 읽기는 그대로.

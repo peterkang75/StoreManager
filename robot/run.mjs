@@ -99,17 +99,20 @@ async function runJob(ctx, job, getLogin) {
     const unavailable = await syncCart(site, page, job, log, snap);
     const gone = new Set(unavailable.map(l => l.code.toUpperCase()));
     const wanted = job.lines.filter(l => !gone.has(l.code.toUpperCase())), filled = await site.readCart(page), problems = compareCart(wanted, filled);
+    // every line sold out: nothing to order, and nothing is pressed (owner, 2026-12-04). Some sold out: the rest goes ahead, the left-out lines are reported.
+    if (job.lines.length && !wanted.length) { const message = `NOT ordered — every item is out of stock at the supplier: ${unavailable.map(l => `${l.name} (${l.code})`).join(", ")}. Nothing was sent. ${nextStep("staff")}`;
+      return { ok: false, final: true, message, why: whyOf(message, { items: unavailable.map(l => ({ code: l.code, asked: Number(l.qty), site: 0 })) }), screenshot: await snap() }; }
     if (problems.length) { const message = `Cart does not match the order: ${problems.join("; ")}`; return { ok: false, message, why: whyOf(message, { items: itemDiffs(wanted, filled) }), screenshot: await snap() }; }
     if (job.note && site.setNote) await site.setNote(page, job.note);
     const soldOut = unavailable.length ? `Out of stock, not in the cart: ${unavailable.map(l => `${l.name} (${l.code})`).join(", ")}` : null;
     // what Crew compares with its own prices; sold-out lines are left out and the rest still goes ahead
-    const extra = { cart: await site.readCart(page).catch(() => []), unavailable: unavailable.map(l => l.code) };
+    const extra = { cart: await site.readCart(page).catch(() => []), unavailable: unavailable.map(l => l.code), leftOut: unavailable.map(l => ({ code: l.code, name: l.name })) };
     if (job.autoPlace && site.place) {
       const cartScreenshot = await snap(); // the cart as it stood before the order button (kept next to the confirmation picture)
       const p = await pressOrder(site, page, job, async () => (await crew(`/api/robot/orders/${job.id}/pressing`)).go === true, keepPages(page, job));
       // not pressed: nothing was ordered and the cart is full — a person finishes on the supplier's site (red band "In cart")
       if (!p.pressed) return { ok: true, why: p.why, message: [`NOT ordered — ${p.message}. Nothing was sent. ${nextStep(p.why.who)}`, soldOut].filter(Boolean).join("; "), screenshot: await snap(), ...extra };
-      return { ...p, message: [p.message, soldOut].filter(Boolean).join("; ") || null, screenshot: await snap(), cartScreenshot };
+      return { ...p, message: [p.message, soldOut].filter(Boolean).join("; ") || null, screenshot: await snap(), cartScreenshot, leftOut: extra.leftOut };
     }
     return { ok: true, message: soldOut, screenshot: await snap(), ...extra };
   } catch (e) {
@@ -285,8 +288,8 @@ if (cmd === "login") {
         try { r = await runJob(ctx, job, loginFor(`/api/robot/orders/${job.id}/login`, job.site)); } finally { await ctx.close().catch(() => {}); }
         // once the order button was pressed the order has its own way back (never the retry path)
         const back = r.pressed
-          ? await crew(`/api/robot/orders/${job.id}/placed`, { placed: !!r.placed, orderNo: r.orderNo, total: r.total, delivery: r.delivery, message: r.message ?? null, why: r.why ?? null, screenshot: r.screenshot ?? null, cartScreenshot: r.cartScreenshot ?? null })
-          : await crew(`/api/robot/orders/${job.id}/result`, { ok: r.ok, placed: false, final: !!r.final, message: r.message ?? null, why: r.why ?? null, screenshot: r.screenshot ?? null, cart: r.cart, unavailable: r.unavailable });
+          ? await crew(`/api/robot/orders/${job.id}/placed`, { placed: !!r.placed, orderNo: r.orderNo, total: r.total, delivery: r.delivery, message: r.message ?? null, why: r.why ?? null, leftOut: r.leftOut ?? [], screenshot: r.screenshot ?? null, cartScreenshot: r.cartScreenshot ?? null })
+          : await crew(`/api/robot/orders/${job.id}/result`, { ok: r.ok, placed: false, final: !!r.final, message: r.message ?? null, why: r.why ?? null, screenshot: r.screenshot ?? null, cart: r.cart, unavailable: r.unavailable, leftOut: r.leftOut ?? [] });
         log("→", back.status, r.message ?? "");
         continue;
       }
