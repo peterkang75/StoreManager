@@ -85,7 +85,7 @@ const T = {
     recent: "최근 보낸 주문", st: { email: "메일 보냄", manual: "직접 보냄", sms: "문자 보냄", robot: "주문 완료", failed: "보내기 실패", sending: "보내는 중", queued: "로봇 대기 중", working: "로봇이 담는 중", placing: "로봇이 주문 넣는 중", in_cart: "장바구니에 담김 — 주문 버튼 필요", cancelled: "취소됨", cancelling: "취소 — 로봇이 장바구니 비우는 중", clearing: "취소 — 로봇이 장바구니 비우는 중", cancel_failed: "취소했지만 장바구니에 남음 — 직접 빼 주세요" },
     cleared: "장바구니 직접 비웠어요",
     smsBtn: "문자로 보내기", smsSent: "주문 문자를 보냈습니다", smsTo: "받는 번호", smsNote: "Crew 전용 번호로 보냅니다. 이 번호로 온 답장은 Crew에서 볼 수 없습니다 — 문의는 연락 버튼으로.", contact: "거래처에 연락", contactNone: "연락처 없음 — 사장님이 Settings에 WhatsApp 링크를 넣어 주세요",
-    deliverOn: "받는 날", deliverRec: (d: string) => `받는 날 ${d}`,
+    deliverOn: "받는 날", anyDay: "아무 날", deliverRec: (d: string) => `받는 날 ${d}`,
     robotBtn: "공급처 장바구니에 담기", robotQueued: "로봇에게 맡겼습니다. 몇 분 안에 장바구니에 담깁니다.", robotOff: "주문 로봇이 꺼져 있는 것 같습니다 — 맡겨 두면 켜질 때 담습니다. 급하면 직접 주문하세요.",
     robotPlaceBtn: "로봇으로 주문하기", robotPlaceHelp: "이 버튼을 누르면 로봇이 위 물건·수량·메모 그대로 공급처 사이트에서 주문까지 넣습니다. 더 묻지 않습니다. 배달일은 공급처 사이트가 정해 주는 가장 빠른 날입니다. 사이트에서 따로 주문하지 마세요. 문제가 생기면 위쪽 빨간 띠에 안내가 뜹니다.",
     placingHelp: "로봇이 지금 공급처 사이트에서 주문을 넣고 있습니다. 사이트에서 따로 주문하지 마세요.",
@@ -132,7 +132,7 @@ const T = {
     recent: "Recent orders", st: { email: "Emailed", manual: "Sent manually", sms: "Texted", robot: "Ordered", failed: "Failed", sending: "Sending", queued: "Waiting for robot", working: "Robot adding", placing: "Robot ordering", in_cart: "In cart — press order", cancelled: "Cancelled", cancelling: "Cancelled — robot emptying the cart", clearing: "Cancelled — robot emptying the cart", cancel_failed: "Cancelled, still in the cart — remove it by hand" },
     cleared: "Cart emptied",
     smsBtn: "Send SMS", smsSent: "Order texted", smsTo: "To", smsNote: "Sent from Crew's own number. Replies to it cannot be read in Crew — use Contact supplier for questions.", contact: "Contact supplier", contactNone: "No contact yet — owner: add a WhatsApp link in Settings",
-    deliverOn: "Deliver on", deliverRec: (d: string) => `Deliver ${d}`,
+    deliverOn: "Deliver on", anyDay: "Any day", deliverRec: (d: string) => `Deliver ${d}`,
     robotBtn: "Add to supplier cart", robotQueued: "Handed to the robot. It will be in the cart in a few minutes.", robotOff: "The order robot seems to be off — it will add it when it is back. If urgent, order by hand.",
     robotPlaceBtn: "Order with the robot", robotPlaceHelp: "Pressing this makes the robot place the order on the supplier's site with exactly the items, amounts and note above — it does not ask again. Delivery is the earliest day their site offers. Do not order on the site yourself. If something goes wrong, the red band at the top will say what to do.",
     placingHelp: "The robot is placing this order on the supplier's site now. Do not order on the site yourself.",
@@ -563,7 +563,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
       })()}
       {draft && sheet && (
         <OrderDialog isAdmin={isAdmin} storeId={storeId} block={{ ...draft.block, robot: draft.block.robot || (isAdmin && draft.block.robotTest) }} lang={lang} initial={draft.qty} mates={sheet.suppliers.flatMap(b => b.items.filter(i => i.groupName).map(i => ({ ...i, supplier: b.supplierName })))} robotOnline={!!sheet.robotSeenAt && Date.now() - Date.parse(sheet.robotSeenAt) < 5 * 60_000}
-          onClose={sent => { setDraft(null); if (sent) { setOrderQty(o => { const n = { ...o }; draft.block.items.forEach(i => delete n[i.productId]); return n; }); setStockTouched(s => { const n = new Set(s); draft.block.items.forEach(i => n.delete(i.productId)); return n; }); } }} />
+          onClose={sent => { setDraft(null); if (sent) { setSupplierPick(null); /* the order is done: back to the supplier list, where its card shows the status */ setOrderQty(o => { const n = { ...o }; draft.block.items.forEach(i => delete n[i.productId]); return n; }); setStockTouched(s => { const n = new Set(s); draft.block.items.forEach(i => n.delete(i.productId)); return n; }); } }} />
       )}
   </>);
 
@@ -951,10 +951,11 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, isAdmin, mate
   const isSms = !block.robot && block.orderMethod === "sms" && !!block.orderTarget; // order by text from Crew's number
   const isWeb = block.robot || block.orderMethod === "website"; // ordered on the supplier's site: a check list, not an email
   const isEmail = !isWeb && block.orderMethod === "email"; // emailed: the same check list, then Send (the email text itself is not shown)
-  // "Deliver on": the supplier's delivery days in the week ahead. Preselected: the next one (the day the suggested amounts already assume).
-  // A supplier with no delivery days set gets the next seven days and nothing preselected — Crew does not know when they deliver.
+  // "Deliver on": the supplier's delivery days in the week ahead (the next seven days when none are set).
+  // Ordered on the supplier's site (robot): the next delivery day is preselected — the site asks for one. Nothing preselected when Crew does not know the delivery days.
+  // Sent as a message (text, email): starts at "Any day" and the message is as before; a day is named only when someone picks it (owner, 2026-12-04).
   const days = deliveryChoices(new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney" }).format(new Date()), block.orderDays);
-  const [deliverOn, setDeliverOn] = useState<string | null>(block.orderDays.length || everyDaySupplier(block) ? days[0] : null);
+  const [deliverOn, setDeliverOn] = useState<string | null>(isWeb && (block.orderDays.length || everyDaySupplier(block)) ? days[0] : null);
   const payload = (day = deliverOn) => ({
     supplierId: block.supplierId, note, deliverOn: day,
     lines: block.items.map(i => ({ productId: i.productId, qty: Number(qty[i.productId] || 0), stock: i.stock })).filter(l => l.qty > 0),
@@ -1117,12 +1118,12 @@ function OrderDialog({ storeId, block, lang, initial, robotOnline, isAdmin, mate
           <div className="min-w-0" data-testid="block-deliver-on">
             <p className="mb-1.5 text-xs">{t.deliverOn}</p>
             <div className="flex gap-1.5 overflow-x-auto pb-1">
-              {days.map(d => {
+              {[null, ...days].map(d => {
                 const on = d === deliverOn;
-                // tap again to send without a day; a text or email shown above is rebuilt so it reads what will be sent
-                const pick = () => { const next = on ? null : d; setDeliverOn(next); if (!(isWeb || isEmail)) doPreview(next); };
-                return <button key={d} type="button" aria-pressed={on} disabled={busy} onClick={pick} data-testid={`chip-deliver-${d}`}
-                  className={`h-10 shrink-0 whitespace-nowrap rounded-full px-3.5 text-[13px] font-semibold ${on ? "bg-[#222222] text-white" : "border border-[#dddddd] bg-white text-[#222222]"}`}>{dayLabel(d)}</button>;
+                // a text shown above is rebuilt so it reads what will be sent
+                const pick = () => { if (on) return; setDeliverOn(d); if (!(isWeb || isEmail)) doPreview(d); };
+                return <button key={d ?? "any"} type="button" aria-pressed={on} disabled={busy} onClick={pick} data-testid={`chip-deliver-${d ?? "any"}`}
+                  className={`h-10 shrink-0 whitespace-nowrap rounded-full px-3.5 text-[13px] font-semibold ${on ? "bg-[#222222] text-white" : "border border-[#dddddd] bg-white text-[#222222]"}`}>{d ? dayLabel(d) : t.anyDay}</button>;
               })}
             </div>
           </div>
