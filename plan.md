@@ -426,6 +426,7 @@ All tables use `varchar` UUID primary keys (`gen_random_uuid()`).
     - Staff Portal 타임시트 상태 글자 "Pending" → "Submitted" (12-04): 홈·Schedule 배지 글자만. 상태값·PC 승인 화면은 그대로. 규칙은 docs/rooms/order-screen.md 39번.
     - 관리 화면을 휴대폰 화면으로 (사장님 승인 12-04): 0단계 완료 — 휴대폰 "Manage" 탭(사장님·관리자만, 줄은 Access Control 표를 따름) + 권한 값을 사장님 목록대로 + 휴대폰 승인 화면. 남은 단계: [ ] 1단계 Roster · Attendance history, [ ] 2단계 Suppliers · Products · Invoices · Cash & close, [ ] 3단계 Employees · Candidates · Notices · Store settings, [ ] PC 화면 새 모양은 그 뒤 별도. [ ] 서버 권한 점검 결과에 대한 사장님 결정 대기. 규칙은 docs/rooms/order-screen.md 40번.
     - 로그인 없이 뚫리던 길 막음 (12-04): 대문자 `/API/...` 주소가 로그인 검사를 건너뛰던 것. 검사를 주소 표기와 무관하게 걸도록 한 군데에서 고침 + 자동 시험(`npm test`). 규칙은 docs/rooms/order-screen.md 41번.
+    - 휴대폰 Roster 화면 (12-04): 1단계 둘째 화면 완료 — By day / By person, "Copy last week" 카드(덮어쓰기 전 확인), 근무 창(빠른 시간 버튼 + 15분 단위), Shift buttons 편집(관리자도 가능하게 `/api/preset-buttons` 권한을 Roster와 같게), This week(시간·근무 수·예상 인건비·공개). PC 배치는 그대로. 남은 1단계: [ ] Attendance history. 규칙은 docs/rooms/order-screen.md 42번.
     - 문자 길이: 물품 3개 + 링크 ≈ 270자(2통 분량), 7개 ≈ 400자(3통 분량). 링크 유무로는 거의 차이 없음.
     - [ ] 매장 자체 연락처(전화·메일) 칸은 Crew에 없음 — 링크 없는 문자 글은 매장 이름만 댐. 필요하면 사장님 결정 후 칸 추가.
     - [ ] 미정(사장님 결정 대기): 거래처 답장이 어디로 갈지(지금은 보내는 메일함 `SMTP_USER`으로 감, Reply-To 안 건드림) / 문자 답장은 Crew가 아직 못 읽음 — 문자 글에도 "reply here"가 들어가므로 주의.

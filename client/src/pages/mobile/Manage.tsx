@@ -38,7 +38,7 @@ export const asRostered = (t: Pending) => !t.isUnscheduled && !!t.scheduledStart
   && t.actualStartTime.slice(0, 5) === t.scheduledStartTime.slice(0, 5) && t.actualEndTime.slice(0, 5) === t.scheduledEndTime.slice(0, 5);
 export const isManagerial = (role?: string | null) => ["ADMIN", "OWNER", "MANAGER"].includes((role ?? "").toUpperCase());
 
-export function ManageTab({ role, today, onOpenApprovals }: { role?: string | null; today: string; onOpenApprovals: () => void }) {
+export function ManageTab({ role, today, onOpenApprovals, onOpenRoster }: { role?: string | null; today: string; onOpenApprovals: () => void; onOpenRoster: () => void }) {
   const r = (role ?? "").toUpperCase();
   const owner = r === "ADMIN" || r === "OWNER";
   const { data: perms = [] } = useQuery<Perm[]>({ queryKey: ["/api/permissions"], staleTime: 60_000, enabled: !owner });
@@ -55,7 +55,7 @@ export function ManageTab({ role, today, onOpenApprovals }: { role?: string | nu
   const same = recent.filter(asRostered).length, look = recent.length - same;
   const approvalsSub = !pending ? undefined : recent.length === 0 ? "Nothing waiting" : [look && `${look} need a look`, same && `${same} as rostered`].filter(Boolean).join(" · ");
 
-  const open = (row: Row) => (row.url === APPROVALS_URL ? onOpenApprovals() : (window.location.href = row.url)); // no phone screen yet: the page as it is today
+  const open = (row: Row) => (row.url === APPROVALS_URL ? onOpenApprovals() : row.url === "/admin/rosters" ? onOpenRoster() : (window.location.href = row.url)); // no phone screen yet: the page as it is today
   const line = (row: Row, first: boolean) => {
     const sub = row.url === APPROVALS_URL ? approvalsSub : row.sub;
     return (

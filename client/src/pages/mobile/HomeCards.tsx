@@ -52,7 +52,7 @@ function usePost(url: string, onDone: () => Promise<unknown> | void) {
 }
 
 /** One time with − / + in 15-minute steps; tapping the time types it (kept on the 15-minute grid, like the old picker). */
-function TimeStep({ label, value, was, onChange, testId }: { label: string; value: string; was?: string; onChange: (v: string) => void; testId: string }) {
+export function TimeStep({ label, value, was, onChange, testId }: { label: string; value: string; was?: string; onChange: (v: string) => void; testId: string }) {
   const changed = was != null && value !== was;
   const btn = "flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-[#dddddd] bg-white text-[#222222] transition-transform active:scale-95 motion-reduce:transition-none";
   return (

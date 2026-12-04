@@ -42,6 +42,8 @@ import {
   Loader2,
 } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { RosterPhone } from "./RosterPhone";
 import type { Store, Employee, Roster, ShiftPreset, ShiftPresetButton } from "@shared/schema";
 
 // ─── Date helpers ───────────────────────────────────────────────────────────
@@ -60,7 +62,7 @@ function getMonday(date: Date): string {
   return toYMD(d); // local calendar fields — never toISOString()
 }
 
-function addDays(dateStr: string, n: number): string {
+export function addDays(dateStr: string, n: number): string {
   const [y, m, day] = dateStr.split("-").map(Number);
   const d = new Date(y, m - 1, day); // local date, no UTC shift
   d.setDate(d.getDate() + n);
@@ -115,18 +117,18 @@ function TimeSelect({ value, onChange, testId }: { value: string; onChange: (v: 
   );
 }
 
-function toMins(t: string): number {
+export function toMins(t: string): number {
   if (!t) return 0;
   const [h, m] = t.split(":").map(Number);
   return h * 60 + (m || 0);
 }
 
-function calcHours(start: string, end: string): number {
+export function calcHours(start: string, end: string): number {
   const diff = toMins(end) - toMins(start);
   return diff > 0 ? diff / 60 : 0;
 }
 
-function isOutsideHours(start: string, end: string, open: string, close: string): boolean {
+export function isOutsideHours(start: string, end: string, open: string, close: string): boolean {
   return toMins(start) < toMins(open) || toMins(end) > toMins(close);
 }
 
@@ -524,7 +526,7 @@ function CellEditor({ roster, storeOpenTime, storeCloseTime, preset, customButto
   );
 }
 
-function addHalfDay(open: string, close: string): string {
+export function addHalfDay(open: string, close: string): string {
   const raw = Math.round((toMins(open) + toMins(close)) / 2);
   const snapped = Math.round(raw / 30) * 30;
   const h = Math.floor(snapped / 60).toString().padStart(2, "0");
@@ -790,8 +792,11 @@ function DailyTimeline({ employees, rosterMap, weekDates, selectedDay, onDayChan
 }
 
 // ─── Main component ───────────────────────────────────────────────────────────
-export function AdminRosters() {
+/** `portal`: shown inside the phone Staff Portal (Manage → Roster). */
+export function AdminRosters({ portal }: { portal?: { onBack: () => void } } = {}) {
   const { toast } = useToast();
+  const narrow = useIsMobile();
+  const phone = !!portal || narrow;
   const [selectedStore, setSelectedStore] = useState<string>("");
   const [weekStart, setWeekStart] = useState(() => getMonday(new Date()));
   const weekEnd = addDays(weekStart, 6);
@@ -1033,6 +1038,41 @@ export function AdminRosters() {
 
   const isLoading = storesLoading || empLoading || rostersLoading;
 
+  const tryPublish = () => {
+    // Block-at-publish only (retracting an already-published week is allowed).
+    if (!isPublished && overCap) {
+      toast({
+        title: "Can't publish — over hours cap",
+        description: `${weekCaps?.season === "HOLIDAY" ? "Holiday" : "Term"} cap exceeded: ${breachMessage}. Reduce the hours or adjust the cap in Store Settings.`,
+        variant: "destructive",
+      });
+      return;
+    }
+    publishMutation.mutate();
+  };
+
+  // One page, two layouts: a narrow screen (or the Staff Portal's Manage tab) gets the phone layout — same data, same save calls.
+  if (phone) {
+    const body = (
+      <RosterPhone
+        onBack={portal?.onBack}
+        stores={rosterStores} storeId={selectedStore} setStoreId={setSelectedStore} store={selectedStoreObj}
+        weekStart={weekStart} weekDates={weekDates} today={todayStr}
+        setWeek={(monday) => { setWeekStart(monday); setSelectedDay(getWeekDates(monday).includes(todayStr) ? todayStr : monday); }}
+        day={selectedDay} setDay={setSelectedDay}
+        people={activeEmployees.map((e) => e.employee)} rosterMap={rosterMap} loading={isLoading}
+        preset={selectedStorePreset} buttons={presetButtons ?? []}
+        save={(p, done) => upsertMutation.mutate(p, { onSuccess: done })}
+        remove={(id, done) => deleteMutation.mutate(id, { onSuccess: done })}
+        saving={upsertMutation.isPending || deleteMutation.isPending}
+        copy={() => copyWeekMutation.mutate()} copying={copyWeekMutation.isPending}
+        hours={totalStoreHours} cost={totalStoreCost} empHours={empHours} dayHours={dayHours}
+        published={isPublished} publish={tryPublish} publishing={publishMutation.isPending} capNote={breachMessage}
+      />
+    );
+    return portal ? body : <AdminLayout title="Roster"><div className="-m-3">{body}</div></AdminLayout>;
+  }
+
   return (
     <AdminLayout>
       <div className="flex flex-col h-full">
@@ -1048,18 +1088,7 @@ export function AdminRosters() {
               <Button
                 size="default"
                 variant={isPublished ? "outline" : "default"}
-                onClick={() => {
-                  // Block-at-publish only (retracting an already-published week is allowed).
-                  if (!isPublished && overCap) {
-                    toast({
-                      title: "Can't publish — over hours cap",
-                      description: `${weekCaps?.season === "HOLIDAY" ? "Holiday" : "Term"} cap exceeded: ${breachMessage}. Reduce the hours or adjust the cap in Store Settings.`,
-                      variant: "destructive",
-                    });
-                    return;
-                  }
-                  publishMutation.mutate();
-                }}
+                onClick={tryPublish}
                 disabled={publishMutation.isPending}
                 title={!isPublished && overCap ? "Over hours cap — click to see why" : undefined}
                 className="shrink-0 font-semibold"
