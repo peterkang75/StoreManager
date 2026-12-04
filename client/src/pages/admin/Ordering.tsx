@@ -26,7 +26,7 @@ type Item = {
 };
 export type SupplierBlock = { supplierId: string; supplierName: string; shortName?: string | null; about?: string | null; prevFromCrew?: boolean; lastCrewOrder?: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; prevOrderDate: string | null; items: Item[] };
 type Check = "pending" | "match" | "diff" | "no_items" | "unmatched";
-type CheckLine = { name: string; nick?: string | null; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null };
+type CheckLine = { name: string; nick?: string | null; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null; productId?: string; fill?: number | null };
 export type SentOrder = { deliverOn?: string | null; stop?: OrderStop | null; id: string; supplierId: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "placing" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot" | "sms"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null; supplierOrderNo: string | null; supplierDelivery: string | null; supplierTotal?: number | null; crewEstimate?: number | null; placedShot: string | null;
   sentAt: string | null; createdAt: string; sentByName: string | null; check: Check; lines: CheckLine[];
   invoice: { id: string; number: string; date: string; amount?: number; mode: "auto" | "manual" } | null };
@@ -666,7 +666,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
           })}
         </div>
         <LastOrderCard storeId={storeId} lang={lang} isAdmin={isAdmin} b={b} fmtDay={fmtDay}
-          onSameAgain={() => setOrderQty(o => ({ ...o, ...Object.fromEntries(b.items.filter(i => i.prevQty).map(i => [i.productId, String(i.prevQty)])) }))} />
+          onSameAgain={q => setOrderQty(o => ({ ...o, ...q }))} />
         {idle.length > 0 && (<>
           {/* folded by default. Nothing in here can carry an amount: an item with one (typed, Suggest, Same again) is on the list above */}
           <button type="button" className="flex min-h-[48px] w-full items-center justify-between gap-2 px-4 text-left text-[13px] font-semibold text-[#6a6a6a]" aria-expanded={idleOpen} onClick={() => setIdleOpen(!idleOpen)} data-testid="button-idle-toggle">
@@ -1255,7 +1255,7 @@ function HistRow({ dot, title, sub, amount, onClick, testId }: { dot: string; ti
 
 // What the phone lists as "recent": orders sent from Crew, plus invoices no Crew order claimed (most of the past, while
 // Crew orders are new). An invoice paired with an order is that order — it never shows twice. Newest first.
-type PastInvoice = { id: string; supplierId: string; supplierName: string; number: string; date: string; amount?: number | null; lines: { name: string; unit: string | null; qty: number | null }[] };
+type PastInvoice = { id: string; supplierId: string; supplierName: string; number: string; date: string; amount?: number | null; lines: { name: string; unit: string | null; qty: number | null; productId?: string; fill?: number | null }[] };
 type Past = { id: string; supplierId: string; at: number; order?: SentOrder; invoice?: PastInvoice };
 function usePast(storeId: string, follow = false): Past[] {
   const { data: orders = [] } = useQuery<SentOrder[]>({ queryKey: [`/api/ordering/${storeId}/orders`],
@@ -1267,8 +1267,15 @@ function usePast(storeId: string, follow = false): Past[] {
   ].sort((a, b) => b.at - a.at), [orders, invoices]);
 }
 /** One row and, when open, what is behind it: the order's record, or the invoice's lines. */
-function PastRow({ p, storeId, lang, isAdmin, withSupplier, open, onToggle, tint }: { p: Past; storeId: string; lang: Lang; isAdmin: boolean; withSupplier?: string; open: boolean; onToggle: () => void; tint: string }) {
+function PastRow({ p, storeId, lang, isAdmin, withSupplier, open, onToggle, tint, same }: { p: Past; storeId: string; lang: Lang; isAdmin: boolean; withSupplier?: string; open: boolean; onToggle: () => void; tint: string;
+  /** on a supplier's sheet: which products are on it, and what to do with this one record's amounts */ same?: { ids: Set<string>; fill: (q: Record<string, string>) => void } }) {
   const t = T[lang], m = M[lang];
+  // "Same again" copies this one order or invoice — never a day's invoices added together (owner, 2026-12-04)
+  const fills = same ? (p.order ? p.order.lines.filter(l => !l.flags.includes("extra")) : p.invoice!.lines).filter(l => l.productId && same.ids.has(l.productId) && (l.fill ?? 0) > 0) : [];
+  const again = same && open && fills.length > 0 && (
+    <button type="button" onClick={() => same.fill(Object.fromEntries(fills.map(l => [l.productId!, String(l.fill)])))} data-testid={`button-same-again-${p.id}`}
+      className="mb-3 flex h-11 w-full items-center justify-center rounded-full bg-[#f2f2f2] text-[14px] font-semibold text-[#222222] transition-transform active:scale-[0.98] motion-reduce:transition-none">{m.sameAgain}</button>
+  );
   const loc = lang === "ko" ? "ko-KR" : "en-AU";
   if (p.order) {
     const o = p.order;
@@ -1278,6 +1285,7 @@ function PastRow({ p, storeId, lang, isAdmin, withSupplier, open, onToggle, tint
     return (<div>
       <HistRow dot={orderDot(o)} title={withSupplier ?? when} sub={`${withSupplier ? `${when} · ` : ""}${state}`} amount={orderAmount(o)} onClick={onToggle} testId={`order-row-${o.id}`} />
       {open && <OrderRecord storeId={storeId} order={o} lang={lang} isAdmin={isAdmin} tint={tint} />}
+      {again}
     </div>);
   }
   const v = p.invoice!;
@@ -1292,6 +1300,7 @@ function PastRow({ p, storeId, lang, isAdmin, withSupplier, open, onToggle, tint
         {v.lines.map((l, i) => <li key={i} className="flex items-baseline gap-2"><span className="w-7 shrink-0 text-right font-bold tabular-nums">{l.qty ?? "—"}</span><span className="min-w-0 flex-1">{l.name}</span><span className="shrink-0 text-[12px] text-[#6a6a6a]">{(l.unit ?? "").toLowerCase()}</span></li>)}
       </ul>
     )}
+    {again}
   </div>);
 }
 
@@ -1316,17 +1325,18 @@ function RecentStrip({ storeId, lang, isAdmin, nameOf }: { storeId: string; lang
 }
 
 /** Phone, inside a supplier's sheet: the latest order folded; open → this supplier's last three (orders and invoices), each opening its record. Same again fills the sheet, sends nothing. */
-function LastOrderCard({ storeId, lang, isAdmin, b, fmtDay, onSameAgain }: { storeId: string; lang: Lang; isAdmin: boolean; b: SupplierBlock; fmtDay: (d: string) => string; onSameAgain: () => void }) {
+function LastOrderCard({ storeId, lang, isAdmin, b, fmtDay, onSameAgain }: { storeId: string; lang: Lang; isAdmin: boolean; b: SupplierBlock; fmtDay: (d: string) => string; onSameAgain: (q: Record<string, string>) => void }) {
   const m = M[lang];
   const mine = usePast(storeId).filter(p => p.supplierId === b.supplierId).slice(0, 3);
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState<string | null>(null);
-  const last = b.items.filter(i => i.prevQty), prev = last.length; // what "Same again" fills in
-  const can = prev > 0 || mine.length > 0;
+  const prev = b.items.filter(i => i.prevQty).length;
+  const can = mine.length > 0;
+  const ids = useMemo(() => new Set(b.items.map(i => i.productId)), [b.items]);
   if (!mine.length && !b.prevOrderDate) return null;
   return (
     <div className="mx-4 my-4 rounded-[20px] bg-white px-4 py-3" style={{ boxShadow: CARD_SHADOW }} data-testid="card-last-order">
-      {/* the closed card carries no button: "Same again" follows from looking at the last order, so it sits inside (owner, 2026-12-04) */}
+      {/* the closed card carries no button: "Same again" belongs to one order or invoice, so it sits inside that row once opened (owner, 2026-12-04) */}
       <div className="flex items-center gap-2">
         <button type="button" className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 text-left" aria-expanded={open} disabled={!can} onClick={() => setOpen(!open)} data-testid="button-last-order">
           <span className="min-w-0 flex-1">
@@ -1337,18 +1347,10 @@ function LastOrderCard({ storeId, lang, isAdmin, b, fmtDay, onSameAgain }: { sto
           {can && <ChevronDown className={`h-5 w-5 shrink-0 text-[#b0b0b0] transition-transform duration-200 motion-reduce:transition-none ${open ? "rotate-180" : ""}`} />}
         </button>
       </div>
-      {open && prev > 0 && (
-        <div className="mt-2 border-t border-black/[0.07] pt-3">
-          <ul className="space-y-1.5 text-[14px]" data-testid="list-last-lines">
-            {last.map(i => <li key={i.productId} className="flex justify-between gap-3"><span className="min-w-0 truncate">{i.name}</span><span className="shrink-0 font-semibold tabular-nums">{i.prevQty}</span></li>)}
-          </ul>
-          <button type="button" onClick={onSameAgain} data-testid="button-same-again"
-            className="mt-3 flex h-11 w-full items-center justify-center rounded-full bg-[#f2f2f2] text-[14px] font-semibold text-[#222222] transition-transform active:scale-[0.98] motion-reduce:transition-none">{m.sameAgain}</button>
-        </div>
-      )}
       {open && mine.length > 0 && (
-        <div className="mt-3 divide-y divide-black/[0.07] border-t border-black/[0.07]">
-          {mine.map(p => <PastRow key={p.id} p={p} storeId={storeId} lang={lang} isAdmin={isAdmin} open={detail === p.id} onToggle={() => setDetail(detail === p.id ? null : p.id)} tint="bg-[#f7f7f7]" />)}
+        <div className="mt-2 divide-y divide-black/[0.07] border-t border-black/[0.07]">
+          {mine.map(p => <PastRow key={p.id} p={p} storeId={storeId} lang={lang} isAdmin={isAdmin} open={detail === p.id} onToggle={() => setDetail(detail === p.id ? null : p.id)} tint="bg-[#f7f7f7]"
+            same={{ ids, fill: q => { onSameAgain(q); setOpen(false); setDetail(null); /* fold, so the filled lines and the total are in sight */ } }} />)}
         </div>
       )}
     </div>

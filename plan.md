@@ -437,6 +437,7 @@ All tables use `varchar` UUID primary keys (`gen_random_uuid()`).
     - 기다리는 화면 보강 (12-04 밤): 멈춘 이유를 정해진 모양(`stop`)으로 읽고 누가 고치나(`who`)에 따라 버튼이 달라진다. 배달일은 "No particular day" 포함해 같은 주문으로 다시 보냄. 품절은 "Order complete" + 주황 알림. 서버가 `stop`을 실어 주는 일은 남음. 규칙은 docs/rooms/order-screen.md 53번.
     - "Same again" 위치 (12-04 밤): 접힌 지난 주문 카드에서 빼서, 펼친 안의 지난 품목 아래로. 규칙은 docs/rooms/order-screen.md 54번.
     - 배달일 줄을 주문 화면으로 (12-04 밤): 확인 창에서 빼서 아래 막대 바로 위 "Delivery · Usual day" 한 줄로. 확인 창은 읽기 전용 한 줄, "Edit"은 주문 화면으로 돌아감. 규칙은 docs/rooms/order-screen.md 55번.
+    - "Same again"을 인보이스·주문 한 건마다 (12-04 밤): 목록에서 한 건을 열면 그 건의 품목과 그 건의 "Same again". 전에는 최근 날짜 인보이스 합계를 채웠다. 누르면 카드가 접힘. 규칙은 docs/rooms/order-screen.md 56번.
     - 문자 길이: 물품 3개 + 링크 ≈ 270자(2통 분량), 7개 ≈ 400자(3통 분량). 링크 유무로는 거의 차이 없음.
     - [ ] 매장 자체 연락처(전화·메일) 칸은 Crew에 없음 — 링크 없는 문자 글은 매장 이름만 댐. 필요하면 사장님 결정 후 칸 추가.
     - [ ] 미정(사장님 결정 대기): 거래처 답장이 어디로 갈지(지금은 보내는 메일함 `SMTP_USER`으로 감, Reply-To 안 건드림) / 문자 답장은 Crew가 아직 못 읽음 — 문자 글에도 "reply here"가 들어가므로 주의.

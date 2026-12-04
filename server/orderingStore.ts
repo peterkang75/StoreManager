@@ -599,8 +599,10 @@ export type OrderCheck = "pending" | "match" | "diff" | "no_items" | "unmatched"
 
 /** Ordered vs invoiced per product; prices (the owner's) only when withPrices. */
 async function compareOrder(o: any, withPrices: boolean) {
-  const lines: any[] = ((await db.execute(sql`SELECT l.product_id, l.name, nullif(sp.nickname, '') AS nick, l.unit, l.qty, coalesce(sp.weighed, false) AS weighed FROM purchase_order_lines l LEFT JOIN supplier_products sp ON sp.id = l.product_id WHERE l.order_id = ${o.id} ORDER BY l.name`)) as any).rows;
-  if (!o.invoice_id) return { check: (o.match_mode === "manual" ? "unmatched" : "pending") as OrderCheck, lines: lines.map(l => ({ name: l.name, nick: l.nick, unit: l.unit, ordered: Number(l.qty), received: null, flags: [] })) };
+  const lines: any[] = ((await db.execute(sql`SELECT l.product_id, l.name, nullif(sp.nickname, '') AS nick, l.unit, l.qty, coalesce(sp.weighed, false) AS weighed, sp.staff_unit, sp.staff_per, sp.order_unit, sp.unit_kg FROM purchase_order_lines l LEFT JOIN supplier_products sp ON sp.id = l.product_id WHERE l.order_id = ${o.id} ORDER BY l.name`)) as any).rows;
+  // productId + fill: what "Same again" for this one order puts on the sheet (staff units)
+  const again = (l: any) => (l.product_id ? { productId: l.product_id as string, fill: orderToStaff(Number(l.qty), convOf(l)) } : {});
+  if (!o.invoice_id) return { check: (o.match_mode === "manual" ? "unmatched" : "pending") as OrderCheck, lines: lines.map(l => ({ name: l.name, nick: l.nick, unit: l.unit, ordered: Number(l.qty), received: null, flags: [], ...again(l) })) };
   const got: any[] = ((await db.execute(sql`
     SELECT pp.product_id, p.name, nullif(p.nickname, '') AS nick, pp.unit, sum(pp.qty) AS qty, max(pp.unit_price) AS price,
            (SELECT x.unit_price FROM product_prices x WHERE x.product_id = pp.product_id AND (x.invoice_id IS DISTINCT FROM ${o.invoice_id})
@@ -608,7 +610,7 @@ async function compareOrder(o: any, withPrices: boolean) {
     FROM product_prices pp JOIN supplier_products p ON p.id = pp.product_id
     WHERE pp.invoice_id = ${o.invoice_id} AND p.kind = 'goods'
     GROUP BY pp.product_id, p.name, p.nickname, pp.unit`)) as any).rows;
-  if (!got.length) return { check: "no_items" as OrderCheck, lines: lines.map(l => ({ name: l.name, nick: l.nick, unit: l.unit, ordered: Number(l.qty), received: null, flags: [] })) };
+  if (!got.length) return { check: "no_items" as OrderCheck, lines: lines.map(l => ({ name: l.name, nick: l.nick, unit: l.unit, ordered: Number(l.qty), received: null, flags: [], ...again(l) })) };
   const byProduct = new Map(got.map(g => [g.product_id, g]));
   const out: any[] = [];
   for (const l of lines) {
@@ -618,7 +620,7 @@ async function compareOrder(o: any, withPrices: boolean) {
     const price = g?.price == null ? null : Number(g.price), prev = g?.prev == null ? null : Number(g.prev);
     // weighed (e.g. 2 fish → 9.2 kg): the amounts are in different units, so only "missing" can be told
     const flags = [...(l.weighed ? (received === 0 ? ["missing"] : []) : received < ordered ? [received === 0 ? "missing" : "short"] : []), ...(!l.weighed && received > ordered ? ["more"] : []), ...(price != null && prev != null && price > prev + 0.004 ? ["price_up"] : [])];
-    out.push({ name: l.name, nick: l.nick, unit: l.unit, ordered, received, flags, ...(withPrices ? { price, prev } : {}) });
+    out.push({ name: l.name, nick: l.nick, unit: l.unit, ordered, received, flags, ...again(l), ...(withPrices ? { price, prev } : {}) });
   }
   for (const g of Array.from(byProduct.values())) // came without being ordered
     out.push({ name: g.name, nick: g.nick, unit: g.unit, ordered: 0, received: Number(g.qty ?? 0), flags: ["extra"], ...(withPrices ? { price: g.price == null ? null : Number(g.price), prev: g.prev == null ? null : Number(g.prev) } : {}) });
@@ -670,14 +672,16 @@ export async function recentInvoices(storeId: string, withPrices = false) {
         AND i.invoice_date::date > current_date - 120
         AND EXISTS (SELECT 1 FROM product_prices pp JOIN supplier_products p ON p.id = pp.product_id WHERE pp.invoice_id = i.id AND p.kind = 'goods') -- stock we order, not services
         AND NOT EXISTS (SELECT 1 FROM purchase_orders o WHERE o.invoice_id = i.id))
-    SELECT t.*, (SELECT json_agg(json_build_object('name', x.name, 'unit', x.unit, 'qty', x.qty) ORDER BY x.name)
-                 FROM (SELECT coalesce(nullif(p.nickname, ''), p.name) AS name, pp.unit, sum(pp.qty) AS qty
+    SELECT t.*, (SELECT json_agg(json_build_object('name', x.name, 'unit', x.unit, 'qty', x.qty, 'product_id', x.id, 'staff_unit', x.staff_unit, 'staff_per', x.staff_per, 'order_unit', x.order_unit, 'weighed', x.weighed, 'unit_kg', x.unit_kg) ORDER BY x.name)
+                 FROM (SELECT p.id, p.staff_unit, p.staff_per, p.order_unit, p.weighed, p.unit_kg, coalesce(nullif(p.nickname, ''), p.name) AS name, pp.unit, sum(pp.qty) AS qty
                        FROM product_prices pp JOIN supplier_products p ON p.id = pp.product_id
-                       WHERE pp.invoice_id = t.id AND p.kind = 'goods' GROUP BY 1, 2) x) AS lines
+                       WHERE pp.invoice_id = t.id AND p.kind = 'goods' GROUP BY p.id, pp.unit) x) AS lines
     FROM t WHERE t.rn <= 3 ORDER BY t.invoice_date DESC, t.supplier_name`)) as any).rows;
   return rows.map(r => ({ id: r.id as string, supplierId: r.supplier_id as string, supplierName: r.supplier_name as string, number: r.invoice_number as string, date: r.invoice_date as string,
     ...(withPrices ? { amount: r.amount == null ? null : Number(r.amount) } : {}),
-    lines: ((r.lines ?? []) as any[]).map(l => ({ name: l.name as string, unit: (l.unit as string | null) ?? null, qty: l.qty == null ? null : Number(l.qty) })) }));
+    // productId + fill: what "Same again" for this one invoice puts on the sheet (staff units; null when a weighed amount cannot be turned into units)
+    lines: ((r.lines ?? []) as any[]).map(l => ({ name: l.name as string, unit: (l.unit as string | null) ?? null, qty: l.qty == null ? null : Number(l.qty),
+      productId: l.product_id as string, fill: l.qty == null ? null : invoiceToStaff(Number(l.qty), convOf(l)) })) }));
 }
 
 /** Invoices an order could be paired with (same supplier and store, two weeks either side). */
