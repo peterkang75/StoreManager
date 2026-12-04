@@ -467,6 +467,23 @@ const STATEMENTS: string[] = [
      ('MANAGER', '/admin/ordering/settings', 'Ordering – Settings', true),
      ('STAFF', '/admin/ordering/settings', 'Ordering – Settings', false)
    ON CONFLICT (role, route) DO NOTHING`,
+  // The owner's who-sees-what list (2026-12-04), applied ONCE: the Storage rows added last are the marker,
+  // so later boots leave whatever the owner ticks in Access Control alone.
+  // Before: MANAGER had Cash & Close = true, Suppliers = false; Products and Storage had no rows.
+  `UPDATE admin_permissions SET allowed = false WHERE role = 'MANAGER' AND route = '/admin/cash'
+     AND NOT EXISTS (SELECT 1 FROM admin_permissions WHERE route = '/admin/storage')`,
+  `UPDATE admin_permissions SET allowed = true WHERE role = 'MANAGER' AND route = '/admin/suppliers'
+     AND NOT EXISTS (SELECT 1 FROM admin_permissions WHERE route = '/admin/storage')`,
+  `INSERT INTO admin_permissions (role, route, label, allowed) VALUES
+     ('ADMIN', '/admin/products', 'Products', true),
+     ('MANAGER', '/admin/products', 'Products', true),
+     ('STAFF', '/admin/products', 'Products', false)
+   ON CONFLICT (role, route) DO NOTHING`,
+  `INSERT INTO admin_permissions (role, route, label, allowed) VALUES
+     ('ADMIN', '/admin/storage', 'Storage', true),
+     ('MANAGER', '/admin/storage', 'Storage', false),
+     ('STAFF', '/admin/storage', 'Storage', false)
+   ON CONFLICT (role, route) DO NOTHING`,
 ];
 
 // Phase B: seed the OWNER's password from environment variables on first deploy.

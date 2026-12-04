@@ -75,6 +75,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { title: "Accounts Payable", url: "/admin/accounts-payable", icon: CreditCard, description: "Invoices owed to suppliers" },
       { title: "Cash Flow", url: "/admin/finance", icon: ArrowLeftRight, description: "Daily flows and store transfers" },
       { title: "Suppliers", url: "/admin/suppliers", icon: Truck, description: "Supplier list and contacts" },
+      { title: "Products", url: "/admin/products", icon: Package, description: "What each supplier sells" },
       { title: "Invoices", url: "/admin/suppliers/invoices", icon: FileText, description: "All supplier invoices" },
     ],
   },

@@ -48,6 +48,11 @@ import {
 import { apiRequest } from "@/lib/queryClient";
 import { getPayrollCycleStart, getPayrollCycleEnd, shiftDate, isCycleApprovalClosed } from "@shared/payrollCycle";
 import { useAdminRole } from "@/contexts/AdminRoleContext";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { ChevronDown } from "lucide-react";
+import { CARD_SHADOW } from "@/pages/admin/Ordering";
+import { dur } from "@/pages/mobile/HomeCards";
+import { asRostered } from "@/pages/mobile/Manage";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -1299,13 +1304,184 @@ function CycleNavigator({
   );
 }
 
+// ── Phone layout ───────────────────────────────────────────────────────────────
+// The same page on a phone: same list, same approve call, one week at a time.
+// Shifts that differ from the roster get a card each; the ones worked exactly as rostered fold into one card.
+
+/** The Monday of the week a day falls in (pay cycles start on a Monday and run two weeks). */
+function weekOf(day: string): string {
+  const c = getPayrollCycleStart(day);
+  return day >= shiftDate(c, 7) ? shiftDate(c, 7) : c;
+}
+const hm = (t: string | null) => (t ? t.slice(0, 5) : "");
+const minsOf = (a: string, b: string) => Math.round(calcHours(a, b) * 60);
+const dayLabel = (d: string) => fmtDate(d).replace(",", "");
+/** Staff Home appends who approved the extra time to the typed reason (server: POST /api/portal/timesheet). */
+function splitReason(reason: string | null): { text: string; mark: string } {
+  const t = (reason ?? "").trim();
+  const m = t.match(/^([\s\S]*?)\s*—\s*(Manager approved: .+|Not approved by a manager)$/);
+  return m ? { text: m[1].trim(), mark: m[2] } : { text: t, mark: "" };
+}
+
+function ApprovalsPhone({ week, setWeek, stores, storeFilter, setStoreFilter, pending, loading, isLocked, lockedNote, onChange, onBack }: {
+  week: string; setWeek: (w: string) => void; stores: { id: string; name: string }[]; storeFilter: string; setStoreFilter: (v: string) => void;
+  pending: EnrichedTimesheet[]; loading: boolean; isLocked: (storeId: string) => boolean; lockedNote: string; onChange: (ts: EnrichedTimesheet) => void; onBack?: () => void }) {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const [busy, setBusy] = useState<string | null>(null); // a timesheet id, or "all"
+  const [open, setOpen] = useState(false);
+  const inWeek = pending.filter(t => t.date >= week && t.date <= shiftDate(week, 6) && (storeFilter === "ALL" || t.storeId === storeFilter))
+    .sort((a, b) => b.date.localeCompare(a.date) || a.employeeName.localeCompare(b.employeeName));
+  const same = inWeek.filter(asRostered), look = inWeek.filter(t => !asRostered(t));
+  const sameOpen = same.filter(t => !isLocked(t.storeId));
+  const elsewhere = pending.filter(t => (storeFilter === "ALL" || t.storeId === storeFilter) && (t.date < week || t.date > shiftDate(week, 6)));
+  const name = (t: EnrichedTimesheet) => t.employeeNickname || t.employeeName;
+
+  // the computer's approve call, one request per timesheet
+  const approve = async (list: EnrichedTimesheet[], key: string) => {
+    if (busy) return;
+    setBusy(key);
+    try {
+      await Promise.all(list.map(t => apiRequest("PUT", `/api/admin/approvals/${t.id}/approve`)));
+      toast({ title: list.length === 1 ? "Approved" : `${list.length} shifts approved` });
+    } catch {
+      toast({ title: "Error", description: "Some timesheets failed to approve.", variant: "destructive" });
+    } finally {
+      await queryClient.invalidateQueries({ queryKey: ["/api/admin/approvals"] });
+      setBusy(null);
+    }
+  };
+
+  const arrow = "flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#f2f2f2] text-[#222222] transition-transform active:scale-95 motion-reduce:transition-none";
+  const chip = (on: boolean) => `min-h-[44px] flex-1 whitespace-nowrap rounded-[14px] px-3 text-[14px] font-semibold ${on ? "bg-[#222222] text-white" : "bg-[#f2f2f2] text-[#6a6a6a]"}`;
+  const title = "pl-1 text-[13px] font-semibold text-[#6a6a6a]";
+  const box = "min-w-0 flex-1 rounded-[14px] bg-[#f2f2f2] px-3 py-2.5";
+  const red = "text-[#c13515]";
+
+  return (
+    <div className="flex flex-col gap-6 px-4 pb-8 pt-5 text-[#222222]" style={{ background: "#ffffff", minHeight: "100%", fontFamily: "'Airbnb Cereal VF', Circular, -apple-system, system-ui, Roboto, 'Helvetica Neue', sans-serif" }} data-testid="approvals-phone">
+      <div>
+        {onBack && <button type="button" onClick={onBack} className="-ml-1 flex items-center py-1 text-[14px] text-[#6a6a6a]" data-testid="button-back-manage"><ChevronLeft className="h-4 w-4" />Manage</button>}
+        <h2 className="text-[26px] font-bold leading-tight tracking-[-0.44px]">Pending approvals</h2>
+      </div>
+
+      <div className="rounded-[20px] bg-white px-3 py-3" style={{ boxShadow: CARD_SHADOW }}>
+        <div className="flex items-center justify-between gap-2">
+          <button type="button" aria-label="Previous week" className={arrow} onClick={() => setWeek(shiftDate(week, -7))} data-testid="button-week-prev"><ChevronLeft className="h-5 w-5" /></button>
+          <span className="text-[17px] font-semibold" data-testid="text-week">{dayLabel(week).replace(/^\w+ /, "")} – {dayLabel(shiftDate(week, 6)).replace(/^\w+ /, "")}</span>
+          <button type="button" aria-label="Next week" className={arrow} onClick={() => setWeek(shiftDate(week, 7))} data-testid="button-week-next"><ChevronRight className="h-5 w-5" /></button>
+        </div>
+        {stores.length > 1 && (
+          <div className="mt-3 flex gap-2 overflow-x-auto">
+            <button type="button" aria-pressed={storeFilter === "ALL"} className={chip(storeFilter === "ALL")} onClick={() => setStoreFilter("ALL")} data-testid="chip-store-all">All stores</button>
+            {stores.map(st => <button key={st.id} type="button" aria-pressed={storeFilter === st.id} className={chip(storeFilter === st.id)} onClick={() => setStoreFilter(st.id)} data-testid={`chip-store-${st.id}`}>{st.name}</button>)}
+          </div>
+        )}
+      </div>
+
+      {lockedNote && <p className="-mt-2 flex items-start gap-2 rounded-[14px] bg-[#FBE9E7] px-3.5 py-3 text-[14px] leading-snug text-[#c13515]" data-testid="text-locked"><Lock className="mt-0.5 h-4 w-4 shrink-0" />{lockedNote}</p>}
+
+      {loading ? <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-[#b0b0b0]" /></div> : (<>
+        {inWeek.length === 0 && (
+          <div className="rounded-[20px] bg-white px-5 py-10 text-center" style={{ boxShadow: CARD_SHADOW }} data-testid="empty-state">
+            <ClipboardCheck className="mx-auto mb-2 h-8 w-8 text-[#c1c1c1]" strokeWidth={1.6} />
+            <p className="text-[16px] font-semibold">Nothing waiting this week</p>
+          </div>
+        )}
+
+        {look.length > 0 && (
+          <section className="flex flex-col gap-2.5">
+            <p className={title}>Different from the roster · {look.length}</p>
+            {look.map(t => {
+              const sched = !t.isUnscheduled && t.scheduledStartTime && t.scheduledEndTime ? [hm(t.scheduledStartTime), hm(t.scheduledEndTime)] : null;
+              const worked = minsOf(t.actualStartTime, t.actualEndTime);
+              const diff = sched ? worked - minsOf(sched[0], sched[1]) : 0;
+              const { text, mark } = splitReason(t.adjustmentReason);
+              const locked = isLocked(t.storeId);
+              return (
+                <div key={t.id} className="rounded-[20px] bg-white px-4 py-4" style={{ boxShadow: CARD_SHADOW }} data-testid={`card-approval-${t.id}`}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-[18px] font-semibold leading-snug">{name(t)}</p>
+                      <p className="text-[14px] text-[#6a6a6a]">{dayLabel(t.date)} · {t.storeName}</p>
+                    </div>
+                    {!sched ? <span className="shrink-0 rounded-full bg-[#f2f2f2] px-2.5 py-1 text-[12px] font-semibold text-[#6a6a6a]">Not on roster</span>
+                      : <span className="shrink-0 rounded-full px-2.5 py-1 text-[12px] font-semibold" style={{ background: "#FAEEDA", color: "#633806" }}>{diff === 0 ? "Different time" : `${diff > 0 ? "+" : "−"}${dur(Math.abs(diff))}`}</span>}
+                  </div>
+                  <div className="mt-3 flex gap-2.5">
+                    <div className={box}><p className="text-[12px] text-[#6a6a6a]">Rostered</p><p className="text-[16px] font-semibold tabular-nums">{sched ? `${sched[0]} – ${sched[1]}` : "—"}</p></div>
+                    <div className={box}><p className="text-[12px] text-[#6a6a6a]">Worked</p>
+                      <p className="text-[16px] font-semibold tabular-nums">
+                        <span className={sched && sched[0] !== hm(t.actualStartTime) ? red : ""}>{hm(t.actualStartTime)}</span> – <span className={sched && sched[1] !== hm(t.actualEndTime) ? red : ""}>{hm(t.actualEndTime)}</span>
+                      </p>
+                    </div>
+                  </div>
+                  {text && <p className="mt-2.5 break-words rounded-[14px] bg-[#f7f7f7] px-3.5 py-3 text-[15px] leading-snug" data-testid="text-reason">{text}</p>}
+                  {mark && (mark.startsWith("Manager approved")
+                    ? <p className="mt-2 flex items-center gap-1 text-[14px] font-semibold text-[#27500A]"><Check className="h-4 w-4" />{mark}</p>
+                    : <p className={`mt-2 text-[14px] font-semibold ${red}`}>{mark}</p>)}
+                  <div className="mt-3 flex gap-2.5">
+                    <button type="button" disabled={locked} onClick={() => onChange(t)} className="h-12 flex-1 rounded-[14px] border border-[#222222] text-[15px] font-semibold disabled:opacity-40" data-testid={`button-change-${t.id}`}>Change</button>
+                    <button type="button" disabled={locked || !!busy} onClick={() => approve([t], t.id)} className="flex h-12 flex-[1.3] items-center justify-center gap-2 rounded-[14px] bg-[#222222] px-2 text-[15px] font-semibold text-white disabled:opacity-40" data-testid={`button-approve-${t.id}`}>
+                      {busy === t.id && <Loader2 className="h-4 w-4 animate-spin" />}Approve {dur(worked)}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </section>
+        )}
+
+        {same.length > 0 && (
+          <section className="flex flex-col gap-2.5">
+            <p className={title}>Same as the roster · {same.length}</p>
+            <div className="rounded-[20px] bg-white px-4 py-4" style={{ boxShadow: CARD_SHADOW }} data-testid="card-same-as-roster">
+              <button type="button" className="flex w-full items-center justify-between gap-2 text-left" aria-expanded={open} onClick={() => setOpen(o => !o)} data-testid="button-same-toggle">
+                <span>
+                  <span className="block text-[18px] font-semibold leading-snug">{same.length} {same.length === 1 ? "shift" : "shifts"}, {dur(same.reduce((n, t) => n + minsOf(t.actualStartTime, t.actualEndTime), 0))}</span>
+                  <span className="block text-[14px] text-[#6a6a6a]">Worked exactly the rostered hours</span>
+                </span>
+                <ChevronDown className={`h-5 w-5 shrink-0 text-[#6a6a6a] transition-transform motion-reduce:transition-none ${open ? "rotate-180" : ""}`} />
+              </button>
+              {open && (
+                <div className="mt-3 divide-y divide-black/[0.07] border-t border-black/[0.07]">
+                  {same.map(t => (
+                    <button key={t.id} type="button" disabled={isLocked(t.storeId)} onClick={() => onChange(t)} className="flex w-full items-center justify-between gap-2 py-2.5 text-left" data-testid={`row-same-${t.id}`}>
+                      <span className="min-w-0"><span className="block truncate text-[15px] font-semibold">{name(t)}</span><span className="block text-[13px] text-[#6a6a6a]">{dayLabel(t.date)} · {t.storeName}</span></span>
+                      <span className="shrink-0 text-[14px] tabular-nums text-[#6a6a6a]">{hm(t.actualStartTime)} – {hm(t.actualEndTime)}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              <button type="button" disabled={!sameOpen.length || !!busy} onClick={() => approve(sameOpen, "all")} className="mt-3 flex h-[52px] w-full items-center justify-center gap-2 rounded-[14px] bg-[#ef4444] text-[16px] font-semibold text-white disabled:opacity-40" data-testid="button-approve-all">
+                {busy === "all" && <Loader2 className="h-5 w-5 animate-spin" />}Approve all {sameOpen.length || same.length}
+              </button>
+            </div>
+          </section>
+        )}
+
+        {elsewhere.length > 0 && (
+          <button type="button" className="self-center py-2 text-[14px] font-semibold underline underline-offset-2" data-testid="button-other-weeks"
+            onClick={() => setWeek(weekOf(elsewhere.reduce((m, t) => (t.date < m ? t.date : m), elsewhere[0].date)))}>
+            {elsewhere.length} more waiting in other weeks
+          </button>
+        )}
+      </>)}
+    </div>
+  );
+}
+
 // ── Main Page ──────────────────────────────────────────────────────────────────
 
-export function AdminTimesheetApprovals() {
+/** `portal`: shown inside the phone Staff Portal (Manage → Pending approvals), where the person's role comes from the PIN login. */
+export function AdminTimesheetApprovals({ portal }: { portal?: { role: string; onBack: () => void } } = {}) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [, navigate] = useLocation();
-  const { currentRole } = useAdminRole();
+  const { currentRole: adminRole } = useAdminRole();
+  const currentRole = portal ? (portal.role.toUpperCase() === "MANAGER" ? "MANAGER" : "ADMIN") : adminRole;
+  const narrow = useIsMobile();
+  const phone = !!portal || narrow; // one page, two layouts
 
   // Cycle state — see defaultCycleStart below for the landing-cycle rule.
   // "This Cycle" button jumps the user to today's cycle when needed.
@@ -1320,7 +1496,9 @@ export function AdminTimesheetApprovals() {
   const defaultCycleStart = isCycleApprovalClosed(previousCycleStart, today)
     ? currentCycleStart
     : previousCycleStart;
-  const [cycleStart, setCycleStart] = useState(defaultCycleStart);
+  const [desktopCycle, setCycleStart] = useState(defaultCycleStart);
+  const [week, setWeek] = useState(() => weekOf(today)); // the phone goes week by week; its cycle (for the lock) follows the week
+  const cycleStart = phone ? getPayrollCycleStart(week) : desktopCycle;
   const cycleEnd = getPayrollCycleEnd(cycleStart);
   const isCurrentCycle = cycleStart === currentCycleStart;
 
@@ -1412,6 +1590,21 @@ export function AdminTimesheetApprovals() {
 
   const totalPending = filtered.filter(t => t.status === "PENDING").length;
   const totalShifts = filtered.length;
+
+  if (phone) {
+    const body = (<>
+      <ApprovalsPhone week={week} setWeek={setWeek} stores={stores} storeFilter={storeFilter} setStoreFilter={setStoreFilter}
+        pending={(timesheets ?? []).filter(t => t.status === "PENDING")} loading={isLoading} isLocked={isStoreLocked} onBack={portal?.onBack}
+        lockedNote={approvalsLocked ? `This pay cycle closed at the end of Mon ${cycleStatus?.deadlineMonday}. To make changes, contact the Director.` : ""}
+        onChange={ts => setReviewingGroup(employeeGroups.find(g => g.employeeId === ts.employeeId) ?? null)} />
+      {reviewingGroup && (
+        <EmployeeReviewModal group={reviewingGroup} cycleStart={cycleStart} cycleEnd={cycleEnd}
+          locked={reviewingGroup.timesheets.some(t => isStoreLocked(t.storeId))} onClose={() => setReviewingGroup(null)} onSaved={() => setReviewingGroup(null)} />
+      )}
+    </>);
+    // shortcut: Add shift, Auto-fill, the Approved filter and the Director's unlock stay on the computer; bring them here when someone asks
+    return portal ? body : <AdminLayout title="Pending Approvals"><div className="-m-3">{body}</div></AdminLayout>;
+  }
 
   return (
     <AdminLayout title="Pending Approvals">

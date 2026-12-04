@@ -158,6 +158,17 @@
     - 저장되는 상태값, 집계, PC의 승인 화면은 그대로 — 거기서 "Pending"은 "내가 승인할 차례"라는 뜻이라 맞는 말이다.
     - Timesheets 탭의 급여 주기 표시("Progressing")는 타임시트 한 건의 상태가 아니라 손대지 않았다.
 
+40. **휴대폰 "Manage" 메뉴와 휴대폰 승인 화면** (12-04, 사장님: "이대로 만들어" — 관리 화면을 휴대폰 화면으로 옮기는 큰 계획의 0단계 + 첫 화면):
+    - 하단 탭이 다섯 개(Home, Schedule, Order, Manage, Settings). Manage는 사장님과 관리자만 보인다. 직원은 예전처럼 네 개.
+    - Manage 목록에 어떤 줄이 보이는지는 PC의 Settings > Access Control 표를 그대로 읽는다. 사장님이 거기서 체크를 바꾸면 PC 옆 메뉴와 휴대폰 목록이 같이 바뀐다. 휴대폰 화면이 있는지 없는지는 코드에 고정(`client/src/pages/mobile/Manage.tsx`). Store settings는 표에 없는 항목이라 사장님만.
+    - 휴대폰 화면이 아직 없는 줄은 지금의 PC 화면을 그대로 연다(예전 Dashboard 버튼과 같은 방식). 위쪽의 "Dashboard" 버튼은 Manage 탭이 있는 사람에게는 없앴다(Manage 맨 위 줄이 대신한다).
+    - 살아 있는 설명 줄은 Pending approvals 하나뿐("3 need a look · 12 as rostered" — 이번 급여 주기와 바로 앞 주기 기준). 나머지는 무거운 조회가 필요해 뺐다.
+    - 권한 값을 사장님 목록대로 맞춤(서버가 켜질 때 한 번만 적용, 표식은 Storage 줄). 바꾸기 전: 관리자 Cash & Close = 허용, Suppliers = 막힘, Products·Storage는 줄 없음. 바꾼 뒤: 관리자 Cash & Close = 막힘, Suppliers = 허용, Products = 허용(새 줄), Storage = 막힘(새 줄). 나머지는 이미 목록과 같았다.
+    - 직원 홈에서 Storage 타일을 뺐다("창고는 빼"). PC의 Storage 화면은 그대로.
+    - 승인 화면은 한 화면 두 배치: 화면이 좁으면 휴대폰 배치, 넓으면 예전 PC 배치 그대로. 자료와 승인 호출은 같다. 휴대폰은 한 주씩 본다(잠금은 그 주가 속한 급여 주기를 따른다). 로스터와 다른 근무는 한 건씩 카드(로스터/실제 시간 나란히, 바뀐 시간은 빨강, 직원이 적은 이유, "Manager approved: 이름" 초록 / "Not approved by a manager" 빨강, 로스터에 없으면 "Not on roster"), 로스터대로 일한 근무는 카드 하나로 접고 "Approve all N". "Change"는 예전의 직원별 검토 창을 연다.
+    - 휴대폰에 없는 것(PC에서만): Add shift, Auto-fill from roster, Approved 보기, Weekly payroll, 사장님의 주기 잠금 풀기.
+    - 서버 권한 검사는 이번에 손대지 않았다. 점검 결과는 작업방 보고 참고(12-04) — 사장님 결정 대기.
+
 ## 진행 중 · 미결
 - Yangzi 문자 번호 임시 변경은 끝남 (12-03 저녁): 사장님 시험 두 번(6:09, 6:22) 뒤 원래 번호(끝 373)로 되돌렸고, 시험 주문은 사본(`data/deleted-test-orders-2026-12-03*.json`)을 뜬 뒤 지움. 지금 Sushi 최근 주문은 Nippon 537641 하나.
 - **거래처 답장이 갈 곳** — 사장님 결정 대기. 지금은 보내는 메일함으로 감(Reply-To 설정 안 함). 문자 답장은 Crew가 못 읽음.

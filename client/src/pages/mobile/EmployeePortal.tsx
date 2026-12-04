@@ -65,16 +65,18 @@ import {
   CheckCheck,
   Search,
   LayoutDashboard,
-ClipboardList, } from "lucide-react";
+ClipboardList, LayoutGrid, } from "lucide-react";
 import type { Notice, ShiftTimesheet, ShoppingItem, ActiveShoppingListItem, StorageItem, ActiveStorageListItem, StorageUnit, Store } from "@shared/schema";
 import { CARD_SHADOW, OrderingPanel } from "@/pages/admin/Ordering";
 import { Badge, MyHours, OrdersToday, dur, orderStores } from "./HomeCards";
+import { ManageTab, isManagerial } from "./Manage";
+import { AdminTimesheetApprovals } from "@/pages/admin/TimesheetApprovals";
 import { getPayrollCycleStart, getPayrollCycleEnd, shiftDate } from "@shared/payrollCycle";
 import { storeColorFor } from "@shared/storeColors";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
-type Tab = "home" | "schedule" | "timesheets" | "order" | "settings";
+type Tab = "home" | "schedule" | "timesheets" | "order" | "manage" | "settings";
 
 interface Session { id: string; nickname: string | null; firstName: string; selfieUrl?: string | null; role?: string | null; storeId?: string | null; storeIds?: string[]; isFirstLogin?: boolean }
 
@@ -215,14 +217,14 @@ function saveSession(s: Session | null) {
 // A link sent to an employee (e.g. "Copy Portal Link" on the admin Employee
 // Detail page) can carry ?dest=edit-profile so that, whether they're already
 // logged in or have to PIN in first, they land on that screen instead of Home.
-type SubView = "edit-profile" | "poll" | null;
+type SubView = "edit-profile" | "poll" | "approvals" | null;
 type Dest = { activeTab: Tab; subView: SubView } | null;
 function readDest(): Dest {
   let raw: string | null = null;
   try { raw = new URLSearchParams(window.location.search).get("dest"); } catch { return null; }
   if (raw === "edit-profile") return { activeTab: "settings", subView: "edit-profile" };
   if (raw === "poll") return { activeTab: "home", subView: "poll" };
-  if (raw === "schedule" || raw === "timesheets" || raw === "order" || raw === "settings") return { activeTab: raw, subView: null };
+  if (raw === "schedule" || raw === "timesheets" || raw === "order" || raw === "manage" || raw === "settings") return { activeTab: raw, subView: null };
   return null;
 }
 
@@ -1563,14 +1565,9 @@ export function HomeTab({ session, onEditProfile, onOpenPoll, onOpenOrder }: { s
 
       <section className="flex flex-col gap-2.5">
         <p className={title}>More</p>
-        <div className="grid grid-cols-2 gap-2.5">
-          <button type="button" className={tile} onClick={() => setHomeSubTab("shopping")} data-testid="button-home-subtab-shopping">
-            <span className="block text-[15px] font-semibold">Shopping</span><span className="block text-[13px] text-[#6a6a6a]">Things to buy</span>
-          </button>
-          <button type="button" className={tile} onClick={() => setHomeSubTab("storage")} data-testid="button-home-subtab-storage">
-            <span className="block text-[15px] font-semibold">Storage</span><span className="block text-[13px] text-[#6a6a6a]">Stock room</span>
-          </button>
-        </div>
+        <button type="button" className={`${tile} w-full`} onClick={() => setHomeSubTab("shopping")} data-testid="button-home-subtab-shopping">
+          <span className="block text-[15px] font-semibold">Shopping</span><span className="block text-[13px] text-[#6a6a6a]">Things to buy</span>
+        </button>
         {showPoll && (
           <button type="button" onClick={onOpenPoll} data-testid="button-open-poll" className={`${tile} flex w-full items-center gap-3`}>
             <span className="min-w-0 flex-1">
@@ -3102,10 +3099,11 @@ const NAV_ITEMS: { tab: Tab; label: string; Icon: typeof Home }[] = [
   { tab: "schedule",   label: "Schedule",   Icon: CalendarDays },
   // Timesheets is hidden from the menu until it is reworked (the tab still opens via ?dest=timesheets)
   { tab: "order",      label: "Order",      Icon: ClipboardList },
+  { tab: "manage",     label: "Manage",     Icon: LayoutGrid }, // owner and managers only
   { tab: "settings",   label: "Settings",   Icon: Settings },
 ];
 
-function BottomNav({ active, onChange }: { active: Tab; onChange: (t: Tab) => void }) {
+function BottomNav({ active, onChange, manage }: { active: Tab; onChange: (t: Tab) => void; manage: boolean }) {
   return (
     <nav
       className="shrink-0 z-50 w-full"
@@ -3119,7 +3117,7 @@ function BottomNav({ active, onChange }: { active: Tab; onChange: (t: Tab) => vo
       }}
     >
       <div className="flex items-stretch h-16">
-        {NAV_ITEMS.map(({ tab, label, Icon }) => {
+        {NAV_ITEMS.filter(n => manage || n.tab !== "manage").map(({ tab, label, Icon }) => {
           const isActive = active === tab;
           return (
             <button
@@ -3187,6 +3185,9 @@ function AppShell({
         {activeTab === "timesheets" && <TimesheetsTab session={session} />}
         {/* stock counts for everyone in the store; ordering / weekly usage need the switches on the employee card */}
         {activeTab === "order"      && <PortalOrdering session={session} onSheet={setOrderSheet} openAt={orderAt} />}
+        {activeTab === "manage" && isManagerial(session.role) && (subView === "approvals"
+          ? <AdminTimesheetApprovals portal={{ role: session.role ?? "", onBack: () => setSubView(null) }} />
+          : <ManageTab role={session.role} today={getTodayStr()} onOpenApprovals={() => setSubView("approvals")} />)}
         {activeTab === "settings"   && (
           <SettingsTab
             session={session}
@@ -3198,7 +3199,7 @@ function AppShell({
 
       {/* Bottom nav — always pinned to bottom because parent height is exact viewport */}
       {/* inside one supplier's order sheet the menu gives way to the Send order bar */}
-      {!(activeTab === "order" && orderSheet) && <BottomNav active={activeTab} onChange={t => { setOrderAt(null); setActiveTab(t); }} />}
+      {!(activeTab === "order" && orderSheet) && <BottomNav active={activeTab} manage={isManagerial(session.role)} onChange={t => { setOrderAt(null); setSubView(null); setActiveTab(t); }} />}
 
       {/* First-login reminder: user may set a new PIN now or skip to later.
           Skipping clears the local flag so the modal doesn't keep re-opening
@@ -3259,7 +3260,7 @@ export function EmployeePortal() {
     staleTime: 60_000,
   });
   const showAdminDashboard =
-    !!session && (
+    !!session && !isManagerial(session.role) && (
       roleUpper === "OWNER" ||
       roleUpper === "ADMIN" ||
       (roleUpper === "MANAGER" && headerPermissions.some(p => p.role === "MANAGER" && p.allowed)) ||
