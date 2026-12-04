@@ -415,6 +415,7 @@ async function importConnecteamRosters() {
   }
 }
 
+import { apiGuard } from "./middleware/apiGuard";
 const app = express();
 const httpServer = createServer(app);
 
@@ -478,30 +479,14 @@ app.use((req, res, next) => {
 // requests except: auth/login routes, portal routes (Phase 0 per-route guard),
 // external webhooks, and token-gated public endpoints.
 // (Step 7 removed: ADMIN_AUTH_USER, ADMIN_AUTH_PASS, isPortalOrPublicPath, and the Basic Auth handler.)
-function isAuthBypassedApi(p: string): boolean {
-  // Login routes themselves
-  if (p.startsWith("/api/auth/")) return true;
-  // Portal routes — already guarded by requirePortalAuth per-route
-  if (p.startsWith("/api/portal/")) return true;
-  // External webhook callbacks
-  if (p.startsWith("/api/webhooks/")) return true;
-  // Token-gated public endpoints (token in URL/body)
-  if (p.startsWith("/api/onboarding/")) return true;
-  if (p === "/api/direct-register") return true;
-  // The Mac order robot — its own secret token, checked in the handlers
-  if (p.startsWith("/api/robot/")) return true;
-  return false;
-}
-
-app.use((req, res, next) => {
-  if (!req.path.startsWith("/api/")) return next();
-  if (isAuthBypassedApi(req.path)) return next();
-  // Compose requireAuth → requirePermission. requireAuth ends the request with
-  // 401 on failure (without calling next), so requirePermission only runs on success.
+// The allow-list and the decision live in middleware/apiGuard.ts: the decision must not depend on how the path is written.
+// Compose requireAuth → requirePermission. requireAuth ends the request with
+// 401 on failure (without calling next), so requirePermission only runs on success.
+app.use(apiGuard((req, res, next) => {
   requireAuth(req, res, () => {
     requirePermission()(req, res, next);
   });
-});
+}));
 
 (async () => {
   await runBootstrapMigrations();

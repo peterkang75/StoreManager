@@ -1,0 +1,48 @@
+// Which requests need a login. Kept apart from auth.ts (which needs the database) so it can be tested alone.
+//
+// The router matches paths loosely (any letter case, an optional trailing slash), so the guard must not
+// decide from the path as written: "/API/payrolls" reached the payroll handler with no login at all
+// while the guard only looked for a lowercase "/api/" (open from a62af61, 2026-04-30, closed 2026-12-04).
+import type { Request, Response, NextFunction, RequestHandler } from "express";
+
+/** /api paths that are deliberately reachable without the global login check. */
+export function isAuthBypassedApi(p: string): boolean {
+  // Login routes themselves
+  if (p.startsWith("/api/auth/")) return true;
+  // Portal routes — already guarded by requirePortalAuth per-route
+  if (p.startsWith("/api/portal/")) return true;
+  // External webhook callbacks
+  if (p.startsWith("/api/webhooks/")) return true;
+  // Token-gated public endpoints (token in URL/body)
+  if (p.startsWith("/api/onboarding/")) return true;
+  if (p === "/api/direct-register") return true;
+  // The Mac order robot — its own secret token, checked in the handlers
+  if (p.startsWith("/api/robot/")) return true;
+  return false;
+}
+
+/** The path every way it could be read: letter case folded, %xx decoded, repeated slashes collapsed. */
+function readings(path: string): string[] {
+  const out = [path.toLowerCase()];
+  for (let i = 0; i < 3; i++) { // %2561 → %61 → a: decode a few times, never trust one pass
+    let next: string;
+    try { next = decodeURIComponent(out[out.length - 1]).toLowerCase(); } catch { break; }
+    if (next === out[out.length - 1]) break;
+    out.push(next);
+  }
+  return out.flatMap(p => [p, p.replace(/[\\/]+/g, "/")]);
+}
+
+/**
+ * "protected" if ANY reading of the path is under /api; "public" only if the path as written
+ * (letter case aside) is on the allow-list — which is also the only way the router can reach those routes.
+ */
+export function apiAccess(path: string): "not-api" | "public" | "protected" {
+  if (!readings(path).some(p => p === "/api" || p.startsWith("/api/"))) return "not-api";
+  return isAuthBypassedApi(path.toLowerCase()) ? "public" : "protected";
+}
+
+/** The global guard: `protect` (requireAuth → requirePermission) runs for every protected /api request. */
+export function apiGuard(protect: RequestHandler) {
+  return (req: Request, res: Response, next: NextFunction) => (apiAccess(req.path) === "protected" ? protect(req, res, next) : next());
+}
