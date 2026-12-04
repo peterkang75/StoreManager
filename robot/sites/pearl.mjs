@@ -12,7 +12,7 @@ export default {
     await go(page, `${BASE}/Main/SearchProducts?key=${encodeURIComponent(l.code)}`);
     await closePopups(page);
     const card = page.locator(".detail-bar").filter({ has: page.locator("li", { hasText: new RegExp(`^\\s*CODE:\\s*${l.code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`) }) });
-    if ((await card.count()) !== 1) throw new Error(`Pearl: ${(await card.count())} products found for code ${l.code}`);
+    if ((await card.count()) !== 1) throw Object.assign(new Error(`Pearl: ${(await card.count())} products found for code ${l.code}`), { why: { items: [{ code: l.code, asked: Number(l.qty) }] } });
     if (/not available/i.test((await card.locator(".stockH").innerText().catch(() => "")) ?? "")) return { unavailable: true };
     await typeQty(card.locator('input[id$="_qtyInput"]'), l.qty);
     await dbg(page, `pearl-${l.code}-qty`);
@@ -100,7 +100,7 @@ export default {
         if (job.deliverOn) { // the day asked for in Crew must be the one the calendar now holds, and the only one
           await page.waitForTimeout(500);
           const held = await d.locator(".datepicker--cell-day.-selected-").evaluateAll(cs => cs.map(c => `${c.dataset.year}-${String(Number(c.dataset.month) + 1).padStart(2, "0")}-${String(c.dataset.date).padStart(2, "0")}`));
-          if (held.length !== 1 || held[0] !== job.deliverOn) throw new Error(`Pearl's calendar did not take ${dayName(job.deliverOn)} (it holds ${held.map(dayName).join(", ") || "no day"}) — the date screen was left open, nothing was ordered`);
+          if (held.length !== 1 || held[0] !== job.deliverOn) throw Object.assign(new Error(`Pearl's calendar did not take ${dayName(job.deliverOn)} (it holds ${held.map(dayName).join(", ") || "no day"}) — the date screen was left open, nothing was ordered`), { why: { ordered: "no", day: { asked: job.deliverOn, offered: day.offered ?? [], site: held[0] ?? null } } });
           await save("delivery date chosen");
         }
         delivery = day.iso;
@@ -160,8 +160,8 @@ export function chooseDay(cells, today, want = null) {
   if (want) { // a day asked for in Crew: that day or nothing. Their cart script marks a day that can be had "bgGreen" (a past cut-off is bgRed and disabled).
     const open = all.filter(c => /\bbgGreen\b/.test(c.cls) && !/-disabled-/.test(c.cls) && c.iso >= today).sort((a, b) => a.iso.localeCompare(b.iso));
     const hit = open.filter(c => c.iso === want);
-    if (hit.length !== 1) throw new Error(`Pearl cannot deliver on ${dayName(want)} — the days their calendar shows green: ${open.map(c => dayName(c.iso)).join(", ") || "none"}. The date screen was left open, nothing was ordered`);
-    return { ...hit[0], selected: /-selected-/.test(hit[0].cls), why: "the day asked for in Crew" };
+    if (hit.length !== 1) throw Object.assign(new Error(`Pearl cannot deliver on ${dayName(want)} — the days their calendar shows green: ${open.map(c => dayName(c.iso)).join(", ") || "none"}. The date screen was left open, nothing was ordered`), { why: { ordered: "no", day: { asked: want, offered: open.map(c => c.iso), site: null } } }); // their calendar comes after "Place Order", and the order only goes with its Continue and the "Yes" after it: stopping here is certainly not ordered
+    return { ...hit[0], selected: /-selected-/.test(hit[0].cls), why: "the day asked for in Crew", offered: open.map(c => c.iso) };
   }
   const picked = all.filter(c => /-selected-/.test(c.cls));
   if (picked.length === 1) return { ...picked[0], selected: true, why: "already chosen by the site" };
@@ -178,7 +178,7 @@ async function addComment(page, text) {
   await page.waitForTimeout(1000);
   await page.locator("#modalComments a:visible, #modalComments button:visible").filter({ hasText: /^\s*OK\s*$/i }).click();
   await page.waitForTimeout(1000);
-  if (!(await page.locator("#commentHolder").inputValue()).includes(text)) throw new Error(`The delivery comment "${text}" did not go into Pearl's box — add it by hand`);
+  if (!(await page.locator("#commentHolder").inputValue()).includes(text)) throw Object.assign(new Error(`The delivery comment "${text}" did not go into Pearl's box — nothing ordered`), { why: { note: { limit: 30, kept: "" } } });
 }
 
 // after login Pearl shows notices (alcohol warning, cut-off time, notice board, specials)

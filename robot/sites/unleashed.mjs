@@ -14,13 +14,13 @@ export default {
   async addItem(page, l) {
     await go(page, `${BASE}/products;page=1;productFilter=${encodeURIComponent(l.code)}`);
     const card = page.locator("unl-product-card").filter({ has: page.locator(`h5.card-title[title="${l.code}"]`) });
-    if ((await card.count()) !== 1) throw new Error(`Escalate: ${(await card.count())} products found for code ${l.code}`);
+    if ((await card.count()) !== 1) throw Object.assign(new Error(`Escalate: ${(await card.count())} products found for code ${l.code}`), { why: { items: [{ code: l.code, asked: Number(l.qty) }] } });
     const add = card.locator("button.btn-add-to-cart");
     await card.locator(".price-tag").first().waitFor({ state: "visible" }).catch(() => {}); // prices load late
     await typeQty(card.locator('input[name="quantityInput"]'), l.qty);
     for (let i = 0; i < 20 && (await add.isDisabled()); i++) await page.waitForTimeout(500); // Add stays off until the amount counts
     await dbg(page, `unleashed-${l.code}-qty`);
-    if (await add.isDisabled()) throw new Error(`Escalate: Add stayed off for ${l.code} (qty box shows "${await card.locator('input[name="quantityInput"]').inputValue()}")`);
+    if (await add.isDisabled()) throw Object.assign(new Error(`Escalate: Add stayed off for ${l.code} (qty box shows "${await card.locator('input[name="quantityInput"]').inputValue()}")`), { why: { items: [{ code: l.code, asked: Number(l.qty), site: 0 }] } });
     await add.click();
     await page.waitForTimeout(2000);
     await dbg(page, `unleashed-${l.code}-added`);
@@ -69,7 +69,7 @@ export default {
     const cart = await this.readCart(page);
     if (!cart.length) return;
     const other = cart.filter(c => !mine.has(c.code.toUpperCase()));
-    if (other.length) throw Object.assign(new Error(`Escalate: other items are in the cart too (${other.map(c => c.code).join(", ")}) — remove ${codes.join(", ")} by hand`), { final: true });
+    if (other.length) throw Object.assign(new Error(`Escalate: other items are in the cart too (${other.map(c => c.code).join(", ")}) — remove ${codes.join(", ")} from the supplier cart first`), { final: true, why: { items: other.map(c => ({ code: c.code, asked: 0, site: Number(c.qty) })) } });
     await page.locator("button", { hasText: /^\s*Clear Cart\s*$/ }).click();
     await page.waitForTimeout(1500);
     await dbg(page, "unleashed-clear");

@@ -55,9 +55,10 @@ for (const name of Object.keys(SITES)) {
     const page = await ctx.newPage();
     const seen = [];
     let pressed = 0, r, err;
-    try { r = await SITES.pearl.place(page, { note: null, deliverOn }, { press: async () => { pressed++; }, save: async label => { seen.push(label); } }); } catch (e) { err = e.message; }
+    let why;
+    try { r = await SITES.pearl.place(page, { note: null, deliverOn }, { press: async () => { pressed++; }, save: async label => { seen.push(label); } }); } catch (e) { err = e.message; why = e.why; }
     const title = await page.title(); await ctx.close();
-    return { r, err, seen, pressed, title };
+    return { r, err, seen, pressed, title, why };
   };
   const ok = await run("");
   assert.deepEqual(ok.r, { orderNo: "PSF_70001", total: 617.68, delivery: "2099-01-02", message: null });
@@ -70,8 +71,9 @@ for (const name of Object.keys(SITES)) {
   const day = await run("ask", "2099-01-06");
   assert.deepEqual([day.r, day.title, day.pressed], [{ orderNo: "PSF_70001", total: 617.68, delivery: "2099-01-06", message: null }, "YES", 1]);
   assert.deepEqual(day.seen, ["cart before Place Order", "delivery or pick-up", "delivery date", "delivery date chosen", "confirm delivery date", "after the last step"]);
-  for (const no of ["2099-01-05", "2099-01-02", "2099-01-09"]) { const r = await run("ask", no); assert.match(r.err, /Pearl cannot deliver on \w{3} \d Jan — the days their calendar shows green: Tue 6 Jan, Thu 8 Jan\. The date screen was left open, nothing was ordered/); assert.equal(r.title, ""); }
-  const deaf = await run("ask", "2099-01-06", true); assert.match(deaf.err, /calendar did not take Tue 6 Jan \(it holds no day\)/); assert.equal(deaf.title, "");
+  for (const no of ["2099-01-05", "2099-01-02", "2099-01-09"]) { const r = await run("ask", no); assert.match(r.err, /Pearl cannot deliver on \w{3} \d Jan — the days their calendar shows green: Tue 6 Jan, Thu 8 Jan\. The date screen was left open, nothing was ordered/); assert.equal(r.title, "");
+    assert.deepEqual(r.why, { ordered: "no", day: { asked: no, offered: ["2099-01-06", "2099-01-08"], site: null } }); } // certainly not ordered, with the days their calendar would take
+  const deaf = await run("ask", "2099-01-06", true); assert.deepEqual(deaf.why, { ordered: "no", day: { asked: "2099-01-06", offered: ["2099-01-06", "2099-01-08"], site: null } }); assert.match(deaf.err, /calendar did not take Tue 6 Jan \(it holds no day\)/); assert.equal(deaf.title, "");
   const other = await run("ask7", "2099-01-06"); assert.match(other.err, /Pearl asked "Confirm delivery date Is January 7, 2099.* but the day chosen was Tue 6 Jan — nothing pressed on it/); assert.equal(other.title, "");
   console.log("pearl order steps ok (made-up page)");
 }
@@ -105,10 +107,10 @@ if (has("step-nippon-1.html")) {
       return route.fulfill({ contentType: "text/html", body });
     });
     const page = await ctx.newPage();
-    let pressed = 0, r, err; const seen = [];
-    try { r = await SITES.nippon.place(page, { note, deliverOn, lines: [{ code: "AB70013", qty: 1 }] }, { press: async () => { pressed++; }, save: async l => { seen.push(l); if (l === "checkout before Confirm Order") await during?.(page); } }); } catch (e) { err = e.message; }
+    let pressed = 0, r, err, why; const seen = [];
+    try { r = await SITES.nippon.place(page, { note, deliverOn, lines: [{ code: "AB70013", qty: 1 }] }, { press: async () => { pressed++; }, save: async l => { seen.push(l); if (l === "checkout before Confirm Order") await during?.(page); } }); } catch (e) { err = e.message; why = e.why; }
     await ctx.close();
-    return { r, err, pressed, posted, seen };
+    return { r, err, pressed, posted, seen, why };
   };
   const ok = await run();
   assert.deepEqual([ok.r, ok.pressed, ok.posted], [{ orderNo: "536999", total: 15.5, delivery: "2026-12-07", message: null }, 1, 1]);
@@ -130,6 +132,8 @@ if (has("step-nippon-1.html")) {
   const day = await run({ deliverOn: "2026-12-05" }); assert.deepEqual([day.r?.orderNo, day.pressed, day.posted], ["536999", 1, 1]);
   const same = await run({ deliverOn: "2026-12-04" }); assert.deepEqual([same.r?.orderNo, same.pressed], ["536999", 1]); // already the day shown
   const shut = await run({ deliverOn: "2026-12-06" }); assert.match(shut.err, /Nippon cannot deliver on Sun 6 Dec — their checkout offers: Fri 4 Dec, Sat 5 Dec, Mon 7 Dec\. Nothing pressed/); assert.deepEqual(pick(shut), none);
+  assert.deepEqual(shut.why, { day: { asked: "2026-12-06", offered: ["2026-12-04", "2026-12-05", "2026-12-07"], site: "2026-12-04" } });
+  assert.deepEqual(cut.why, { note: { limit: null, kept: "Leave at t" } });
   const stuck = await run({ deliverOn: "2026-12-07", deaf: true }); assert.match(stuck.err, /checkout shows delivery 04-12-2026 after Mon 7 Dec was chosen — nothing pressed/); assert.deepEqual(pick(stuck), none);
   console.log("nippon order step ok (made-up page)");
 }
@@ -227,6 +231,8 @@ if (has("step-nippon-1.html")) {
   const sameDay = await order({}, { ...job, deliverOn: "2026-12-04" }); assert.deepEqual([sameDay.r.placed, sameDay.presses, sameDay.confirms], [true, 1, 1]); // the day asked in Crew is the day their screen shows
   const otherDay = await order({}, { ...job, deliverOn: "2026-12-07" }); // another day than their screen shows: the button is not pressed
   assert.match(otherDay.r.message, /set to deliver on Friday 4\/12, not Mon 7 Dec as asked in Crew — nothing pressed/); assert.deepEqual([otherDay.r.pressed, otherDay.presses, otherDay.orders], [false, 0, 1]);
+  assert.deepEqual(otherDay.r.why, { reason: "delivery_day", who: "staff", day: { asked: "2026-12-07", offered: ["2026-12-04"], site: "2026-12-04" }, ordered: "no" });
+  assert.deepEqual([asks.r.why.reason, asks.r.why.ordered, twice.r.why.ordered], ["unknown_screen", "unclear", "unclear"]);
   const other = await order({ screenQty: 9 }); // the order screen lists another amount than the order
   assert.match(other.r.message, /order screen does not match the order: SNB17 qty 9/); assert.deepEqual([other.r.pressed, other.presses], [false, 0]);
   const cut = await order({ max: 4 }); // the site shortened the note

@@ -4809,7 +4809,7 @@ export async function registerRoutes(
       const shot = await saveRobotShot(b.screenshot, "robot-cart");
       // the cart is in: say (never stop) when prices are over 10% off or something is sold out
       if (b.ok === true && (Array.isArray(b.cart) || Array.isArray(b.unavailable))) setTimeout(() => cartNotes(req.params.id, b.cart, b.unavailable).catch(e => console.error("cart notes failed", e)), 0);
-      const status = await robotResult(req.params.id, { ok: b.ok === true, placed: b.placed === true, final: b.final === true, message: typeof b.message === "string" ? b.message : null, shot });
+      const status = await robotResult(req.params.id, { ok: b.ok === true, placed: b.placed === true, final: b.final === true, message: typeof b.message === "string" ? b.message : null, shot, why: b.why });
       status ? res.json({ status }) : res.status(409).json({ error: "Not a running robot job" });
     } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });

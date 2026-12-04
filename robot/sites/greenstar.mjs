@@ -170,15 +170,15 @@ export default {
       await settle(page);
       const hit = pg.locator(".cu-item").filter({ has: page.locator(".code", { hasText: exact(l.code) }) });
       // shortcut: a sold-out product has not been seen yet — "not found" stops the order for a person, upgrade when one is seen
-      if ((await hit.count()) !== 1) throw stop(`Green Star: ${await hit.count()} products with the code ${l.code} — nothing added`);
+      if ((await hit.count()) !== 1) throw stop(`Green Star: ${await hit.count()} products with the code ${l.code} — nothing added`, { why: { items: [{ code: l.code, asked: Number(l.qty) }] } });
       await hit.locator(".icon-img").click();
       let said = "";
       for (let i = 0; i < 8 && !/success/i.test(said); i++) { await page.waitForTimeout(500); said = (await toast(page)) || (await dialog(page)) || ""; }
-      if (!/success/i.test(said)) throw stop(`Green Star did not add ${l.code}${said ? `: "${said.slice(0, 120)}"` : ""}`);
-      if (!(await openCart(page))) throw new Error(`Green Star: ${l.code} did not arrive in the cart`);
+      if (!/success/i.test(said)) throw stop(`Green Star did not add ${l.code}${said ? `: "${said.slice(0, 120)}"` : ""}`, { why: { said: said || null, items: [{ code: l.code, asked: Number(l.qty), site: 0 }] } });
+      if (!(await openCart(page))) throw Object.assign(new Error(`Green Star: ${l.code} did not arrive in the cart`), { why: { items: [{ code: l.code, asked: Number(l.qty), site: 0 }] } });
     }
     const row = cartRows(page).filter({ has: page.locator(".goods-stockCode", { hasText: exact(l.code) }) });
-    if ((await row.count()) !== 1) throw new Error(`Green Star: ${l.code} did not arrive in the cart`);
+    if ((await row.count()) !== 1) throw Object.assign(new Error(`Green Star: ${l.code} did not arrive in the cart`), { why: { items: [{ code: l.code, asked: Number(l.qty), site: 0 }] } });
     const box = row.locator(".uni-numbox__value input");
     if (Number(await box.inputValue()) !== want) { await typeQty(box, want); await settle(page); }
   },
@@ -214,7 +214,7 @@ export default {
     await box.press("Tab"); // leave the box like a person would
     await page.waitForTimeout(500);
     const now = await checkoutState(page);
-    if (now.remark !== note) throw stop(`Green Star: the Remark box reads "${String(now.remark).slice(0, 60)}" instead of the Crew note "${note.slice(0, 60)}"`);
+    if (now.remark !== note) throw stop(`Green Star: the Remark box reads "${String(now.remark).slice(0, 60)}" instead of the Crew note "${note.slice(0, 60)}"`, { why: { note: { limit: 200, kept: String(now.remark ?? "") } } });
     if (now.ship !== "Delivery") throw stop(`Green Star: the order screen is set to "${now.ship}" instead of Delivery — nothing pressed`);
     if (now.warn || !gsDay(now.delivery)) throw stop(`Green Star shows no delivery day${now.warn ? `: "${now.warn}"` : ""} — nothing pressed`);
     return now;
@@ -227,7 +227,7 @@ export default {
     const wrong = compareCart(job.lines, at0.lines);
     if (wrong.length) throw new Error(`Green Star's order screen does not match the order: ${wrong.join("; ")}`);
     // shortcut: the day can be changed on their order screen (a wheel chooser nobody has looked at yet); the robot only compares. Drive the chooser once its screen has been seen.
-    if (job.deliverOn && gsDay(at0.delivery) !== job.deliverOn) throw new Error(`Green Star's order screen is set to deliver on ${at0.delivery}, not ${dayName(job.deliverOn)} as asked in Crew — nothing pressed. The day can be changed on their order screen by hand`);
+    if (job.deliverOn && gsDay(at0.delivery) !== job.deliverOn) throw Object.assign(new Error(`Green Star's order screen is set to deliver on ${at0.delivery}, not ${dayName(job.deliverOn)} as asked in Crew — nothing pressed`), { why: { day: { asked: job.deliverOn, offered: [gsDay(at0.delivery)], site: gsDay(at0.delivery) } } });
     const btn = await only(P(page, "order/index").locator(".statistics-box .btn"), "order button at the bottom of the order screen");
     await save("order screen before the button");
     const now = await checkoutState(page); // read it all once more right before the button
@@ -253,7 +253,7 @@ export default {
     if (asked) throw new Error(`Green Star asked "${asked.slice(0, 150)}" after ${confirmed ? "Confirm on the delivery day" : "the order button"} — nothing pressed on it. It is ordered only if their order list shows it`);
     for (let i = 0; ; i++) {
       const all = await listOrders(page), fresh = all.filter(o => !before.has(o.time));
-      if (fresh.length > 1) throw new Error(`Green Star: ${fresh.length} new orders in their list (${fresh.map(o => o.time).join(", ")}) — check their site`);
+      if (fresh.length > 1) throw new Error(`Green Star: ${fresh.length} new orders in their list (${fresh.map(o => o.time).join(", ")}) — their order list is being checked`);
       if (fresh.length) {
         const o = fresh[0], d = await orderDetail(page, all.indexOf(o));
         // shortcut: whether their order screen shows the Remark is not known until the first real order with a note

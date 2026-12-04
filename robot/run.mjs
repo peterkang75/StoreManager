@@ -18,6 +18,7 @@ import { execFileSync } from "node:child_process";
 import { SITES } from "./sites/index.mjs";
 import { syncCart, pressOrder } from "./sites/common.mjs";
 import { compareCart } from "./sites/check.mjs";
+import { whyOf, nextStep, itemDiffs } from "./sites/why.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const out = path.join(here, "out");
@@ -82,7 +83,7 @@ async function browser({ front = process.env.ROBOT_FRONT === "1", guard = true }
 /** One job: log in if needed, make the cart equal the order, check it, maybe place it. Never throws. */
 async function runJob(ctx, job, getLogin) {
   const site = SITES[job.site];
-  if (!site) return { ok: false, final: true, message: `This supplier's site (${job.site}) is not set up for ordering from Crew yet` };
+  if (!site) { const message = `This supplier's site (${job.site}) is not set up for ordering from Crew yet`; return { ok: false, final: true, message, why: whyOf(message) }; }
   const page = await ctx.newPage();
   const snap = async () => { try { const b = await page.screenshot({ fullPage: true }); fs.writeFileSync(path.join(out, `${job.site}-${Date.now()}.png`), b); return b.toString("base64"); } catch { return undefined; } };
   try {
@@ -92,13 +93,13 @@ async function runJob(ctx, job, getLogin) {
       const there = (await site.readCart(page)).filter(c => mine.has(c.code.toUpperCase())).map(c => c.code);
       if (there.length) { log("remove", there.join(" ")); await site.removeItems(page, there); }
       const left = (await site.readCart(page)).filter(c => mine.has(c.code.toUpperCase()));
-      return left.length ? { ok: false, message: `Still in the cart: ${left.map(c => c.code).join(", ")}`, screenshot: await snap() }
+      return left.length ? { ok: false, message: `Still in the cart: ${left.map(c => c.code).join(", ")}`, why: whyOf("Still in the cart", { items: left.map(c => ({ code: c.code, asked: 0, site: Number(c.qty) })) }), screenshot: await snap() }
         : { ok: true, message: null, screenshot: await snap() };
     }
     const unavailable = await syncCart(site, page, job, log, snap);
     const gone = new Set(unavailable.map(l => l.code.toUpperCase()));
-    const problems = compareCart(job.lines.filter(l => !gone.has(l.code.toUpperCase())), await site.readCart(page));
-    if (problems.length) return { ok: false, message: `Cart does not match the order: ${problems.join("; ")}`, screenshot: await snap() };
+    const wanted = job.lines.filter(l => !gone.has(l.code.toUpperCase())), filled = await site.readCart(page), problems = compareCart(wanted, filled);
+    if (problems.length) { const message = `Cart does not match the order: ${problems.join("; ")}`; return { ok: false, message, why: whyOf(message, { items: itemDiffs(wanted, filled) }), screenshot: await snap() }; }
     if (job.note && site.setNote) await site.setNote(page, job.note);
     const soldOut = unavailable.length ? `Out of stock, not in the cart: ${unavailable.map(l => `${l.name} (${l.code})`).join(", ")}` : null;
     // what Crew compares with its own prices; sold-out lines are left out and the rest still goes ahead
@@ -107,12 +108,13 @@ async function runJob(ctx, job, getLogin) {
       const cartScreenshot = await snap(); // the cart as it stood before the order button (kept next to the confirmation picture)
       const p = await pressOrder(site, page, job, async () => (await crew(`/api/robot/orders/${job.id}/pressing`)).go === true, keepPages(page, job));
       // not pressed: nothing was ordered and the cart is full — a person finishes on the supplier's site (red band "In cart")
-      if (!p.pressed) return { ok: true, message: [`NOT ordered — ${p.message}. Nothing was sent; the items are in the supplier cart. Press "Try again" once that is put right, or order on their site and press "Ordered on site", or "Cancel" to take the items back out.`, soldOut].filter(Boolean).join("; "), screenshot: await snap(), ...extra };
+      if (!p.pressed) return { ok: true, why: p.why, message: [`NOT ordered — ${p.message}. Nothing was sent. ${nextStep(p.why.who)}`, soldOut].filter(Boolean).join("; "), screenshot: await snap(), ...extra };
       return { ...p, message: [p.message, soldOut].filter(Boolean).join("; ") || null, screenshot: await snap(), cartScreenshot };
     }
     return { ok: true, message: soldOut, screenshot: await snap(), ...extra };
   } catch (e) {
-    return { ok: false, final: !!e?.final, message: String(e?.message ?? e).split("\n")[0].slice(0, 300), screenshot: await snap() };
+    const message = String(e?.message ?? e).split("\n")[0].slice(0, 300);
+    return { ok: false, final: !!e?.final, message, why: whyOf(message, e?.why), screenshot: await snap() };
   } finally { await page.close().catch(() => {}); }
 }
 
@@ -283,12 +285,12 @@ if (cmd === "login") {
         try { r = await runJob(ctx, job, loginFor(`/api/robot/orders/${job.id}/login`, job.site)); } finally { await ctx.close().catch(() => {}); }
         // once the order button was pressed the order has its own way back (never the retry path)
         const back = r.pressed
-          ? await crew(`/api/robot/orders/${job.id}/placed`, { placed: !!r.placed, orderNo: r.orderNo, total: r.total, delivery: r.delivery, message: r.message ?? null, screenshot: r.screenshot ?? null, cartScreenshot: r.cartScreenshot ?? null })
-          : await crew(`/api/robot/orders/${job.id}/result`, { ok: r.ok, placed: false, final: !!r.final, message: r.message ?? null, screenshot: r.screenshot ?? null, cart: r.cart, unavailable: r.unavailable });
+          ? await crew(`/api/robot/orders/${job.id}/placed`, { placed: !!r.placed, orderNo: r.orderNo, total: r.total, delivery: r.delivery, message: r.message ?? null, why: r.why ?? null, screenshot: r.screenshot ?? null, cartScreenshot: r.cartScreenshot ?? null })
+          : await crew(`/api/robot/orders/${job.id}/result`, { ok: r.ok, placed: false, final: !!r.final, message: r.message ?? null, why: r.why ?? null, screenshot: r.screenshot ?? null, cart: r.cart, unavailable: r.unavailable });
         log("→", back.status, r.message ?? "");
         continue;
       }
     } catch (e) { log("Crew unreachable:", String(e?.message ?? e).slice(0, 200)); }
-    await new Promise(r => setTimeout(r, 30_000));
+    await new Promise(r => setTimeout(r, 10_000)); // staff wait for the result on the order screen
   }
 }

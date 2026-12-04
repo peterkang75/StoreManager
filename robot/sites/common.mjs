@@ -1,3 +1,4 @@
+import { whyOf } from "./why.mjs";
 // Shared steps for supplier scripts.
 
 /** goto that tolerates the site redirecting on its own (e.g. Pearl sends you on to its pantry page). */
@@ -101,7 +102,7 @@ export async function pressOrder(site, page, job, ask, save = async () => {}) {
   let pressed = false;
   const press = async () => {
     if (pressed) throw new Error("The order script tried to press twice");
-    if (!(await ask())) throw new Error("The order button was already pressed once for this order — not pressed again. Check the supplier's order history.");
+    if (!(await ask())) throw new Error("The order button was already pressed once for this order — not pressed again. Their order list is being checked");
     pressed = true;
   };
   try {
@@ -109,7 +110,8 @@ export async function pressOrder(site, page, job, ask, save = async () => {}) {
     if (!pressed) throw new Error("The order script ended without pressing the order button");
     return { pressed, placed: !!r.orderNo, orderNo: r.orderNo ?? null, total: r.total ?? null, delivery: r.delivery ?? null, message: r.message ?? null };
   } catch (e) {
-    return { pressed, placed: false, orderNo: null, total: null, delivery: null, message: String(e?.message ?? e).split("\n")[0].slice(0, 300) };
+    const message = String(e?.message ?? e).split("\n")[0].slice(0, 300);
+    return { pressed, placed: false, orderNo: null, total: null, delivery: null, message, why: whyOf(message, e?.why, pressed) };
   }
 }
 
@@ -125,7 +127,7 @@ export async function syncCart(site, page, job, log, snap) {
     log("cart had:", before.map(c => `${c.code}×${c.qty}`).join(" "), "— emptied");
     await site.removeItems(page, before.map(c => c.code));
     before = await site.readCart(page);
-    if (before.length) throw Object.assign(new Error(`The supplier cart could not be emptied (still ${before.map(c => `${c.code}×${c.qty}`).join(", ")}) — nothing ordered`), { final: true });
+    if (before.length) throw Object.assign(new Error(`The supplier cart could not be emptied (still ${before.map(c => `${c.code}×${c.qty}`).join(", ")}) — nothing ordered`), { final: true, why: { items: before.map(c => ({ code: c.code, asked: 0, site: Number(c.qty) })) } });
   }
   const have = new Map(before.map(c => [c.code.toUpperCase(), Number(c.qty)]));
   const todo = job.lines.map(l => ({ ...l, qty: l.qty - (have.get(l.code.toUpperCase()) ?? 0) })).filter(l => l.qty > 0);

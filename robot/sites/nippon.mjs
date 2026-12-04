@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { ensureLogin, go, money, isoDay, dayName } from "./common.mjs";
 import { compareCart } from "./check.mjs";
 const BASE = "https://www.nipponfoodsupplies.com.au";
-const stop = m => Object.assign(new Error(m), { final: true }); // trying again would only log in again
+const stop = (m, why) => Object.assign(new Error(m), { final: true }, why ? { why } : {}); // trying again would only log in again
 // every checkout visit is kept (overwritten) so the script can be fixed from what the site really showed
 const keep = async (page, label) => { if (process.env.ROBOT_KEEP === "0") return; try { // (the self-check runs on made-up pages: it must not overwrite the real ones)
   fs.writeFileSync(new URL(`../out/nippon-${label}.html`, import.meta.url), await page.content());
@@ -31,7 +31,7 @@ async function chooseDate(page, iso) {
   const dmy = iso.split("-").reverse().join("-"), box = page.locator(`${FORM} #delivery_date`);
   if ((await box.inputValue()) === dmy) return;
   const offered = (/possibleDates\s*=\s*\[([^\]]*)\]/.exec(await page.content())?.[1].match(/\d{4}\D{1,2}\d\d\D{1,2}\d\d/g) ?? []).map(s => s.replace(/\D+/g, "-"));
-  if (!offered.includes(iso)) throw stop(`Nippon cannot deliver on ${dayName(iso)} — their checkout offers: ${offered.map(dayName).join(", ") || "no day it lists"}. Nothing pressed`);
+  if (!offered.includes(iso)) throw stop(`Nippon cannot deliver on ${dayName(iso)} — their checkout offers: ${offered.map(dayName).join(", ") || "no day it lists"}. Nothing pressed`, { day: { asked: iso, offered, site: isoDay(await box.inputValue()) } });
   await page.locator(`${FORM} #delivery-date-div .add-on`).click();
   const cal = page.locator(".datepicker.dropdown-menu:visible .datepicker-days"), month = new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
   for (let i = 0; i < 2 && (await cal.locator("th.switch").innerText()).trim() !== month; i++) await cal.locator("th.next").click();
@@ -40,7 +40,7 @@ async function chooseDate(page, iso) {
   await page.waitForLoadState("networkidle", { timeout: 15_000 }).catch(() => {});
   await page.waitForTimeout(1000);
   if (await cal.isVisible().catch(() => false)) await page.locator(`${FORM} fieldset.delivery-date legend`).click().catch(() => {}); // the calendar closes when the page is clicked elsewhere
-  if ((await box.inputValue()) !== dmy) throw stop(`Nippon: the checkout shows delivery ${await box.inputValue()} after ${dayName(iso)} was chosen — nothing pressed`);
+  if ((await box.inputValue()) !== dmy) throw stop(`Nippon: the checkout shows delivery ${await box.inputValue()} after ${dayName(iso)} was chosen — nothing pressed`, { day: { asked: iso, offered, site: isoDay(await box.inputValue()) } });
 }
 const listOrders = async page => {
   await go(page, `${BASE}/account/order`);
@@ -97,7 +97,7 @@ export default {
     await box.press("Tab"); // leave the box like a person would
     await page.waitForTimeout(500);
     const now = await checkoutState(page);
-    if (now.comment !== note) throw stop(`Nippon: the comment box on their checkout reads "${String(now.comment).slice(0, 60)}" instead of the Crew note "${note.slice(0, 60)}"`);
+    if (now.comment !== note) throw stop(`Nippon: the comment box on their checkout reads "${String(now.comment).slice(0, 60)}" instead of the Crew note "${note.slice(0, 60)}"`, { note: { limit: null, kept: String(now.comment ?? "") } });
     if (!/^advanced/.test(now.ship ?? "")) throw stop("Nippon: delivery could not be chosen on the checkout page");
     await keep(page, "checkout-comment");
     return now;
@@ -114,7 +114,7 @@ export default {
     const btn = await orderButton(page);
     await save("checkout before Confirm Order");
     const now = await checkoutState(page); // read it all once more right before the button
-    if (job.deliverOn && isoDay(now.delivery) !== job.deliverOn) throw new Error(`Nippon: the checkout shows delivery ${now.delivery}, not ${dayName(job.deliverOn)} as asked in Crew — nothing pressed`);
+    if (job.deliverOn && isoDay(now.delivery) !== job.deliverOn) throw Object.assign(new Error(`Nippon: the checkout shows delivery ${now.delivery}, not ${dayName(job.deliverOn)} as asked in Crew — nothing pressed`), { why: { day: { asked: job.deliverOn, offered: [], site: isoDay(now.delivery) } } });
     if (now.comment !== note || now.ship !== at.ship || compareCart(job.lines, now.lines).length) throw new Error(`Nippon: the checkout changed just before the button (comment "${String(now.comment).slice(0, 60)}", items ${now.lines.map(l => `${l.code}×${l.qty}`).join(", ")})`);
     await press();
     await Promise.all([page.waitForLoadState("load").catch(() => {}), btn.click()]);
@@ -123,7 +123,7 @@ export default {
     // never pressed again from here: the order is the new line in the order history
     for (let i = 0; ; i++) {
       const fresh = (await listOrders(page)).filter(o => !before.has(o.no));
-      if (fresh.length > 1) throw new Error(`Nippon: ${fresh.length} new orders in the history (${fresh.map(o => o.no).join(", ")}) — check their site`);
+      if (fresh.length > 1) throw new Error(`Nippon: ${fresh.length} new orders in the history (${fresh.map(o => o.no).join(", ")}) — their order list is being checked`);
       if (fresh.length) {
         const o = fresh[0];
         await go(page, o.href);

@@ -10,7 +10,7 @@ import { buildReminders, reminderSql } from "@shared/orderReminder";
 import { orderText } from "@shared/orderText";
 import { seal, unseal } from "./gmailInbox";
 import { robotSiteFor, robotSite, robotSiteOf } from "@shared/orderRobot";
-import { utcIso } from "@shared/orderWatch";
+import { utcIso, cleanStop } from "@shared/orderWatch";
 import { staffToOrder, orderToStaff, invoiceToStaff, priceToStaff, type UnitConv } from "@shared/orderUnits";
 
 // Ordering stage C-1/2: per store, how much of each product is used a week in
@@ -423,7 +423,7 @@ export async function claimRobotJob(info: string | null) {
   await db.execute(sql`INSERT INTO order_robot_heartbeat (id, seen_at, info) VALUES ('mac', now(), ${info}) ON CONFLICT (id) DO UPDATE SET seen_at = now(), info = ${info}`);
   await db.execute(sql`UPDATE purchase_orders SET attempts = attempts + 1,
       status = CASE WHEN attempts + 1 >= ${ROBOT_TRIES} THEN 'failed' ELSE 'queued' END, next_try_at = now(),
-      error = 'The order did not finish in time'
+      error = 'The order did not finish in time', stop_reason = '{"reason":"site_down","who":"retry","ordered":"no"}'::jsonb
     WHERE channel = 'robot' AND status = 'working' AND robot_claimed_at < now() - make_interval(mins => ${ROBOT_STALE_MIN})`);
   await db.execute(sql`UPDATE purchase_orders SET attempts = attempts + 1, next_try_at = now(),
       status = CASE WHEN attempts + 1 >= ${ROBOT_TRIES} THEN 'cancel_failed' ELSE 'cancelling' END
@@ -459,8 +459,8 @@ export async function robotLogin(id: string) {
  * ok = the cart matches the order; otherwise it tries again a few times, then a person is needed.
  * final = trying again will not help (e.g. someone else's items already in the cart).
  */
-export async function robotResult(id: string, r: { ok: boolean; placed?: boolean; final?: boolean; message: string | null; shot: string | null }) {
-  const msg = r.message?.slice(0, 500) ?? null;
+export async function robotResult(id: string, r: { ok: boolean; placed?: boolean; final?: boolean; message: string | null; shot: string | null; why?: unknown }) {
+  const msg = r.message?.slice(0, 500) ?? null, why = cleanStop(r.why), stop = why ? JSON.stringify(why) : null;
   // a cancelled order the robot was taking back out of the cart
   const cleared: any = await db.execute(sql`
     UPDATE purchase_orders SET attempts = attempts + 1, robot_shot = coalesce(${r.shot}, robot_shot), next_try_at = now() + make_interval(mins => ${ROBOT_RETRY_MIN}), last_alert_at = NULL,
@@ -469,7 +469,7 @@ export async function robotResult(id: string, r: { ok: boolean; placed?: boolean
     WHERE id = ${id} AND channel = 'robot' AND status = 'clearing' RETURNING status`);
   if ((cleared.rows ?? cleared).length) return (cleared.rows ?? cleared)[0].status as string;
   const res: any = await db.execute(sql`
-    UPDATE purchase_orders SET attempts = attempts + 1, robot_shot = coalesce(${r.shot}, robot_shot), error = ${msg ?? (r.ok ? null : "Failed")},
+    UPDATE purchase_orders SET attempts = attempts + 1, robot_shot = coalesce(${r.shot}, robot_shot), error = ${msg ?? (r.ok ? null : "Failed")}, stop_reason = ${stop}::jsonb,
       status = CASE WHEN ${r.ok && !!r.placed} THEN 'sent' WHEN ${r.ok} THEN 'in_cart'
                     WHEN ${!!r.final} OR attempts + 1 >= ${ROBOT_TRIES} THEN 'failed' ELSE 'queued' END,
       sent_at = CASE WHEN ${r.ok && !!r.placed} THEN now() ELSE sent_at END,
@@ -493,8 +493,8 @@ export async function supplierCancelled(storeId: string, id: string, reason: str
 export async function resolveRobotOrder(storeId: string, id: string, action: "placed" | "retry" | "cancel" | "cleared", reason: string | null, deliverOn?: string | null) {
   const r: any = await db.execute(
     action === "cleared" ? sql`UPDATE purchase_orders SET status = 'cancelled', robot_note = NULL WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status = 'cancel_failed' RETURNING id` :
-    action === "placed" ? sql`UPDATE purchase_orders SET status = 'sent', sent_at = now() WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status IN ('in_cart', 'failed', 'queued', 'placing') RETURNING id`
-    : action === "retry" ? sql`UPDATE purchase_orders SET status = 'queued', attempts = 0, next_try_at = now(), error = NULL, last_alert_at = NULL, deliver_on = CASE WHEN ${deliverOn === null} THEN NULL ELSE COALESCE(${deliverOn ?? null}::date, deliver_on) END WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status IN ('failed', 'in_cart') RETURNING id`
+    action === "placed" ? sql`UPDATE purchase_orders SET status = 'sent', sent_at = now(), stop_reason = NULL WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status IN ('in_cart', 'failed', 'queued', 'placing') RETURNING id`
+    : action === "retry" ? sql`UPDATE purchase_orders SET status = 'queued', attempts = 0, next_try_at = now(), error = NULL, stop_reason = NULL, last_alert_at = NULL, deliver_on = CASE WHEN ${deliverOn === null} THEN NULL ELSE COALESCE(${deliverOn ?? null}::date, deliver_on) END WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status IN ('failed', 'in_cart') RETURNING id`
     // cancel: nothing was added yet → done; otherwise the robot takes this order's items back out of the supplier cart
     : sql`UPDATE purchase_orders SET error = ${reason}, attempts = 0, next_try_at = now(), last_alert_at = NULL,
             status = CASE WHEN status = 'queued' THEN 'cancelled' ELSE 'cancelling' END
@@ -632,7 +632,7 @@ async function compareOrder(o: any, withPrices: boolean) {
 export async function recentOrders(storeId: string, withPrices = false, limit = 20) {
   await autoMatch(storeId);
   const orders: any[] = ((await db.execute(sql`
-    SELECT o.id, o.supplier_id, s.name AS supplier_name, o.status, o.channel, o.to_email, o.subject, o.error, o.sent_at, o.created_at, o.robot_shot, o.note, o.robot_note,
+    SELECT o.id, o.supplier_id, s.name AS supplier_name, o.status, o.channel, o.to_email, o.subject, o.error, o.stop_reason, o.sent_at, o.created_at, o.robot_shot, o.note, o.robot_note,
            o.supplier_order_no, o.supplier_delivery, o.supplier_total, o.placed_shot, o.deliver_on::text AS deliver_on,
            (SELECT sum(l.qty * (SELECT x.unit_price FROM product_prices x WHERE x.product_id = l.product_id AND x.store_id = o.store_id AND x.unit_price IS NOT NULL ORDER BY x.price_date DESC LIMIT 1))
               FROM purchase_order_lines l WHERE l.order_id = o.id AND l.qty > 0) AS crew_estimate,
@@ -645,7 +645,7 @@ export async function recentOrders(storeId: string, withPrices = false, limit = 
   for (const o of orders) {
     const c = o.status === "sent" || o.channel === "robot" ? await compareOrder(o, withPrices && o.status === "sent") : { check: "pending" as OrderCheck, lines: [] };
     out.push({ id: o.id, supplierId: o.supplier_id, supplierName: o.supplier_name, status: o.status, channel: o.channel, toEmail: o.to_email,
-      subject: o.subject, error: o.error, robotNote: o.robot_note, robotShot: o.robot_shot, note: o.note,
+      subject: o.subject, error: o.error, stop: o.stop_reason ?? null, robotNote: o.robot_note, robotShot: o.robot_shot, note: o.note,
       supplierOrderNo: o.supplier_order_no ?? null, supplierDelivery: o.supplier_delivery ?? null, deliverOn: o.deliver_on ?? null, placedShot: o.placed_shot ?? null,
       // what the supplier's site charged against Crew's own sum (order lines × latest invoice price) — prices are the owner's business
       ...(withPrices ? { supplierTotal: o.supplier_total == null ? null : Number(o.supplier_total), crewEstimate: o.crew_estimate == null ? null : Number(o.crew_estimate) } : {}),

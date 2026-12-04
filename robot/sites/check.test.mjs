@@ -58,3 +58,34 @@ assert.equal(chooseDay([cell(3, "-disabled-")], "2026-12-03"), null);
 assert.equal(money("$1,234.50 excluding Tax"), 1234.5); assert.equal(money("(44.95 / EA)"), 44.95); assert.equal(money("Free"), null);
 assert.deepEqual(["27 Nov 2026", "9 Nov 2026", "29-11-2026", "01/12/2026", "soon"].map(isoDay), ["2026-11-27", "2026-11-09", "2026-11-29", "2026-12-01", null]);
 console.log("pressOrder ok");
+
+// why an order stopped, as data: one sentence per reason, and the data a stop carries
+{
+  const { whyOf, itemDiffs, nextStep } = await import("./why.mjs");
+  const R = (m, more, pressed) => { const w = whyOf(m, more, pressed); return `${w.reason}/${w.who}/${w.ordered}`; };
+  for (const [m, want] of [
+    ["Nippon cannot deliver on Sun 6 Dec — their checkout offers: Fri 4 Dec. Nothing pressed", "delivery_day/staff/no"],
+    ["Green Star's order screen is set to deliver on Saturday 5/12, not Mon 7 Dec as asked in Crew — nothing pressed", "delivery_day/staff/no"],
+    ["Pearl: 0 products found for code X1", "not_found/owner/no"], ["Green Star: 2 products with the code SNB17 — nothing added", "not_found/owner/no"],
+    ["Green Star did not add SNB17: \"Limit reached\"", "add_failed/staff/no"], ["Escalate: Add stayed off for PT-1 (qty box shows \"3\")", "add_failed/staff/no"],
+    ["Cart does not match the order: A qty 9 (ordered 3)", "qty_changed/staff/no"],
+    ["Nippon: the comment box on their checkout reads \"Leave\" instead of the Crew note \"Leave at back\"", "note_refused/staff/no"], ["Green Star: the Remark box reads \"Back\" instead of the Crew note \"Back door\"", "note_refused/staff/no"],
+    ["Nippon checkout does not match the order: A missing", "checkout_mismatch/retry/no"], ["Green Star: the order screen changed just before the button (remark \"\", items )", "checkout_mismatch/retry/no"],
+    ["Green Star: the order screen is set to \"Pick up\" instead of Delivery — nothing pressed", "not_delivery/owner/no"], ["Green Star shows no delivery day: \"closed\" — nothing pressed", "no_delivery_day/owner/no"],
+    ["Could not log in to the supplier's site — check the login saved in Crew", "login/owner/no"], ["Logins to this supplier are paused after two failed tries — check the login saved in Crew, then resume", "login/owner/no"],
+    ["The supplier cart could not be emptied (still Z×1) — nothing ordered", "cart_stuck/owner/no"], ["This supplier's site (x) is not set up for ordering from Crew yet", "not_set_up/dev/no"],
+    ["The supplier site answered 503 for /cart", "site_down/retry/no"], ["locator.click: Timeout 30000ms exceeded.", "site_down/retry/no"],
+    ["Green Star shows a box before ordering: \"Maintenance tonight\" — nothing pressed", "unknown_screen/dev/no"],
+  ]) assert.equal(R(m), want, m);
+  // after the order button a stop is unclear — unless the stop itself knows the order did not go (Pearl's calendar)
+  assert.equal(R('Green Star asked "Over the usual amount" after Confirm on the delivery day — nothing pressed on it', null, true), "unknown_screen/dev/unclear");
+  assert.equal(R("Payment screen — nothing pressed: Enter card", null, true), "payment_screen/owner/unclear");
+  assert.equal(R("The order button was pressed, but no new order shows in Green Star's order list yet", null, true), "unclear/owner/unclear");
+  assert.deepEqual(whyOf("Pearl cannot deliver on Sat 5 Dec — …", { ordered: "no", day: { asked: "2026-12-05", offered: ["2026-12-07"], site: null } }, true),
+    { reason: "delivery_day", who: "staff", ordered: "no", day: { asked: "2026-12-05", offered: ["2026-12-07"], site: null } });
+  assert.equal(whyOf("Something nobody has seen").said, "Something nobody has seen");
+  assert.deepEqual(itemDiffs([{ code: "A", qty: 3 }, { code: "B", qty: 1 }, { code: "C", qty: 2 }], [{ code: "a", qty: 5 }, { code: "B", qty: 1 }, { code: "Z", qty: 4 }]),
+    [{ code: "A", asked: 3, site: 5 }, { code: "C", asked: 2, site: 0 }, { code: "Z", asked: 0, site: 4 }]);
+  for (const who of ["staff", "owner", "retry", "dev"]) assert.doesNotMatch(nextStep(who), /site|robot/i); // nobody is sent to the supplier's site
+  console.log("stop reasons ok");
+}

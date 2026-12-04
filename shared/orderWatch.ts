@@ -84,6 +84,19 @@ export function settlePress(crewId: string, rows: WatchRow[], readsAfter: number
   return readsAfter >= 2 ? { verdict: "not_there" } : { verdict: "wait" };
 }
 
+/** Why a website order stopped, next to the sentence in `error` (written by robot/sites/why.mjs and by the server's own stops). */
+export type StopReason = {
+  reason: string; who: "staff" | "owner" | "retry" | "dev"; ordered: "no" | "unclear";
+  items?: { code: string; asked?: number; site?: number; said?: string }[]; day?: { asked: string | null; offered: string[]; site: string | null };
+  note?: { limit: number | null; kept: string }; min?: { minimum: number; total: number }; said?: string | null;
+};
+/** What the robot sent, kept only if it has the shape (it is shown to staff and acted on). */
+export function cleanStop(v: any): StopReason | null {
+  if (!v || typeof v !== "object" || typeof v.reason !== "string" || !/^[a-z_]{2,30}$/.test(v.reason)) return null;
+  const s = JSON.stringify(v);
+  return s.length <= 6000 && ["staff", "owner", "retry", "dev"].includes(v.who) && ["no", "unclear"].includes(v.ordered) ? JSON.parse(s) : null;
+}
+
 export type PriceLine = { code: string; name: string; qty: number; price: number | null };
 /**
  * Cart price against the price Crew expected (the latest invoice). The order is never stopped for this:

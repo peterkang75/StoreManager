@@ -471,3 +471,24 @@ node run.mjs try <site> CODE=QTY # Crew 없이 담아 보기
 **확인**: 판정 규칙 시험(`shared/orderWatch.check.ts`: 찾음/기다림/없음/비슷하지만 다름/품목 안 보임/후보 둘/전날 주문/다른 Crew 주문의 것) + 이 Mac의 임시 데이터베이스에서 서버 흐름 다섯 가지(찾음, 두 번 읽고 없음 → 다시 누를 수 있음, 판단 불가, 읽기 실패, 40분 한도). 운영에서의 첫 실행은 다음에 불명확한 결과가 나올 때.
 
 **알아둘 위험**: 공급처가 새 주문을 15분 넘게 늦게 목록에 올리면 "없음"으로 잘못 판정해 다시 시도 때 두 번 주문될 수 있다. Green Star와 Nippon은 바로 올라오는 것을 봤다.
+
+---
+
+## 28. 멈춘 이유를 "자료"로도 남기기 (2026-12-04, 사장님 원칙: 사람은 공급처 사이트에 안 들어간다 → Crew에서 고쳐 다시 보낸다)
+
+주문이 "주문됨" 없이 끝날 때, 사람이 읽는 문장(`error`) 옆에 화면이 읽을 수 있는 묶음을 하나 더 남긴다.
+
+- **이름**: 주문 목록(`recentOrders`)의 **`stop`** (주문 화면 `OrderWait.tsx`의 `OrderStop`이 이미 이 이름으로 읽는다; DB `purchase_orders.stop_reason`, jsonb). 문제가 없으면 `null`. 다시 보내거나 주문됨으로 끝나면 지워진다.
+- **모양**: `{ reason, who, ordered, items?, day?, note?, said? }` — 규칙은 `robot/sites/why.mjs` 한 곳. 서버는 `cleanStop`(shared/orderWatch.ts)으로 모양이 맞는 것만 저장한다.
+  - `who`: `staff`(Crew에서 고쳐 다시 보내면 됨) · `owner`(사장님에게 알림) · `retry`(고칠 것 없음, 잠시 뒤 다시) · `dev`(스크립트를 고쳐야 함)
+  - `ordered`: `no`(확실히 주문 안 됨) · `unclear`(버튼은 눌렀고 결과를 아직 모름)
+  - `day`: `{ asked, offered, site }` — `offered`는 Nippon 가능한 날 전체, Pearl 달력에 초록인 날(보이는 달만), Green Star는 사이트가 정한 하루.
+  - `items`: `[{ code, asked, site }]` (`site` = 공급처 장바구니에 실제 들어간 수량, 0 = 없음)
+  - `note`: `{ limit, kept }` · `said`: 사이트가 띄운 글 그대로
+- **내보내는 이유**: `delivery_day` `not_found` `add_failed` `qty_changed` `note_refused` `checkout_mismatch` `not_delivery` `no_delivery_day` `payment_screen` `cart_stuck` `not_set_up` `login` `site_down` `unknown_screen`(규칙에 없는 문장 전부) `unclear` + 서버가 붙이는 `not_ordered`(자동 확인 결과 없음).
+- **아직 안 내보내는 것**: `out_of_stock`(지금처럼 나머지만 주문하고 알려 줌 — 사장님 결정 대기), `min_order`·수량 단위(거절 화면을 본 적이 없어 읽을 것이 없음; 실제로 나오면 `unknown_screen`으로 화면과 글이 남는다).
+- **Pearl 달력**: 달력이 Place Order 뒤에 뜨므로, 고른 날이 초록이 아니어서 달력에서 멈추면 `ordered: "no"`로 바로 돌려준다 → 서버가 자동 확인을 기다리지 않고 곧바로 `failed` + 버튼 한 번 제한 해제(다시 보낼 수 있음). 근거: Pearl 스크립트(`cartPageJS.js`)에서 주문 저장(`placeOrderToDB`)은 달력의 Continue → "Is … correct?"의 Yes 뒤에만 불린다. 실제 화면에서 달력이 열린 것은 아직 한 번도 못 봤다.
+- **문구**: 직원에게 보이는 글에서 "사이트에서 하라"는 말을 뺐다. `who`에 따라 "Change the order in Crew and press "Try again", or press "Cancel"." / "Nothing needs changing — press "Try again" in a few minutes…" / "The owner has been told. Do not send this order again until it is settled." 사장님 문자(`alertRobotOrders`)는 그대로.
+- **속도**: 일 받아 가는 간격 30초 → 10초. Green Star 대기와 주문 전 기록 읽기는 그대로.
+- **시험**: `node sites/check.test.mjs`(이유 모양), 임시 데이터베이스에서 서버 흐름(저장, Pearl 즉시 반환 뒤 다시 누를 수 있음, 자동 확인 세 결과, 다시 보내면 지워짐, 이상한 모양은 버림).
+- **안 바꾼 것(결정 대기)**: 품절 시 계속/멈춤, `cart_stuck`·"판단 불가"를 사장님만 볼지 Crew 버튼으로 할지, 바꿔서 다시 보내는 경로.
