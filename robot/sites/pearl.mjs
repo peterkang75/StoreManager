@@ -1,5 +1,10 @@
 import { ensureLogin, go, typeQty, dbg, confirmBox, money, isoDay, dayName } from "./common.mjs";
 const BASE = "https://orders.pearlseafoods.au";
+// Delivery addresses the owner has confirmed for Pearl's "Your Delivery Address" screen (Sushime Kogarah, owner 2026-12-04 "맞아"), compared on letters and digits only.
+// shortcut: one store orders from Pearl; move this to the store's ordering settings when a second one does.
+const plain = t => String(t ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+const ADDRESSES = ["Unit 1 9-11 Railway St , KOGARAH, 2217"].map(plain);
+const OPEN = ".v-dialog--active:visible, .modal:visible, .jconfirm-box:visible, .swal2-popup:visible, .sweet-alert:visible";
 export default {
   hosts: ["orders.pearlseafoods.au"],
   home: `${BASE}/Main/OrderHistory`,
@@ -74,19 +79,29 @@ export default {
     await press();
     await page.locator(".order-btn a", { hasText: /^\s*Place Order\s*$/i }).click();
     // from here: no closePopups (it would click through the order pop-ups unasked)
-    let delivery = null, orderNo = null, dayAsked = false;
+    let delivery = null, orderNo = null, dayAsked = false, addressAsked = false;
     for (let i = 0, idle = 0; i < 10 && idle < 4 && !orderNo; i++) {
       await page.waitForTimeout(2500);
       orderNo = /PSF_\d+/.exec(await page.locator("body").innerText().catch(() => ""))?.[0] ?? null;
       if (orderNo) break;
-      const d = page.locator(".modal:visible, .jconfirm-box:visible, .swal2-popup:visible, .sweet-alert:visible").last();
+      const d = page.locator(OPEN).last();
       if (!(await d.isVisible().catch(() => false))) { idle++; continue; }
       idle = 0;
       const id = (await d.getAttribute("id")) ?? "";
       const text = (await d.innerText()).replace(/\s+/g, " ").trim().slice(0, 160);
       const btn = name => d.locator("a, button").filter({ hasText: name });
       if (id === "modalAddStripe" || /stripe|card|payment|\bpay\b/i.test(text)) throw new Error(`Payment screen — nothing pressed: ${text}`);
-      if (id === "modalPickupDelivery") {
+      if (/^Your Delivery Address\b/i.test(text)) {
+        // comes before the date screen (their cart script: OK only sets the address, then asks for the day). OK once, only for the one confirmed address, already ticked.
+        await save("delivery address");
+        const addrs = await d.locator('.addrSelection input[type="radio"]').evaluateAll(rs => rs.map(r => ({ on: r.getAttribute("aria-checked") === "true" || r.checked, text: (r.closest(".v-radio")?.querySelector("label")?.innerText ?? "").trim() })));
+        const ok = d.locator("button").filter({ hasText: /^\s*ok\s*$/i });
+        if (addressAsked || delivery || addrs.length !== 1 || !addrs[0].on || !ADDRESSES.includes(plain(addrs[0].text)) || (await ok.count()) !== 1)
+          throw Object.assign(new Error(`Pearl's delivery address screen does not show the one address Crew knows, already ticked (it shows: ${addrs.map(a => `${a.text}${a.on ? " ✓" : ""}`).join(" | ") || "none"}) — nothing pressed on it, nothing was ordered`),
+            { why: { reason: "delivery_address", who: "owner", ordered: "no", said: addrs.map(a => a.text).join(" | ").slice(0, 300) } });
+        addressAsked = true;
+        await ok.click();
+      } else if (id === "modalPickupDelivery") {
         await save("delivery or pick-up");
         if (!(await d.locator("#cbDelivery").isChecked())) await d.locator('label[for="cbDelivery"]').click();
         await btn(/^\s*continue\s*$/i).click();
@@ -120,6 +135,12 @@ export default {
         await save("unexpected screen");
         throw new Error(`A screen Crew does not know came up after "Place Order" — nothing pressed on it: ${text}`);
       }
+    }
+    // a screen still open is not "finished": nothing was pressed on it. Before the date screen the order cannot have gone (it is only saved after the day is confirmed).
+    if (!orderNo && (await page.locator(OPEN).last().isVisible().catch(() => false))) {
+      const left = (await page.locator(OPEN).last().innerText().catch(() => "")).replace(/\s+/g, " ").trim().slice(0, 160);
+      await save("a screen left open");
+      throw Object.assign(new Error(`A screen Crew does not know was still open after "Place Order" — nothing pressed on it: ${left}`), { why: { reason: "unknown_screen", who: "dev", said: left, ...(delivery ? {} : { ordered: "no" }) } });
     }
     await save("after the last step");
     if (!orderNo) { // no number on the screen: ours is the new top line of the order history
