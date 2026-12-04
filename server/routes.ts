@@ -4728,7 +4728,8 @@ export async function registerRoutes(
     if (action === "placed" && req.user?.role !== "ADMIN") return res.status(403).json({ error: "Only the owner can mark an order as placed on the supplier's site" });
     // a retry may name another delivery day: a real day from today on
     const day = action === "retry" && typeof req.body?.deliverOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.body.deliverOn) && !Number.isNaN(Date.parse(req.body.deliverOn))
-      && req.body.deliverOn >= new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney" }).format(new Date()) ? req.body.deliverOn as string : null;
+      && req.body.deliverOn >= new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney" }).format(new Date()) ? req.body.deliverOn as string
+      : action === "retry" && req.body?.deliverOn === null ? null : undefined; // null = send again with no day ("No particular day"); absent = keep the order's day
     if (!["placed", "retry", "cancel", "cleared", "supplier_cancelled"].includes(action) || (["cancel", "supplier_cancelled"].includes(action) && !reason)) return res.status(400).json({ error: "action placed|retry|cancel|cleared|supplier_cancelled (cancelling needs a reason)" });
     try { (action === "supplier_cancelled" ? await supplierCancelled(req.params.storeId, req.params.orderId, reason) : await resolveRobotOrder(req.params.storeId, req.params.orderId, action, reason || null, day)) ? res.json({ ok: true }) : res.status(409).json({ error: "This order can't be changed now" }); }
     catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }

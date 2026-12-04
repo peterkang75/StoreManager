@@ -256,6 +256,13 @@
     - 배달일 화면은 주문 로봇이 `stop: { reason: "delivery_day", day, offered: [...] }` 모양으로 이유를 넘겨줘야 뜬다. 아직 서버가 이 값을 만들지 않으므로 지금은 모든 문제가 일반 문장 화면으로 나온다. 다른 이유도 같은 `reason`으로 끼워 넣는다.
     - **"Ordered on site"는 사장님만**: 빨간 띠·주문 기록·이 화면 모두 매니저/직원에게는 안 보이고, 서버도 사장님이 아니면 거절한다.
 
+53. **기다리는 화면: 멈춘 이유의 정해진 모양과 품절** (12-04 밤, 52번에 덧붙임):
+    - 화면은 주문의 `stop`을 읽는다: `{ reason, who: staff|owner|retry|dev, ordered: no|unclear, items, day: { asked, offered, site }, note, min, said }` (주문 로봇 작업방 표: 공유 노트 `order-robot-stop-reasons.md`). **서버가 이 값을 주문 목록에 `stop`이라는 이름으로 실어 줘야 뜬다** — 아직 안 실린다(로봇은 `why`로 보내기 시작함). 없으면 일반 문장 화면.
+    - `who`에 따라: `staff` = 여기서 고쳐 "Send again"(지금 만든 것은 `delivery_day` 하나) · `retry` = "Try again" · `owner`/`dev` = 직원에게는 "The owner has been told." + "Cancel this order"만(사장님에게는 "Try again"도 보임). 아직 안 만든 직원용 고침(`qty_changed` 수량 맞추기, `note_refused` 메모 줄이기, `not_found` 그 줄 빼기)은 일반 문장 + "Try again"으로 나온다.
+    - 배달일 화면: `day.offered`의 날짜 버튼 + "No particular day". 고른 날(또는 날짜 없음)로 **같은 주문 기록**을 다시 대기열에 넣는다(`resolve` retry의 `deliverOn`: 날짜 = 그 날, null = 날짜 지움, 없음 = 그대로).
+    - **품절은 멈춤이 아니다** (사장님: "지금처럼 나머지만 주문"): 나머지가 주문되면 "Order complete"이고, 상세 카드 위에 주황 알림 "Not included — out of stock: <품목들>"이 뜬다. 카드의 Items·Total은 실제로 주문된 것. 주문 카드에는 기존 문장이 그대로 남는다.
+    - 버튼을 눌렀는데 결과가 불명확해 공급처 주문 목록으로 자동 확인 중인 주문(88532b4)은 계속 기다리는 화면("Confirming with the supplier")이고, 결과에 따라 완료 또는 문제 화면으로 간다. 3분이 넘으면 나가기 버튼.
+
 ## 진행 중 · 미결
 - Yangzi 문자 번호 임시 변경은 끝남 (12-03 저녁): 사장님 시험 두 번(6:09, 6:22) 뒤 원래 번호(끝 373)로 되돌렸고, 시험 주문은 사본(`data/deleted-test-orders-2026-12-03*.json`)을 뜬 뒤 지움. 지금 Sushi 최근 주문은 Nippon 537641 하나.
 - **거래처 답장이 갈 곳** — 사장님 결정 대기. 지금은 보내는 메일함으로 감(Reply-To 설정 안 함). 문자 답장은 Crew가 못 읽음.

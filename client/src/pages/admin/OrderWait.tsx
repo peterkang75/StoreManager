@@ -13,8 +13,23 @@ import type { SentOrder } from "./Ordering";
  * shortcut: English only (the phone order screen is English), add to the ko/en tables if this is ever shown in Korean.
  */
 
-/** A stop the person can answer here. Filled once the ordering computer reports stops in this shape (order-robot room); until then `stop` is absent and the plain message is shown. */
-export type OrderStop = { reason: string; day?: string | null; offered?: string[] };
+/**
+ * Why an order stopped, as the ordering computer reports it (order-robot room, docs/rooms/order-robot.md). Absent on older orders: the plain message is shown.
+ * who: staff = the person can fix it here and send again · retry = just try again · owner/dev = the owner has been told, staff can only cancel.
+ * Built here so far: delivery_day. The other staff fixes (qty_changed, note_refused, not_found) fall back to the plain message until built.
+ */
+export type OrderStop = {
+  reason: string; who?: "staff" | "owner" | "retry" | "dev"; ordered?: "no" | "unclear"; said?: string;
+  items?: { code: string; asked: number; site: number; said?: string }[];
+  day?: { asked?: string | null; offered?: string[]; site?: string | null };
+  note?: { limit?: number; kept?: string }; min?: { minimum: number; total: number };
+};
+
+/** Names of the lines a placed order went without (the ordering computer's "Out of stock, not in the cart: Name (CODE), …"); null when it says nothing of the kind. */
+export function leftOut(message: string | null | undefined): string | null {
+  const m = message?.match(/Out of stock, not in the cart: ([^;]+)/);
+  return m ? m[1].replace(/ \([^)]*\)/g, "").trim() : null;
+}
 
 export const LONG_WAIT_MS = 3 * 60_000; // past this, or with the ordering computer silent, the person is offered a way out
 
@@ -35,14 +50,14 @@ export function waitFace(o: Pick<SentOrder, "status" | "error"> | undefined): Wa
 
 export function OrderWait({ order: o, storeName, supplierName, online, isAdmin, busy, onDone, onLeave, onRetry, onCancel }: {
   order: (SentOrder & { stop?: OrderStop | null }) | undefined; storeName: string; supplierName: string; online: boolean; isAdmin: boolean; busy: boolean;
-  onDone: () => void; onLeave: () => void; onRetry: (deliverOn?: string) => void; onCancel: () => void;
+  onDone: () => void; onLeave: () => void; /** a day = send again for that day, null = send again with no day, nothing = unchanged */ onRetry: (deliverOn?: string | null) => void; onCancel: () => void;
 }) {
   const face = waitFace(o);
   const [now, setNow] = useState(Date.now());
   const [since] = useState(Date.now); // an order that never shows up in the list still gets the way out
   useEffect(() => { const id = setInterval(() => setNow(Date.now()), 5000); return () => clearInterval(id); }, []);
-  const offered = o?.stop?.reason === "delivery_day" ? o.stop.offered ?? [] : [];
-  const [day, setDay] = useState<string | null>(null);
+  const dayStop = o?.stop?.reason === "delivery_day" ? o.stop.day ?? {} : null;
+  const [day, setDay] = useState<string | null | undefined>(undefined); // undefined = nothing picked yet, null = "No particular day"
   if (!face) return null;
 
   const items = o ? `${o.lines.length} ${o.lines.length === 1 ? "item" : "items"}` : null;
@@ -62,6 +77,13 @@ export function OrderWait({ order: o, storeName, supplierName, online, isAdmin, 
       <span className="flex h-[72px] w-[72px] items-center justify-center rounded-full bg-[#EAF3DE]"><Check className="h-9 w-9 text-[#27500A]" strokeWidth={2.5} /></span>
       <h1 className="mt-6 text-[28px] font-bold leading-tight tracking-tight">Order complete</h1>
       <p className="mt-1 text-[16px] text-[#6a6a6a]">{supplierName} has your order.</p>
+      {/* sold-out lines are left out and the rest goes through (owner, 2026-12-04): still complete, but said where it cannot be missed */}
+      {o!.error && (
+        <p className="mt-5 flex gap-2.5 rounded-2xl bg-[#FAEEDA] px-4 py-3.5 text-[15px] leading-snug text-[#633806]" role="alert" data-testid="text-wait-left-out">
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
+          <span>{leftOut(o!.error) ? <><b className="font-semibold">Not included — out of stock:</b> {leftOut(o!.error)}</> : o!.error}</span>
+        </p>
+      )}
       {rows.length > 0 && (
         <div className="mt-6 divide-y divide-[#e4e4e4] rounded-[20px] bg-[#f7f7f7] px-5">
           {rows.map(([k, v]) => <p key={k} className="flex justify-between gap-4 py-3.5 text-[16px]"><span className="text-[#6a6a6a]">{k}</span><b className="min-w-0 truncate font-semibold">{v}</b></p>)}
@@ -75,17 +97,19 @@ export function OrderWait({ order: o, storeName, supplierName, online, isAdmin, 
     const o1 = o!;
     const notPlaced = o1.status === "failed" || o1.status === "in_cart"; // nothing was ordered: it can be sent again or cancelled here
     const text = (o1.status === "cancel_failed" ? o1.robotNote : o1.error) ?? "";
-    if (notPlaced && offered.length > 0) return shell(<>
+    const who = o1.stop?.who;
+    const ownersJob = who === "owner" || who === "dev"; // nothing staff can do here but cancel
+    if (notPlaced && dayStop) return shell(<>
       <span className="flex h-[72px] w-[72px] items-center justify-center rounded-full bg-[#FAEEDA]"><CalendarDays className="h-8 w-8 text-[#633806]" /></span>
       <h1 className="mt-6 text-[28px] font-bold leading-tight tracking-tight">Pick another day</h1>
-      <p className="mt-4 text-[17px] leading-snug">{supplierName} cannot deliver{o1.stop?.day ? <> on <b>{dayLabel(o1.stop.day)}</b></> : " on that day"}. Choose one of these and we will send it again.</p>
+      <p className="mt-4 text-[17px] leading-snug">{supplierName} cannot deliver{dayStop.asked ? <> on <b>{dayLabel(dayStop.asked)}</b></> : " on that day"}. Choose one of these and we will send it again.</p>
       <div className="mt-4 flex flex-wrap gap-2">
-        {offered.map(d => <button key={d} type="button" aria-pressed={d === day} onClick={() => setDay(d)} data-testid={`chip-wait-day-${d}`}
-          className={`h-12 rounded-full px-5 text-[15px] font-semibold ${d === day ? "bg-[#222222] text-white" : "border border-[#dddddd] bg-white"}`}>{dayLabel(d)}</button>)}
+        {[...(dayStop.offered ?? []), null].map(d => <button key={d ?? "any"} type="button" aria-pressed={d === day} onClick={() => setDay(d)} data-testid={`chip-wait-day-${d ?? "any"}`}
+          className={`h-12 rounded-full px-5 text-[15px] font-semibold ${d === day ? "bg-[#222222] text-white" : "border border-[#dddddd] bg-white"}`}>{d ? dayLabel(d) : "No particular day"}</button>)}
       </div>
       <p className="mt-4 text-[14px] text-[#6a6a6a]">Nothing has been ordered yet.</p>
       <div className="mt-auto flex flex-col gap-2.5 pt-8">
-        <button type="button" className={RED} disabled={busy || !day} onClick={() => day && onRetry(day)} data-testid="button-wait-send-again">Send again</button>
+        <button type="button" className={RED} disabled={busy || day === undefined} onClick={() => day !== undefined && onRetry(day)} data-testid="button-wait-send-again">Send again</button>
         <button type="button" className={QUIET} disabled={busy} onClick={onCancel} data-testid="button-wait-cancel">Cancel this order</button>
       </div>
     </>);
@@ -94,10 +118,10 @@ export function OrderWait({ order: o, storeName, supplierName, online, isAdmin, 
       <h1 className="mt-6 text-[28px] font-bold leading-tight tracking-tight">{notPlaced ? "This order did not go through" : "We could not confirm this order"}</h1>
       {text && <p className="mt-4 rounded-2xl bg-[#f7f7f7] px-4 py-3 text-[15px] leading-snug" data-testid="text-wait-problem">{text}</p>}
       <p className="mt-4 text-[15px] font-semibold">{notPlaced ? "Nothing has been ordered yet." : "Do not send this order again."}</p>
-      <p className="mt-1 text-[14px] text-[#6a6a6a]">{isAdmin ? "It stays in the red band on the Order screen until it is sorted." : "The owner has been told. It stays in the red band on the Order screen until it is sorted."}</p>
+      <p className="mt-1 text-[14px] text-[#6a6a6a]">{isAdmin || who === "retry" ? "It stays in the red band on the Order screen until it is sorted." : "The owner has been told. It stays in the red band on the Order screen until it is sorted."}</p>
       <div className="mt-auto flex flex-col gap-2.5 pt-8">
         {notPlaced ? <>
-          <button type="button" className={RED} disabled={busy} onClick={() => onRetry()} data-testid="button-wait-retry">Try again</button>
+          {(isAdmin || !ownersJob) && <button type="button" className={RED} disabled={busy} onClick={() => onRetry()} data-testid="button-wait-retry">Try again</button>}
           <button type="button" className={QUIET} disabled={busy} onClick={onCancel} data-testid="button-wait-cancel">Cancel this order</button>
         </> : <button type="button" className={QUIET} onClick={onLeave} data-testid="button-wait-leave">Close</button>}
       </div>

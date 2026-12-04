@@ -238,7 +238,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
   const [waitBusy, setWaitBusy] = useState(false);
   // only a cancelled order closes it: the list in hand right after the press does not hold the new order yet
   useEffect(() => { if (waitOrder && !waitFace(waitOrder)) setWait(null); }, [waitId, waitOrders, waitOrder]); // eslint-disable-line react-hooks/exhaustive-deps
-  const waitAct = async (action: "retry" | "cancel", deliverOn?: string) => {
+  const waitAct = async (action: "retry" | "cancel", deliverOn?: string | null) => {
     if (!waitId) return;
     setWaitBusy(true);
     try { await resolveOrder(storeId, waitId, action, t, toast, deliverOn); } finally { setWaitBusy(false); }
@@ -1489,7 +1489,7 @@ function OrderRecord({ storeId, order: o, lang, isAdmin, tint }: { storeId: stri
   );
 }
 
-async function resolveOrder(storeId: string, id: string, action: "placed" | "retry" | "cancel" | "cleared" | "supplier_cancelled", t: (typeof T)[Lang], toast: ReturnType<typeof useToast>["toast"], deliverOn?: string) {
+async function resolveOrder(storeId: string, id: string, action: "placed" | "retry" | "cancel" | "cleared" | "supplier_cancelled", t: (typeof T)[Lang], toast: ReturnType<typeof useToast>["toast"], deliverOn?: string | null) {
   let reason: string | null = null;
   if (action === "placed" && !window.confirm(t.placedAsk)) return; // it records the order as placed — ask once
   if (action === "cancel" || action === "supplier_cancelled") { reason = window.prompt(action === "cancel" ? t.cancelAsk : t.supCancelAsk)?.trim() || null; if (!reason) return; }
