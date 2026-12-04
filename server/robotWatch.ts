@@ -61,6 +61,7 @@ export async function queueChecks() {
       (SELECT max(done_at) FROM robot_checks WHERE site = ${site} AND status = 'done') AS done,
       (SELECT count(*)::int FROM robot_checks WHERE site = ${site} AND reason <> 'manual' AND created_at > now() - interval '24 hours') AS today,
       EXISTS (SELECT 1 FROM purchase_orders WHERE channel = 'robot' AND robot_site = ${site} AND watch_at IS NULL
+              AND NOT (status = 'placing' AND error IS NOT NULL) -- already with a person: no more reads for it (the daily read still settles it if their list shows it later)
               AND place_pressed_at BETWEEN now() - interval '2 days' AND now() - make_interval(mins => ${AFTER_ORDER_MIN})) AS after_order`);
     if (st.locked || st.today >= CHECKS_A_DAY || (st.last && Date.now() - ms(st.last) < CHECK_GAP_MIN * 60_000)) continue;
     const daily = !st.done || Date.now() - ms(st.done) > CHECK_EVERY_H * 3600_000;
@@ -132,8 +133,8 @@ async function watch(site: string): Promise<{ checkedAt: Date; from: string; row
     for (const r of rows) crew.push({ id: r.id, date: r.day, no: r.supplier_order_no, lines: (r.lines ?? []).map((l: any) => ({ code: String(l.code), qty: Number(l.qty) })),
       storeId: a.storeId, supplierId: a.supplierId, status: r.status, pressed: !!r.pressed, channel: r.channel, sentBy: r.sent_by ?? null, est: r.est == null ? null : Number(r.est) });
   }
-  const siteOrders: SiteOrder[] = (await q(sql`SELECT order_no, order_date::text AS d, total, status, lines, delivery FROM supplier_site_orders WHERE site = ${site} AND order_date >= ${from}`))
-    .map(r => ({ no: r.order_no, date: r.d, total: r.total == null ? null : Number(r.total), status: r.status, lines: r.lines ?? null, delivery: r.delivery ?? null }));
+  const siteOrders: SiteOrder[] = (await q(sql`SELECT order_no, order_date::text AS d, total, status, lines, delivery, first_seen_at FROM supplier_site_orders WHERE site = ${site} AND order_date >= ${from}`))
+    .map(r => ({ no: r.order_no, date: r.d, total: r.total == null ? null : Number(r.total), status: r.status, lines: r.lines ?? null, delivery: r.delivery ?? null, firstSeen: r.first_seen_at ? new Date(r.first_seen_at).toISOString() : null }));
   // a supplier-cancelled order is paired only so its line on their site is not called unknown; it is not shown
   return { checkedAt: new Date(last.done_at), from, rows: (matchOrders(crew, siteOrders, from) as (WatchRow & { crew?: CrewRow })[]).filter(r => r.crew?.status !== "cancelled") };
 }
@@ -158,7 +159,7 @@ async function settle(site: string) {
         (SELECT count(*)::int FROM robot_checks k WHERE k.site = ${site} AND k.status = 'done' AND k.created_at > o.place_pressed_at) AS reads
       FROM purchase_orders o WHERE o.id = ${c.id} AND o.status = 'placing'`);
     if (!o) continue;
-    const v = settlePress(c.id, w.rows, Number(o.reads)), at = (d: any) => new Date(d).toLocaleTimeString("en-AU", { timeZone: "Australia/Sydney", hour: "numeric", minute: "2-digit" });
+    const v = settlePress(c.id, w.rows, Number(o.reads), new Date(o.place_pressed_at).toISOString()), at = (d: any) => new Date(d).toLocaleTimeString("en-AU", { timeZone: "Australia/Sydney", hour: "numeric", minute: "2-digit" });
     if (v.verdict === "found") await db.execute(sql`UPDATE purchase_orders SET status = 'sent', sent_at = coalesce(sent_at, now()), error = NULL, stop_reason = NULL, last_alert_at = NULL,
         supplier_order_no = ${v.site.no}, supplier_total = coalesce(supplier_total, ${v.site.total}), supplier_delivery = coalesce(supplier_delivery, ${v.site.delivery ?? null})
       WHERE id = ${c.id} AND status = 'placing'`);
@@ -235,12 +236,13 @@ export async function pressing(id: string) {
 /** Result of an order whose button was pressed. Sure (order number read) → sent with its proof; unsure → stays 'placing', shown as being processed, until settle() has read their order list. null = not such an order. */
 export async function placeResult(id: string, r: { placed: boolean; orderNo: string | null; total: number | null; delivery: string | null; shot: string | null; cartShot?: string | null; message: string | null; why?: unknown; leftOut?: unknown }) {
   const sure = r.placed && !!r.orderNo, why = cleanStop(r.why), lo = cleanLeftOut(r.leftOut), left = lo ? JSON.stringify(lo) : null;
-  // The one stop after the order button that is known not to have ordered: Pearl's date screen (it comes after "Place Order", and the order only goes with what follows it).
-  // It goes straight back as NOT ordered, the press given back, so the day can be changed in Crew and sent again.
-  if (!sure && why?.ordered === "no" && why.reason === "delivery_day") {
+  // A stop after the order button that the script knows did not order (Pearl: its address and date screens come after "Place Order", and the order only goes with what follows them).
+  // It goes straight back as NOT ordered, the press given back — no wait for the order-list check.
+  if (!sure && why?.ordered === "no") {
+    const next = why.reason === "delivery_day" ? 'Change the day in Crew and press "Try again", or press "Cancel".' : why.who === "staff" || why.who === "retry" ? 'Press "Try again", or "Cancel".' : "The owner has been told.";
     const [o] = await q(sql`UPDATE purchase_orders SET status = 'failed', place_pressed_at = NULL, last_alert_at = NULL, stop_reason = ${JSON.stringify(why)}::jsonb,
         placed_shot = coalesce(${r.shot}, placed_shot), robot_shot = coalesce(${r.cartShot ?? null}, robot_shot),
-        error = ${`NOT ordered — ${r.message?.slice(0, 400) ?? "the supplier cannot deliver on that day"}. Change the day in Crew and press "Try again", or press "Cancel".`}
+        error = ${`NOT ordered — ${r.message?.slice(0, 400) ?? "the supplier's site stopped before the order went"}. ${next}`}
       WHERE id = ${id} AND channel = 'robot' AND status = 'placing' RETURNING status`);
     return (o?.status as string | undefined) ?? null;
   }

@@ -2,7 +2,7 @@
 // and does the cart cost what Crew expected. Pure logic (checked in orderWatch.check.ts).
 
 export type WatchLine = { code: string; qty: number };
-export type SiteOrder = { no: string; date: string /* YYYY-MM-DD */; total: number | null; status: string | null; lines: WatchLine[] | null; delivery?: string | null };
+export type SiteOrder = { no: string; date: string /* YYYY-MM-DD */; total: number | null; status: string | null; lines: WatchLine[] | null; delivery?: string | null; firstSeen?: string | null /* ISO: when Crew first read this order on their list */ };
 export type CrewOrder = { id: string; date: string; no: string | null /* supplier order number, once known */; lines: WatchLine[] };
 export type WatchRow = { kind: "match" | "differs" | "crew_only" | "site_only"; crew?: CrewOrder; site?: SiteOrder; diffs?: string[] };
 
@@ -72,14 +72,20 @@ export function matchOrders(crew: CrewOrder[], site: SiteOrder[], from: string):
  * that Crew cannot account for. Anything in between (other items, no items shown, an order nobody can place) is unsure — a person looks.
  */
 export type PressVerdict = { verdict: "found"; site: SiteOrder } | { verdict: "not_there" } | { verdict: "wait" } | { verdict: "unsure"; why: string };
-export function settlePress(crewId: string, rows: WatchRow[], readsAfter: number): PressVerdict {
+export function settlePress(crewId: string, rows: WatchRow[], readsAfter: number, pressedAt?: string | null): PressVerdict {
   const r = rows.find(x => x.crew?.id === crewId);
   if (!r?.crew) return { verdict: "unsure", why: "their order list does not go back to the day of this order" };
   const day = r.crew.date;
-  if (r.kind === "match" && r.site) return r.site.lines && r.site.date >= day ? { verdict: "found", site: r.site }
-    : { verdict: "unsure", why: `their order ${r.site.no} (${r.site.date}) could be it, but ${r.site.lines ? "it is from the day before" : "their list does not show its items"}` };
-  if (r.kind === "differs" && r.site) return { verdict: "unsure", why: `their order ${r.site.no} is close but not the same: ${(r.diffs ?? []).join(", ")}` };
-  const loose = rows.filter(x => x.kind === "site_only" && x.site && x.site.date >= day).map(x => x.site!.no);
+  // An order Crew had already read on their list before the button was pressed cannot be this order, whatever the pairing (which allows a day either way) made of it.
+  // This is what settles a site whose list shows no items (Pearl): yesterday's order, seen in an earlier read, is not a candidate.
+  // shortcut: an old order first read only after the press still goes to a person (their dates alone are not trusted to rule it out); read the list before pressing if that comes up.
+  const fresh = (s: SiteOrder) => !(pressedAt && s.firstSeen && s.firstSeen < pressedAt);
+  if (r.site && fresh(r.site)) {
+    if (r.kind === "match") return r.site.lines && r.site.date >= day ? { verdict: "found", site: r.site }
+      : { verdict: "unsure", why: `their order ${r.site.no} (${r.site.date}) could be it, but ${r.site.lines ? "it is from the day before" : "their list does not show its items"}` };
+    if (r.kind === "differs") return { verdict: "unsure", why: `their order ${r.site.no} is close but not the same: ${(r.diffs ?? []).join(", ")}` };
+  }
+  const loose = rows.filter(x => x.kind === "site_only" && x.site && x.site.date >= day && fresh(x.site)).map(x => x.site!.no);
   if (loose.length) return { verdict: "unsure", why: `their list has ${loose.length === 1 ? "an order" : "orders"} from that day that Crew cannot account for (${loose.join(", ")})` };
   return readsAfter >= 2 ? { verdict: "not_there" } : { verdict: "wait" };
 }

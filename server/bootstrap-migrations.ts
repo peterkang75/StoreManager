@@ -444,6 +444,7 @@ const STATEMENTS: string[] = [
   // the supplier's order button: pressed once per order (place_pressed_at), and the proof it went through
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS place_pressed_at timestamptz`,
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS press_note text`,
+  `ALTER TABLE supplier_site_orders ADD COLUMN IF NOT EXISTS first_seen_at timestamptz NOT NULL DEFAULT now()`, // when Crew first read the order on their list: one read before a press is not that press
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS left_out jsonb`, // sold-out lines the order went without: [{ code, name }]
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS stop_reason jsonb`, // why the order stopped, as data the order screen acts on: { reason, who, ordered, items?, day?, note?, min?, said? } (robot/sites/why.mjs); NULL once it is ordered or sent again // what was seen after the order button when the result was unclear (kept while the supplier's order list is being read)
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS supplier_order_no text`,

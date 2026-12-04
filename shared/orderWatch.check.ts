@@ -69,5 +69,13 @@ console.log("order times ok");
   assert.match((v([site("Y", "2026-12-03", "SNB17=6")], 3) as any).why, /Y .* could be it, but it is from the day before/); // yesterday's identical order is not this one
   assert.equal(v([site("S9", "2026-12-04", "SNB17=6")], 2, [crew("c0", "2026-12-04", "SNB17=6", "S9")]).verdict, "not_there"); // that day's identical order belongs to another Crew order
   assert.match((settlePress("c1", matchOrders([mine], [], "2026-12-05"), 3) as any).why, /does not go back to the day/);
+  // Pearl, 4 Dec 2026: their list shows no items and its newest order was yesterday's. Read before the button was pressed → not this order: two reads settle it as not there.
+  // First read only after the press → a person looks (their dates alone do not rule it out).
+  const at = "2026-12-04T09:14:00.000Z", pearl = (date: string, firstSeen: string | null) => [{ no: "PSF_69195", date, total: null, status: "Invoiced", lines: null, firstSeen }];
+  const vp = (s: SiteOrder[], reads: number) => settlePress("c1", matchOrders([mine], s, from), reads, at);
+  assert.deepEqual([vp(pearl("2026-12-03", "2026-12-04T05:46:00.000Z"), 1).verdict, vp(pearl("2026-12-03", "2026-12-04T05:46:00.000Z"), 2).verdict], ["wait", "not_there"]);
+  assert.equal(vp(pearl("2026-12-04", "2026-12-04T05:46:00.000Z"), 2).verdict, "not_there"); // same day, but on their list before the press
+  assert.match((vp(pearl("2026-12-04", "2026-12-04T09:19:00.000Z"), 2) as any).why, /could be it, but their list does not show its items/);
+  assert.match((vp(pearl("2026-12-03", null), 2) as any).why, /could be it/);
 }
 console.log("settlePress ok");
