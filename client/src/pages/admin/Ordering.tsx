@@ -1314,24 +1314,33 @@ function LastOrderCard({ storeId, lang, isAdmin, b, fmtDay, onSameAgain }: { sto
   const mine = usePast(storeId).filter(p => p.supplierId === b.supplierId).slice(0, 3);
   const [open, setOpen] = useState(false);
   const [detail, setDetail] = useState<string | null>(null);
-  const prev = b.items.filter(i => i.prevQty).length;
+  const last = b.items.filter(i => i.prevQty), prev = last.length; // what "Same again" fills in
+  const can = prev > 0 || mine.length > 0;
   if (!mine.length && !b.prevOrderDate) return null;
   return (
     <div className="mx-4 my-4 rounded-[20px] bg-white px-4 py-3" style={{ boxShadow: CARD_SHADOW }} data-testid="card-last-order">
+      {/* the closed card carries no button: "Same again" follows from looking at the last order, so it sits inside (owner, 2026-12-04) */}
       <div className="flex items-center gap-2">
-        <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" aria-expanded={open} disabled={!mine.length} onClick={() => setOpen(!open)} data-testid="button-last-order">
+        <button type="button" className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 text-left" aria-expanded={open} disabled={!can} onClick={() => setOpen(!open)} data-testid="button-last-order">
           <span className="min-w-0 flex-1">
             <span className="block text-[13px] font-semibold text-[#6a6a6a]" data-testid="text-last-title">{b.prevFromCrew || !b.prevOrderDate ? m.lastOrder : m.lastInvoice}</span>
             {/* the newest of the two: an invoice we received, or an order sent from Crew */}
             <span className="block truncate text-[14px] font-medium">{b.prevOrderDate ? fmtDay(b.prevOrderDate) : "—"}{prev ? ` · ${m.items(prev)}` : ""}</span>
           </span>
-          {mine.length > 0 && <ChevronDown className={`h-5 w-5 shrink-0 text-[#b0b0b0] transition-transform duration-200 motion-reduce:transition-none ${open ? "rotate-180" : ""}`} />}
+          {can && <ChevronDown className={`h-5 w-5 shrink-0 text-[#b0b0b0] transition-transform duration-200 motion-reduce:transition-none ${open ? "rotate-180" : ""}`} />}
         </button>
-        <button type="button" disabled={!prev} onClick={onSameAgain} data-testid="button-same-again"
-          className="h-10 shrink-0 rounded-full border border-[#222222] px-4 text-[14px] font-semibold text-[#222222] transition-transform active:scale-95 disabled:border-[#dddddd] disabled:text-[#b0b0b0] motion-reduce:transition-none">{m.sameAgain}</button>
       </div>
-      {open && (
-        <div className="mt-2 divide-y divide-black/[0.07] border-t border-black/[0.07]">
+      {open && prev > 0 && (
+        <div className="mt-2 border-t border-black/[0.07] pt-3">
+          <ul className="space-y-1.5 text-[14px]" data-testid="list-last-lines">
+            {last.map(i => <li key={i.productId} className="flex justify-between gap-3"><span className="min-w-0 truncate">{i.name}</span><span className="shrink-0 font-semibold tabular-nums">{i.prevQty}</span></li>)}
+          </ul>
+          <button type="button" onClick={onSameAgain} data-testid="button-same-again"
+            className="mt-3 flex h-11 w-full items-center justify-center rounded-full bg-[#f2f2f2] text-[14px] font-semibold text-[#222222] transition-transform active:scale-[0.98] motion-reduce:transition-none">{m.sameAgain}</button>
+        </div>
+      )}
+      {open && mine.length > 0 && (
+        <div className="mt-3 divide-y divide-black/[0.07] border-t border-black/[0.07]">
           {mine.map(p => <PastRow key={p.id} p={p} storeId={storeId} lang={lang} isAdmin={isAdmin} open={detail === p.id} onToggle={() => setDetail(detail === p.id ? null : p.id)} tint="bg-[#f7f7f7]" />)}
         </div>
       )}

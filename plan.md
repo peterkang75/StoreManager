@@ -435,6 +435,7 @@ All tables use `varchar` UUID primary keys (`gen_random_uuid()`).
     - 빨간 띠 주 버튼을 "Try again"으로 (12-04 저녁): "Ordered on site"는 밝은 버튼으로 내리고 누르면 한 번 묻는다. 다시 시도가 없는 상태에는 빨간 버튼 없음. 규칙은 docs/rooms/order-screen.md 51번.
     - 주문 기다리는 화면 (12-04 밤): 사이트 주문은 확정 뒤 "Placing your order" 전체 화면에서 실제 완료까지 본다(완료 / 날짜 바꾸기 / 문제). 3분 넘으면 나가기 버튼. "Ordered on site"는 사장님만. 규칙은 docs/rooms/order-screen.md 52번.
     - 기다리는 화면 보강 (12-04 밤): 멈춘 이유를 정해진 모양(`stop`)으로 읽고 누가 고치나(`who`)에 따라 버튼이 달라진다. 배달일은 "No particular day" 포함해 같은 주문으로 다시 보냄. 품절은 "Order complete" + 주황 알림. 서버가 `stop`을 실어 주는 일은 남음. 규칙은 docs/rooms/order-screen.md 53번.
+    - "Same again" 위치 (12-04 밤): 접힌 지난 주문 카드에서 빼서, 펼친 안의 지난 품목 아래로. 규칙은 docs/rooms/order-screen.md 54번.
     - 문자 길이: 물품 3개 + 링크 ≈ 270자(2통 분량), 7개 ≈ 400자(3통 분량). 링크 유무로는 거의 차이 없음.
     - [ ] 매장 자체 연락처(전화·메일) 칸은 Crew에 없음 — 링크 없는 문자 글은 매장 이름만 댐. 필요하면 사장님 결정 후 칸 추가.
     - [ ] 미정(사장님 결정 대기): 거래처 답장이 어디로 갈지(지금은 보내는 메일함 `SMTP_USER`으로 감, Reply-To 안 건드림) / 문자 답장은 Crew가 아직 못 읽음 — 문자 글에도 "reply here"가 들어가므로 주의.
