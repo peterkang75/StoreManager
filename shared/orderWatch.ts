@@ -72,7 +72,7 @@ export function matchOrders(crew: CrewOrder[], site: SiteOrder[], from: string):
  * that Crew cannot account for. Anything in between (other items, no items shown, an order nobody can place) is unsure — a person looks.
  */
 export type PressVerdict = { verdict: "found"; site: SiteOrder } | { verdict: "not_there" } | { verdict: "wait" } | { verdict: "unsure"; why: string };
-export function settlePress(crewId: string, rows: WatchRow[], readsAfter: number, pressedAt?: string | null): PressVerdict {
+export function settlePress(crewId: string, rows: WatchRow[], readsAfter: number, pressedAt?: string | null, note?: string | null): PressVerdict {
   const r = rows.find(x => x.crew?.id === crewId);
   if (!r?.crew) return { verdict: "unsure", why: "their order list does not go back to the day of this order" };
   const day = r.crew.date;
@@ -81,6 +81,9 @@ export function settlePress(crewId: string, rows: WatchRow[], readsAfter: number
   // shortcut: an old order first read only after the press still goes to a person (their dates alone are not trusted to rule it out); read the list before pressing if that comes up.
   const fresh = (s: SiteOrder) => !(pressedAt && s.firstSeen && s.firstSeen < pressedAt);
   if (r.site && fresh(r.site)) {
+    // their list shows no items, but the screen after the button named this very order number (kept in the press note): that is the order
+    const named = !r.site.lines && r.site.date >= day && !!pressedAt && !!r.site.firstSeen && new RegExp(`(^|\\D)${(r.site.no.match(/\d{4,}/) ?? ["x"])[0]}(\\D|$)`).test(note ?? "");
+    if (r.kind === "match" && named) return { verdict: "found", site: r.site };
     if (r.kind === "match") return r.site.lines && r.site.date >= day ? { verdict: "found", site: r.site }
       : { verdict: "unsure", why: `their order ${r.site.no} (${r.site.date}) could be it, but ${r.site.lines ? "it is from the day before" : "their list does not show its items"}` };
     if (r.kind === "differs") return { verdict: "unsure", why: `their order ${r.site.no} is close but not the same: ${(r.diffs ?? []).join(", ")}` };

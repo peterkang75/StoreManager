@@ -77,5 +77,9 @@ console.log("order times ok");
   assert.equal(vp(pearl("2026-12-04", "2026-12-04T05:46:00.000Z"), 2).verdict, "not_there"); // same day, but on their list before the press
   assert.match((vp(pearl("2026-12-04", "2026-12-04T09:19:00.000Z"), 2) as any).why, /could be it, but their list does not show its items/);
   assert.match((vp(pearl("2026-12-03", null), 2) as any).why, /could be it/);
+  // …unless the screen after the button named that very order number
+  const new1 = [{ no: "PSF_69728", date: "2026-12-04", total: null, status: "Ordered", lines: null, firstSeen: "2026-12-04T11:14:00.000Z" }], rows1 = matchOrders([mine], new1, from);
+  assert.equal(settlePress("c1", rows1, 1, at, 'nothing pressed on it: Order has been placed successfully. Your Order No is 69728 Continue').verdict, "found");
+  assert.equal(settlePress("c1", rows1, 1, at, "Your Order No is 169728").verdict, "unsure");
 }
 console.log("settlePress ok");

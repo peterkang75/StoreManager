@@ -82,7 +82,10 @@ export default {
     let delivery = null, orderNo = null, dayAsked = false, addressAsked = false;
     for (let i = 0, idle = 0; i < 10 && idle < 4 && !orderNo; i++) {
       await page.waitForTimeout(2500);
-      orderNo = /PSF_\d+/.exec(await page.locator("body").innerText().catch(() => ""))?.[0] ?? null;
+      const body = await page.locator("body").innerText().catch(() => "");
+      // their own words when it has gone (seen 4 Dec 2026: "Order has been placed successfully. Your Order No is 69728" + Continue, which is left alone); the order history calls it PSF_69728
+      const done = /Order has been placed successfully\.?\s*Your Order No\.? is\s*(\d{3,})/i.exec(body);
+      orderNo = done ? `PSF_${done[1]}` : /PSF_\d+/.exec(body)?.[0] ?? null;
       if (orderNo) break;
       const d = page.locator(OPEN).last();
       if (!(await d.isVisible().catch(() => false))) { idle++; continue; }
@@ -106,6 +109,8 @@ export default {
         if (!(await d.locator("#cbDelivery").isChecked())) await d.locator('label[for="cbDelivery"]').click();
         await btn(/^\s*continue\s*$/i).click();
       } else if (id === "modalDeliveryDate") {
+        // the days are coloured a moment after the screen opens (4 Dec 2026: read too early, every day looked closed) — wait for the colours
+        await d.locator(".datepicker--cell-day.bgGreen, .datepicker--cell-day.bgRed").first().waitFor({ timeout: 15_000 }).catch(() => {});
         const cells = await d.locator(".datepicker--cell-day").evaluateAll(cs => cs.map((c, i) => ({ i, cls: c.className, d: Number(c.dataset.date), m: Number(c.dataset.month), y: Number(c.dataset.year) })));
         if (delivery) throw new Error(`Pearl's date screen came up a second time — nothing more pressed. It is ordered only if their order history shows it`);
         await save("delivery date");

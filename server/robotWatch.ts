@@ -159,7 +159,7 @@ async function settle(site: string) {
         (SELECT count(*)::int FROM robot_checks k WHERE k.site = ${site} AND k.status = 'done' AND k.created_at > o.place_pressed_at) AS reads
       FROM purchase_orders o WHERE o.id = ${c.id} AND o.status = 'placing'`);
     if (!o) continue;
-    const v = settlePress(c.id, w.rows, Number(o.reads), new Date(o.place_pressed_at).toISOString()), at = (d: any) => new Date(d).toLocaleTimeString("en-AU", { timeZone: "Australia/Sydney", hour: "numeric", minute: "2-digit" });
+    const v = settlePress(c.id, w.rows, Number(o.reads), new Date(o.place_pressed_at).toISOString(), o.press_note), at = (d: any) => new Date(d).toLocaleTimeString("en-AU", { timeZone: "Australia/Sydney", hour: "numeric", minute: "2-digit" });
     if (v.verdict === "found") await db.execute(sql`UPDATE purchase_orders SET status = 'sent', sent_at = coalesce(sent_at, now()), error = NULL, stop_reason = NULL, last_alert_at = NULL,
         supplier_order_no = ${v.site.no}, supplier_total = coalesce(supplier_total, ${v.site.total}), supplier_delivery = coalesce(supplier_delivery, ${v.site.delivery ?? null})
       WHERE id = ${c.id} AND status = 'placing'`);
