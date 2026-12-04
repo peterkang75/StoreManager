@@ -643,12 +643,18 @@ export async function recentOrders(storeId: string, withPrices = false, limit = 
   const orders: any[] = ((await db.execute(sql`
     SELECT o.id, o.supplier_id, s.name AS supplier_name, o.status, o.channel, o.to_email, o.subject, o.error, o.stop_reason, o.left_out, o.delivery_change, o.second_look, o.sent_at, o.created_at, o.robot_shot, o.note, o.robot_note,
            o.supplier_order_no, o.supplier_delivery, o.supplier_total, o.placed_shot, o.deliver_on::text AS deliver_on,
-           (SELECT sum(l.qty * (SELECT x.unit_price FROM product_prices x WHERE x.product_id = l.product_id AND x.store_id = o.store_id AND x.unit_price IS NOT NULL ORDER BY x.price_date DESC LIMIT 1))
-              FROM purchase_order_lines l WHERE l.order_id = o.id AND l.qty > 0) AS crew_estimate,
+           est.crew_estimate, est.by_weight, o.place_pressed_at,
            o.invoice_id, o.match_mode, i.invoice_number, i.invoice_date, i.amount AS invoice_amount,
            coalesce(nullif(e.nickname, ''), e.first_name) AS sent_by_name
     FROM purchase_orders o JOIN suppliers s ON s.id = o.supplier_id LEFT JOIN employees e ON e.id = o.sent_by
     LEFT JOIN supplier_invoices i ON i.id = o.invoice_id
+    -- Crew's own sum, on the sheet's basis: a by-weight line is units × kg per unit × price per kg (never units × price per kg); unknown if any line cannot be priced
+    LEFT JOIN LATERAL (
+      SELECT CASE WHEN bool_and(v.amount IS NOT NULL) THEN sum(v.amount) END AS crew_estimate, coalesce(bool_or(v.weighed), false) AS by_weight
+      FROM (SELECT coalesce(sp.weighed, false) AS weighed,
+                   l.qty * (SELECT x.unit_price FROM product_prices x WHERE x.product_id = l.product_id AND x.store_id = o.store_id AND x.unit_price IS NOT NULL ORDER BY x.price_date DESC LIMIT 1)
+                         * CASE WHEN coalesce(sp.weighed, false) THEN sp.unit_kg ELSE 1 END AS amount
+            FROM purchase_order_lines l LEFT JOIN supplier_products sp ON sp.id = l.product_id WHERE l.order_id = o.id AND l.qty > 0) v) est ON true
     WHERE o.store_id = ${storeId} ORDER BY o.created_at DESC LIMIT ${limit}`)) as any).rows;
   const out = [];
   for (const o of orders) {
@@ -658,6 +664,8 @@ export async function recentOrders(storeId: string, withPrices = false, limit = 
       supplierOrderNo: o.supplier_order_no ?? null, supplierDelivery: o.supplier_delivery ?? null, deliverOn: o.deliver_on ?? null, placedShot: o.placed_shot ?? null,
       // what the supplier's site charged against Crew's own sum (order lines × latest invoice price) — prices are the owner's business
       ...(withPrices ? { supplierTotal: o.supplier_total == null ? null : Number(o.supplier_total), crewEstimate: o.crew_estimate == null ? null : Number(o.crew_estimate) } : {}),
+      byWeight: !!o.by_weight, // a line invoiced by weight: the supplier's cart figure is nominal, never the total
+      placedAt: utcIso(o.place_pressed_at ?? o.sent_at), // when it went to the supplier — not when a person later marked it as ordered
       sentAt: utcIso(o.sent_at), createdAt: utcIso(o.created_at), sentByName: o.sent_by_name,
       invoice: o.invoice_id ? { id: o.invoice_id, number: o.invoice_number, date: o.invoice_date, ...(withPrices ? { amount: Number(o.invoice_amount) } : {}), mode: o.match_mode } : null,
       check: c.check, lines: c.lines });

@@ -76,8 +76,8 @@ export function OrderWait({ order: o, priceOf, nameOf, storeName, supplierName, 
   const items = !o ? null : own.length === 1 ? `${own[0].fill ?? own[0].ordered} × ${(own[0].productId && nameOf(own[0].productId)) || own[0].nick || own[0].name}` : `${own.length} items`;
   // Crew's own estimate (the sheet's figure). The supplier's cart figure is never shown while waiting: by-weight items carry a nominal site price.
   const est = o ? sheetEstimate(own, priceOf) ?? o.crewEstimate ?? null : null;
-  // The supplier's figure is the total only when Crew could price every line exactly (crewEstimate is null when a line is sold by weight or has no price).
-  const exact = o?.supplierTotal != null && o.crewEstimate != null;
+  // The supplier's figure is the total unless a line is invoiced by weight — their cart figure is nominal then (same rule as orderAmount in Ordering.tsx).
+  const exact = o?.supplierTotal != null && !o.byWeight;
   const total = est;
   const shell = (children: React.ReactNode) => (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-white text-[#222222]" style={{ fontFamily: FONT }} role="dialog" aria-modal="true" data-testid={`order-wait-${face}`}>

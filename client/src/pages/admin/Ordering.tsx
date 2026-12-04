@@ -27,7 +27,7 @@ type Item = {
 export type SupplierBlock = { supplierId: string; supplierName: string; shortName?: string | null; about?: string | null; prevFromCrew?: boolean; lastCrewOrder?: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; prevOrderDate: string | null; items: Item[] };
 type Check = "pending" | "match" | "diff" | "no_items" | "unmatched";
 type CheckLine = { name: string; nick?: string | null; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null; productId?: string; fill?: number | null };
-export type SentOrder = { deliverOn?: string | null; stop?: OrderStop | null; /** the owner recorded that the supplier moved the delivery day; was = the day their site gave */ deliveryChange?: { was: string | null; by: string; at: string } | null; id: string; supplierId: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "placing" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot" | "sms"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null; supplierOrderNo: string | null; supplierDelivery: string | null; supplierTotal?: number | null; crewEstimate?: number | null; placedShot: string | null;
+export type SentOrder = { byWeight?: boolean; placedAt?: string | null; deliverOn?: string | null; stop?: OrderStop | null; /** the owner recorded that the supplier moved the delivery day; was = the day their site gave */ deliveryChange?: { was: string | null; by: string; at: string } | null; id: string; supplierId: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "placing" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot" | "sms"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null; supplierOrderNo: string | null; supplierDelivery: string | null; supplierTotal?: number | null; crewEstimate?: number | null; placedShot: string | null;
   sentAt: string | null; createdAt: string; sentByName: string | null; check: Check; lines: CheckLine[];
   invoice: { id: string; number: string; date: string; amount?: number; mode: "auto" | "manual" } | null };
 export type Sheet = { season: "TERM" | "HOLIDAY"; weekStart: string; today: string; orderName: string | null; suppliers: SupplierBlock[]; robotSeenAt: string | null; perms: { canOrder: boolean; canSetUsage: boolean } };
@@ -91,7 +91,7 @@ const T = {
     robotPlaceBtn: "주문 확정", robotPlaceHelp: "위 물건·수량·메모를 확인하세요. 확정하면 그대로 주문이 들어갑니다. 더 묻지 않습니다. 공급처 사이트에서 따로 주문하지 마세요.",
     placingHelp: "이 주문은 지금 처리 중입니다. 공급처 사이트에서 따로 주문하지 마세요.",
     dayChanged: "사장님이 변경", dayChangeBtn: "공급처가 배달일을 바꿨어요", daySave: "저장", dayOk: "배달일을 바꿔 적었어요", dayWas: (d: string) => `주문 때 공급처 날짜 ${d}`,
-    orderNoLbl: "공급처 주문번호", deliveryLbl: "배달", proofShot: "주문 완료 화면", supTotal: "공급처 합계", crewEst: "Crew 예상", supCancel: "공급처가 이 주문을 취소했어요", supCancelAsk: "공급처가 취소한 이유를 짧게 적어 주세요 (꼭 적어 주세요)",
+    orderNoLbl: "공급처 주문번호", deliveryLbl: "배달", proofShot: "주문 완료 화면", supTotal: "공급처 합계", siteShows: (a: string) => `공급처 사이트 표시 ${a} (최종 금액은 인보이스에)`, crewEst: "Crew 예상", supCancel: "공급처가 이 주문을 취소했어요", supCancelAsk: "공급처가 취소한 이유를 짧게 적어 주세요 (꼭 적어 주세요)",
     robotHelp: "아직 주문된 것이 아닙니다 — 공급처 장바구니까지만 담습니다. 담긴 뒤 사이트에서 장바구니를 확인하고 주문 버튼을 누른 다음, 여기서 '주문 완료'를 눌러 주세요.",
     flagMore: (n: number, u: string) => `지난번(${n} ${u})보다 훨씬 많음`,
     flagCheaper: (name: string, sup: string, per: string) => `같은 묶음에 더 싼 것: ${name} (${sup}) ${per}`, siteDone: "사이트에서 주문했어요", siteHelp: "공급처 사이트에서 직접 주문한 뒤 버튼을 눌러 기록하세요.",
@@ -139,7 +139,7 @@ const T = {
     robotPlaceBtn: "Confirm order", robotPlaceHelp: "Check the items, amounts and note above. Confirming places the order — it does not ask again. Do not order on the supplier's site yourself.",
     placingHelp: "This order is being processed. Do not order on the supplier's site yourself.",
     dayChanged: "changed by owner", dayChangeBtn: "Supplier changed the delivery day", daySave: "Save", dayOk: "Delivery day recorded", dayWas: (d: string) => `their site said ${d} when ordered`,
-    orderNoLbl: "Supplier order no.", deliveryLbl: "delivery", proofShot: "Order confirmation screen", supTotal: "supplier total", crewEst: "Crew expected", supCancel: "Supplier cancelled this order", supCancelAsk: "Why did the supplier cancel it? (required)",
+    orderNoLbl: "Supplier order no.", deliveryLbl: "delivery", proofShot: "Order confirmation screen", supTotal: "supplier total", siteShows: (a: string) => `supplier's site shows ${a} (final price is on the invoice)`, crewEst: "Crew expected", supCancel: "Supplier cancelled this order", supCancelAsk: "Why did the supplier cancel it? (required)",
     robotHelp: "Not ordered yet — this only fills the cart on the supplier's site. Then press order on their site and tap 'Ordered on site' here.",
     flagMore: (n: number, u: string) => `Much more than last time (${n} ${u})`,
     flagCheaper: (name: string, sup: string, per: string) => `Cheaper in this group: ${name} (${sup}) ${per}`, siteDone: "I ordered on the site", siteHelp: "Order on the supplier's site yourself, then tap the button to record it.",
@@ -1241,17 +1241,20 @@ export function SupplierMark({ id, name }: { id: string; name: string }) {
 // Phone order rows — the dot says where an order stands: green = paired with its invoice, amber = sent or under way,
 // red = did not go through, grey = cancelled.
 const orderDot = (o: SentOrder) => (o.status === "failed" || o.status === "cancel_failed" ? "#ef4444" : o.status === "cancelled" ? "#b0b0b0" : o.status === "sent" && o.invoice ? "#16a34a" : "#f59e0b");
-// the supplier's cart figure counts only when Crew could price every line (crewEstimate null = a by-weight or unpriced line: the site figure is nominal)
-const orderAmount = (o: SentOrder) => o.invoice?.amount ?? (o.crewEstimate != null ? o.supplierTotal ?? o.crewEstimate : null); // prices reach the owner only
-function HistRow({ dot, title, sub, amount, onClick, testId }: { dot: string; title: string; sub: string; amount: number | null | undefined; onClick: () => void; testId: string }) {
+/** An order's money, one rule everywhere: the invoice once matched; else the supplier's own total unless a line is invoiced by weight (their cart figure is nominal then); else Crew's estimate, marked ≈. Prices reach the owner only. */
+export const orderAmount = (o: Pick<SentOrder, "invoice" | "supplierTotal" | "crewEstimate" | "byWeight">): { v: number; approx: boolean } | null =>
+  o.invoice?.amount != null ? { v: o.invoice.amount, approx: false } : !o.byWeight && o.supplierTotal != null ? { v: o.supplierTotal, approx: false } : o.crewEstimate != null ? { v: o.crewEstimate, approx: true } : null;
+/** When an order went to the supplier — not when a person later marked it as ordered. */
+const orderAt = (o: SentOrder) => o.placedAt ?? o.sentAt ?? o.createdAt;
+function HistRow({ dot, title, sub, amount, approx, faded, onClick, testId }: { dot: string; title: string; sub: string; amount: number | null | undefined; approx?: boolean; faded?: boolean; onClick: () => void; testId: string }) {
   return (
-    <button type="button" className="flex w-full items-center gap-3 py-2.5 text-left" onClick={onClick} data-testid={testId}>
+    <button type="button" className={`flex w-full items-center gap-3 py-2.5 text-left ${faded ? "opacity-50" : ""}`} onClick={onClick} data-testid={testId}>
       <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: dot }} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[14px] font-medium text-[#222222]">{title}</span>
         <span className="block text-[12px] text-[#6a6a6a]">{sub}</span>
       </span>
-      {amount != null && <span className="shrink-0 text-[14px] font-semibold tabular-nums text-[#222222]">${amount.toFixed(2)}</span>}
+      {amount != null && <span className="shrink-0 text-[14px] font-semibold tabular-nums text-[#222222]">{approx ? "≈ " : ""}${amount.toFixed(2)}</span>}
     </button>
   );
 }
@@ -1265,7 +1268,7 @@ function usePast(storeId: string, follow = false): Past[] {
     refetchInterval: follow ? (q => (q.state.data?.some(o => ["queued", "working", "placing", "cancelling", "clearing"].includes(o.status)) ? 10_000 : false)) : false }); // follow the robot
   const { data: invoices = [] } = useQuery<PastInvoice[]>({ queryKey: [`/api/ordering/${storeId}/invoices`] });
   return useMemo(() => [
-    ...orders.map(o => ({ id: o.id, supplierId: o.supplierId, at: Date.parse(o.sentAt ?? o.createdAt), order: o })),
+    ...orders.map(o => ({ id: o.id, supplierId: o.supplierId, at: Date.parse(orderAt(o)), order: o })),
     ...invoices.map(v => ({ id: v.id, supplierId: v.supplierId, at: Date.parse(`${v.date}T00:00:00`), invoice: v })),
   ].sort((a, b) => b.at - a.at), [orders, invoices]);
 }
@@ -1286,7 +1289,7 @@ function PastRow({ p, storeId, lang, isAdmin, withSupplier, open, onToggle, tint
     const chk = t.chk[o.check].replace(/^\S+\s/, "");
     const state = o.status !== "sent" ? t.st[o.status] : o.invoice ? `${m.invoice} ${o.invoice.number} · ${chk}` : `${t.st[o.channel]} · ${chk}`;
     return (<div>
-      <HistRow dot={orderDot(o)} title={withSupplier ?? when} sub={`${withSupplier ? `${when} · ` : ""}${state}`} amount={orderAmount(o)} onClick={onToggle} testId={`order-row-${o.id}`} />
+      <HistRow dot={orderDot(o)} title={withSupplier ?? when} sub={`${withSupplier ? `${when} · ` : ""}${state}`} amount={orderAmount(o)?.v} approx={orderAmount(o)?.approx} faded={o.status === "cancelled"} onClick={onToggle} testId={`order-row-${o.id}`} />
       {open && <OrderRecord storeId={storeId} order={o} lang={lang} isAdmin={isAdmin} tint={tint} />}
       {again}
     </div>);
@@ -1314,14 +1317,15 @@ function RecentStrip({ storeId, lang, isAdmin, nameOf }: { storeId: string; lang
   const [all, setAll] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   if (!past.length) return null;
+  const live = past.filter(p => p.order?.status !== "cancelled"); // the short list is what is still in play; cancelled orders stay on record under "See all"
   return (
     <div className="mt-auto bg-[#f2f2f2] px-4 pb-8 pt-4" data-testid="strip-recent-orders">
       <div className="flex items-center justify-between">
         <p className="text-[13px] font-semibold text-[#6a6a6a]">{t.recent}</p>
-        {past.length > 3 && <button type="button" className="-my-2 py-2 text-[13px] font-semibold text-[#222222] underline underline-offset-2" onClick={() => setAll(!all)} data-testid="button-recent-all">{all ? m.less : m.seeAll}</button>}
+        {(past.length > 3 || live.length < past.length) && <button type="button" className="-my-2 py-2 text-[13px] font-semibold text-[#222222] underline underline-offset-2" onClick={() => setAll(!all)} data-testid="button-recent-all">{all ? m.less : m.seeAll}</button>}
       </div>
       <div className="mt-1 divide-y divide-black/[0.07]">
-        {(all ? past : past.slice(0, 3)).map(p => <PastRow key={p.id} p={p} storeId={storeId} lang={lang} isAdmin={isAdmin} withSupplier={nameOf(p.supplierId, (p.order ?? p.invoice!).supplierName)} open={open === p.id} onToggle={() => setOpen(open === p.id ? null : p.id)} tint="bg-white" />)}
+        {(all ? past : live.slice(0, 3)).map(p => <PastRow key={p.id} p={p} storeId={storeId} lang={lang} isAdmin={isAdmin} withSupplier={nameOf(p.supplierId, (p.order ?? p.invoice!).supplierName)} open={open === p.id} onToggle={() => setOpen(open === p.id ? null : p.id)} tint="bg-white" />)}
       </div>
     </div>
   );
@@ -1386,11 +1390,12 @@ function RecentOrders({ storeId, lang, isAdmin }: { storeId: string; lang: Lang;
                   {o.status === "sent" ? t.st[o.channel] : t.st[o.status]}
                 </span>
                 {o.status === "sent" && <span className={`rounded px-1.5 text-[11px] ${tone[o.check]}`}>{t.chk[o.check]}</span>}
-                <span className="text-xs text-muted-foreground">{when(o.sentAt ?? o.createdAt)}{o.sentByName ? ` · ${o.sentByName}` : ""}</span>
+                <span className="text-xs text-muted-foreground">{when(orderAt(o))}{o.sentByName ? ` · ${o.sentByName}` : ""}</span>
               </div>
               {o.invoice && <p className="text-xs text-muted-foreground mt-0.5">{t.invoiceLbl} {o.invoice.number} · {o.invoice.date}{o.invoice.amount != null ? ` · $${o.invoice.amount.toFixed(2)}` : ""} · {o.invoice.mode === "manual" ? t.manualLbl : t.autoLbl}</p>}
               {o.deliverOn && <p className="text-xs text-muted-foreground mt-0.5" data-testid={`text-deliver-on-${o.id}`}>{t.deliverRec(dayLabel(o.deliverOn))}</p>}
-              {o.supplierOrderNo && <p className="text-xs text-muted-foreground mt-0.5" data-testid={`text-supplier-order-no-${o.id}`}>{t.orderNoLbl} {o.supplierOrderNo}{o.supplierDelivery ? ` · ${t.deliveryLbl} ${showDay(o.supplierDelivery)}${o.deliveryChange ? ` · ${t.dayChanged}` : ""}` : ""}{o.supplierTotal != null ? ` · ${t.supTotal} $${o.supplierTotal.toFixed(2)}${o.crewEstimate != null ? ` (${t.crewEst} $${o.crewEstimate.toFixed(2)}${Math.abs(o.supplierTotal - o.crewEstimate) >= 0.01 ? `, ${o.supplierTotal > o.crewEstimate ? "+" : "−"}$${Math.abs(o.supplierTotal - o.crewEstimate).toFixed(2)}` : ""})` : ""}` : ""}</p>}
+              {o.supplierOrderNo && <p className="text-xs text-muted-foreground mt-0.5" data-testid={`text-supplier-order-no-${o.id}`}>{t.orderNoLbl} {o.supplierOrderNo}{o.supplierDelivery ? ` · ${t.deliveryLbl} ${showDay(o.supplierDelivery)}${o.deliveryChange ? ` · ${t.dayChanged}` : ""}` : ""}{o.byWeight ? `${o.crewEstimate != null ? ` · ${t.crewEst} ≈ $${o.crewEstimate.toFixed(2)}` : ""}${o.supplierTotal != null ? ` · ${t.siteShows(`$${o.supplierTotal.toFixed(2)}`)}` : ""}`
+                : o.supplierTotal != null ? ` · ${t.supTotal} $${o.supplierTotal.toFixed(2)}${o.crewEstimate != null ? ` (${t.crewEst} $${o.crewEstimate.toFixed(2)}${Math.abs(o.supplierTotal - o.crewEstimate) >= 0.01 ? `, ${o.supplierTotal > o.crewEstimate ? "+" : "−"}$${Math.abs(o.supplierTotal - o.crewEstimate).toFixed(2)}` : ""})` : ""}` : ""}</p>}
               {!o.supplierOrderNo && o.deliveryChange && o.supplierDelivery && <p className="text-xs text-muted-foreground mt-0.5" data-testid={`text-delivery-changed-${o.id}`}>{t.deliveryLbl} {showDay(o.supplierDelivery)} · {t.dayChanged}</p>}
               {o.error && <p className="text-xs text-destructive mt-0.5">{o.error}</p>}
             </button>
