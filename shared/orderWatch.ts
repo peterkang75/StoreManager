@@ -80,14 +80,21 @@ export function settlePress(crewId: string, rows: WatchRow[], readsAfter: number
   // This is what settles a site whose list shows no items (Pearl): yesterday's order, seen in an earlier read, is not a candidate.
   // shortcut: an old order first read only after the press still goes to a person (their dates alone are not trusted to rule it out); read the list before pressing if that comes up.
   const fresh = (s: SiteOrder) => !(pressedAt && s.firstSeen && s.firstSeen < pressedAt);
+  // every order on their list that could be this press: from the press day on and not read before it — whether the pairing took it or left it loose
+  // (two orders a day apart leave the pairing undecided, and the new one then stands alone: Pearl, 4 Dec 2026)
+  const cands = rows.filter(x => x.site && (x.kind === "site_only" || x.crew?.id === crewId) && x.site.date >= day && fresh(x.site)).map(x => x.site!);
+  // 1. the screen after the button named its order number (kept in the press note) and that number is on their list: that is the order
+  const named = cands.find(c => new RegExp(`(^|\\D)${(c.no.match(/\d{4,}/) ?? ["x"])[0]}(\\D|$)`).test(note ?? ""));
+  if (named) return { verdict: "found", site: named };
   if (r.site && fresh(r.site)) {
-    // their list shows no items, but the screen after the button named this very order number (kept in the press note): that is the order
-    const named = !r.site.lines && r.site.date >= day && !!pressedAt && !!r.site.firstSeen && new RegExp(`(^|\\D)${(r.site.no.match(/\d{4,}/) ?? ["x"])[0]}(\\D|$)`).test(note ?? "");
-    if (r.kind === "match" && named) return { verdict: "found", site: r.site };
-    if (r.kind === "match") return r.site.lines && r.site.date >= day ? { verdict: "found", site: r.site }
-      : { verdict: "unsure", why: `their order ${r.site.no} (${r.site.date}) could be it, but ${r.site.lines ? "it is from the day before" : "their list does not show its items"}` };
+    if (r.kind === "match" && r.site.lines) return r.site.date >= day ? { verdict: "found", site: r.site } : { verdict: "unsure", why: `their order ${r.site.no} (${r.site.date}) could be it, but it is from the day before` };
     if (r.kind === "differs") return { verdict: "unsure", why: `their order ${r.site.no} is close but not the same: ${(r.diffs ?? []).join(", ")}` };
   }
+  // 2. a list without items: exactly one order appeared after the press, and no other Crew order to this supplier is waiting for a line of its own → that is the order
+  const open = rows.some(x => x.kind === "crew_only" && x.crew && x.crew.id !== crewId && !x.crew.no);
+  const other = /order (?:no|number)\.?\s*(?:is)?\s*#?\d{3,}/i.test(note ?? ""); // the screen named a number and it is not on their list: do not guess
+  if (!other && cands.length === 1 && !cands[0].lines && !!pressedAt && !!cands[0].firstSeen && cands[0].firstSeen >= pressedAt && !open) return { verdict: "found", site: cands[0] };
+  if (r.site && fresh(r.site) && r.kind === "match") return { verdict: "unsure", why: `their order ${r.site.no} (${r.site.date}) could be it, but ${r.site.date >= day ? "their list does not show its items" : "it is from the day before"}` };
   const loose = rows.filter(x => x.kind === "site_only" && x.site && x.site.date >= day && fresh(x.site)).map(x => x.site!.no);
   if (loose.length) return { verdict: "unsure", why: `their list has ${loose.length === 1 ? "an order" : "orders"} from that day that Crew cannot account for (${loose.join(", ")})` };
   return readsAfter >= 2 ? { verdict: "not_there" } : { verdict: "wait" };

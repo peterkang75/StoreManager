@@ -75,7 +75,16 @@ console.log("order times ok");
   const vp = (s: SiteOrder[], reads: number) => settlePress("c1", matchOrders([mine], s, from), reads, at);
   assert.deepEqual([vp(pearl("2026-12-03", "2026-12-04T05:46:00.000Z"), 1).verdict, vp(pearl("2026-12-03", "2026-12-04T05:46:00.000Z"), 2).verdict], ["wait", "not_there"]);
   assert.equal(vp(pearl("2026-12-04", "2026-12-04T05:46:00.000Z"), 2).verdict, "not_there"); // same day, but on their list before the press
-  assert.match((vp(pearl("2026-12-04", "2026-12-04T09:19:00.000Z"), 2) as any).why, /could be it, but their list does not show its items/);
+  assert.equal(vp(pearl("2026-12-04", "2026-12-04T09:19:00.000Z"), 2).verdict, "found"); // the one order that appeared after the press, on a list without items
+  assert.match((settlePress("c1", matchOrders([mine], pearl("2026-12-04", null), from), 2, at) as any).why, /could be it, but their list does not show its items/); // not known when it was first read: a person looks
+  // 4 Dec 2026, 10:08 pm: yesterday's order (first read after the press) and the new one are both within a day, so the pairing takes neither —
+  // the screen after the button named 69728, and that settles it; without the number two new lines stay with a person
+  const two = [...pearl("2026-12-03", "2026-12-04T11:38:00.000Z"), { no: "PSF_69728", date: "2026-12-04", total: null, status: "Ordered", lines: null, firstSeen: "2026-12-04T11:38:00.000Z" }];
+  assert.deepEqual(settlePress("c1", matchOrders([mine], two, from), 1, "2026-12-04T11:08:00.000Z", "Order has been placed successfully. Your Order No is 69728 Continue"), { verdict: "found", site: two[1] });
+  assert.equal(settlePress("c1", matchOrders([mine], two, from), 1, "2026-12-04T11:08:00.000Z", null).verdict, "found"); // one new order from the press day on
+  const three = [...two, { ...two[1], no: "PSF_69729" }];
+  assert.match((settlePress("c1", matchOrders([mine], three, from), 2, "2026-12-04T11:08:00.000Z", null) as any).why, /orders from that day that Crew cannot account for \(PSF_69728, PSF_69729\)/);
+  assert.equal(settlePress("c1", matchOrders([mine, crew("c2", "2026-12-04", "A=1")], two, from), 2, "2026-12-04T11:08:00.000Z", null).verdict, "unsure"); // another Crew order is waiting for its line too
   assert.match((vp(pearl("2026-12-03", null), 2) as any).why, /could be it/);
   // …unless the screen after the button named that very order number
   const new1 = [{ no: "PSF_69728", date: "2026-12-04", total: null, status: "Ordered", lines: null, firstSeen: "2026-12-04T11:14:00.000Z" }], rows1 = matchOrders([mine], new1, from);
