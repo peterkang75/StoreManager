@@ -4710,7 +4710,7 @@ export async function registerRoutes(
   });
   // a failed email / text order: send the same text again, or drop it
   app.post("/api/ordering/:storeId/orders/:orderId/again", async (req: Request, res: Response) => {
-    const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
+    const deny = await orderGate(req, req.body?.drop === true ? "order" : "send"); if (deny) return res.status(403).json({ error: deny });
     try {
       const r = await retryOrder(req.params.storeId, req.params.orderId, req.body?.drop === true, sendPlainEmail, (to, text, ref) => sendSms(to, text, "order", ref));
       r ? res.json(r) : res.status(409).json({ error: "This order can't be sent again now" });
@@ -4745,7 +4745,7 @@ export async function registerRoutes(
   });
   // a person closes a robot order: placed on the site / back to the robot / cancel (reason required)
   app.put("/api/ordering/:storeId/orders/:orderId/resolve", async (req: Request, res: Response) => {
-    const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
+    const deny = await orderGate(req, req.body?.action === "retry" ? "send" : "order"); if (deny) return res.status(403).json({ error: deny });
     const action = req.body?.action, reason = typeof req.body?.reason === "string" ? req.body.reason.trim().slice(0, 300) : "";
     // "Ordered on site" is the owner's: staff do not go into supplier sites (owner, 2026-12-04)
     if (action === "placed" && req.user?.role !== "ADMIN") return res.status(403).json({ error: "Only the owner can mark an order as placed on the supplier's site" });
