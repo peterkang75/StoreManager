@@ -435,6 +435,13 @@ const STATEMENTS: string[] = [
   // Pearl Seafoods at Sushi (owner, 2026-12-06): next delivery only, cut-off 3:00 am (their checkout: cut-off 03:00, dispatch 09:00, no Sunday). Applies once — the owner's later choice is never overwritten (a saved cut-off is never NULL again)
   `UPDATE ordering_supplier_settings x SET next_only = true, cutoff = '03:00' FROM suppliers s, stores st
    WHERE s.id = x.supplier_id AND st.id = x.store_id AND s.name = 'Pearl Seafoods' AND st.name = 'Sushi' AND x.cutoff IS NULL`,
+  // the shared order basket (stage 1): one number per item per store, saved in Crew; every change is kept in the log
+  `CREATE TABLE IF NOT EXISTS order_basket (store_id varchar NOT NULL, product_id varchar NOT NULL, supplier_id varchar NOT NULL, qty numeric NOT NULL, prev_qty numeric,
+     set_by varchar, set_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (store_id, product_id))`,
+  `CREATE TABLE IF NOT EXISTS order_basket_log (id bigserial PRIMARY KEY, store_id varchar NOT NULL, supplier_id varchar, product_id varchar, qty numeric, prev_qty numeric,
+     set_by varchar, at timestamptz NOT NULL DEFAULT now(), order_id varchar)`, // product_id NULL + order_id = the basket went out as that order
+  `ALTER TABLE stores ADD COLUMN IF NOT EXISTS order_senders text[]`, // who may send orders at this store (employee ids). NULL = not set yet: everyone, as before
+  `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS basket jsonb`, // what the basket held when this order left it: goes back if the order is cancelled unplaced
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS expect_day date`, // the arrival day Crew told the person (next-delivery-only suppliers); the robot stops before the order button if the site's day differs
   // the supplier's minimum order and freight rule (ex GST), per store
   `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS min_order real`,

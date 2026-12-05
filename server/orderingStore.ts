@@ -30,6 +30,11 @@ export async function orderingSheet(storeId: string) {
   const thisWeek = monday(sydneyToday());
   const season: Season = classifyWeekSeason(thisWeek, holidays);
 
+  // the shared basket: one number per item, who set it and when, and what it was before
+  const basket = new Map<string, { qty: number; was: number | null; by: string | null; at: string }>((((await db.execute(sql`
+    SELECT b.product_id, b.qty, b.prev_qty, b.set_at, coalesce(nullif(e.nickname, ''), e.first_name) AS by_name
+    FROM order_basket b LEFT JOIN employees e ON e.id = b.set_by WHERE b.store_id = ${storeId}`).catch(e => { console.error("basket not read:", e); return { rows: [] }; })) as any).rows as any[]) // a basket fault must not stop the order sheet
+    .map(r => [r.product_id, { qty: Number(r.qty), was: r.prev_qty == null ? null : Number(r.prev_qty), by: r.by_name ?? null, at: new Date(r.set_at).toISOString() }]));
   // goods this store has bought, plus any it has usage set for
   const rows: any[] = ((await db.execute(sql`
     SELECT p.id, p.supplier_id, s.name AS supplier_name, s.short_name, s.tagline, s.order_email, p.name, p.nickname, p.unit, p.raw_description, p.pack_qty, p.pack_unit, p.photo_url,
@@ -181,7 +186,7 @@ export async function orderingSheet(storeId: string) {
     const prev = prevOf(r.supplier_id), pq = prev?.qty.get(r.id);
     const hintIn = (v: number | null) => (v == null || !staff ? v : (x => x == null ? null : Math.round(x * 10) / 10)(invoiceToStaff(v, conv, true)));
     sup.items.push({
-      productId: r.id, photoUrl: r.photo_url, price: r.last_price == null ? null : priceToStaff(Number(r.last_price), conv), lastOrdered: r.last_ordered, pinnedOn: r.pinned_on, exRatio: r.ex_ratio == null ? null : Number(r.ex_ratio), gstRate: r.gst_rate == null ? null : Number(r.gst_rate),
+      productId: r.id, basket: basket.get(r.id) ?? null, photoUrl: r.photo_url, price: r.last_price == null ? null : priceToStaff(Number(r.last_price), conv), lastOrdered: r.last_ordered, pinnedOn: r.pinned_on, exRatio: r.ex_ratio == null ? null : Number(r.ex_ratio), gstRate: r.gst_rate == null ? null : Number(r.gst_rate),
       prevQty: pq == null ? null : prev!.fromCrew ? orderToStaff(pq, conv) : invoiceToStaff(pq, conv), name: r.nickname || r.name, officialName: r.nickname ? r.name : null, unit, groupName: r.group_name, lastDate: r.last_date,
       orderUnit: staff ? conv.orderUnit : null, staffPer: staff ? conv.staffPer : null,
       pack: staff ? null : r.pack_qty > 0 && r.pack_unit ? { qty: Number(r.pack_qty), unit: r.pack_unit } : parsePack(r.raw_description ?? r.name, unit),
@@ -196,7 +201,7 @@ export async function orderingSheet(storeId: string) {
   }
   const [hb] = ((await db.execute(sql`SELECT seen_at FROM order_robot_heartbeat WHERE id = 'mac'`)) as any).rows;
   const [me] = ((await db.execute(sql`SELECT order_name FROM stores WHERE id = ${storeId}`)) as any).rows;
-  return { season, weekStart: thisWeek, today: sydneyToday(), orderName: (me?.order_name as string | null) ?? null, suppliers: Array.from(suppliers.values()), robotSeenAt: hb?.seen_at ?? null };
+  return { season, weekStart: thisWeek, today: sydneyToday(), orderName: (me?.order_name as string | null) ?? null, suppliers: Array.from(suppliers.values()), robotSeenAt: hb?.seen_at ?? null, senders: await senderNames(storeId).catch(() => null) };
 }
 
 export async function setPhoto(productId: string, url: string) {
@@ -357,7 +362,7 @@ export async function retryOrder(storeId: string, id: string, drop: boolean,
     WHERE id = ${id} AND store_id = ${storeId} AND channel IN ('email', 'sms') AND status = 'failed'
     RETURNING channel, to_email, to_phone, subject, body`)) as any).rows;
   if (!o) return null;
-  if (drop) return { status: "cancelled" as const };
+  if (drop) { await basketBack(id); return { status: "cancelled" as const }; }
   try {
     if (o.channel === "sms") { const r = await text(o.to_phone, o.body, id); if (!r.ok) throw new Error(r.error); }
     else await mail({ to: o.to_email, subject: o.subject, text: o.body });
@@ -515,7 +520,9 @@ export async function resolveRobotOrder(storeId: string, id: string, action: "pl
     : sql`UPDATE purchase_orders SET error = ${reason}, attempts = 0, next_try_at = now(), last_alert_at = NULL,
             status = CASE WHEN status = 'queued' THEN 'cancelled' ELSE 'cancelling' END
           WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status IN ('in_cart', 'failed', 'queued', 'placing') RETURNING id`);
-  return (r.rows ?? r).length > 0;
+  const done = (r.rows ?? r).length > 0;
+  if (done && action === "cancel") await basketBack(id);
+  return done;
 }
 
 /** One-time setup: the saved login for a robot site (the route only allows it inside the owner's short setup window). */
@@ -743,6 +750,64 @@ export async function setOrderInvoice(storeId: string, orderId: string, invoiceI
 // Everyone working at the store orders; the Settings view follows the Access Control
 // matrix row "Ordering – Settings" (Manager on by default). employees.can_order /
 // can_set_order_usage are no longer read.
+// ── The shared order basket (stage 1) ──────────────────────────────────────
+// One number per item per store, saved here instead of on each phone. A second person changes the
+// same number (never summed); the last write wins, and every change is kept in order_basket_log.
+
+/** Set one item's amount in the store's basket; 0 / null takes it out. The same amount again changes nothing. */
+export async function setBasket(storeId: string, productId: string, qty: number | null, by: string | null) {
+  const [p] = ((await db.execute(sql`SELECT supplier_id FROM supplier_products WHERE id = ${productId}`)) as any).rows;
+  if (!p) throw new Error("Unknown product");
+  const [old] = ((await db.execute(sql`SELECT qty FROM order_basket WHERE store_id = ${storeId} AND product_id = ${productId}`)) as any).rows;
+  const was = old ? Number(old.qty) : null, now = qty != null && qty > 0 ? qty : null;
+  if (was === now) return { ok: true };
+  if (now == null) await db.execute(sql`DELETE FROM order_basket WHERE store_id = ${storeId} AND product_id = ${productId}`);
+  else await db.execute(sql`
+    INSERT INTO order_basket (store_id, product_id, supplier_id, qty, prev_qty, set_by) VALUES (${storeId}, ${productId}, ${p.supplier_id}, ${now}, NULL, ${by})
+    ON CONFLICT (store_id, product_id) DO UPDATE SET qty = EXCLUDED.qty, prev_qty = order_basket.qty, set_by = EXCLUDED.set_by, set_at = now()`);
+  await db.execute(sql`INSERT INTO order_basket_log (store_id, supplier_id, product_id, qty, prev_qty, set_by) VALUES (${storeId}, ${p.supplier_id}, ${productId}, ${now}, ${was}, ${by})`);
+  return { ok: true };
+}
+/** An order was made from the basket: the supplier's basket empties, and the order remembers what went (see basketBack). */
+export async function basketSent(storeId: string, supplierId: string, orderId: string, lines: OrderLineInput[], by: string | null) {
+  await db.execute(sql`UPDATE purchase_orders SET basket = ${JSON.stringify(lines.filter(l => l.qty > 0).map(l => ({ productId: l.productId, qty: l.qty })))}::jsonb WHERE id = ${orderId}`);
+  await db.execute(sql`DELETE FROM order_basket WHERE store_id = ${storeId} AND supplier_id = ${supplierId}`);
+  await db.execute(sql`INSERT INTO order_basket_log (store_id, supplier_id, set_by, order_id) VALUES (${storeId}, ${supplierId}, ${by}, ${orderId})`);
+}
+/** An order cancelled before it was placed: its amounts go back into the basket (an amount someone has set since is kept). */
+async function basketBack(orderId: string) {
+  await db.execute(sql`
+    INSERT INTO order_basket (store_id, product_id, supplier_id, qty, set_by)
+    SELECT o.store_id, x->>'productId', o.supplier_id, (x->>'qty')::numeric, o.sent_by FROM purchase_orders o, jsonb_array_elements(o.basket) x WHERE o.id = ${orderId}
+    ON CONFLICT (store_id, product_id) DO NOTHING`);
+}
+
+// Who may send orders: ONE list per store (stores.order_senders). Until the owner sets it, everyone may, as before. The owner always may.
+const senderIds = async (storeId: string) => (((await db.execute(sql`SELECT order_senders FROM stores WHERE id = ${storeId}`)) as any).rows[0]?.order_senders as string[] | null) ?? null;
+export async function canSendOrders(user: { id: string; role: string }, storeId: string) {
+  if (user.role === "ADMIN") return true;
+  const list = await senderIds(storeId).catch(e => { console.error("senders not read:", e); return null; }); // a fault here keeps today's behaviour: ordering never stops on it
+  return !list || list.includes(user.id);
+}
+/** The store's people, each with whether they may send. shortcut: people assigned to the store only — a manager who reaches it another way is not listed, add them if that happens. */
+export async function senderList(storeId: string) {
+  const list = await senderIds(storeId);
+  const rows: any[] = ((await db.execute(sql`
+    SELECT DISTINCT e.id, coalesce(nullif(e.nickname, ''), e.first_name) AS name, upper(coalesce(e.role, 'EMPLOYEE')) AS role
+    FROM employee_store_assignments a JOIN employees e ON e.id = a.employee_id WHERE a.store_id = ${storeId} AND e.status = 'ACTIVE' ORDER BY 2`)) as any).rows;
+  return rows.map(r => ({ id: r.id as string, name: r.name as string, role: r.role as string, on: r.role === "ADMIN" || !list || list.includes(r.id) }));
+}
+/** Names of the people who send, for "Hana checks and sends it" (null while everyone may). */
+async function senderNames(storeId: string) {
+  return (await senderIds(storeId)) ? (await senderList(storeId)).filter(p => p.on && p.role !== "ADMIN").map(p => p.name) : null;
+}
+export async function setSender(storeId: string, employeeId: string, on: boolean) {
+  const all = await senderList(storeId);
+  if (!all.some(p => p.id === employeeId)) throw new Error("This person does not work at this store");
+  const next = all.filter(p => p.role !== "ADMIN" && (p.id === employeeId ? on : p.on)).map(p => p.id);
+  await db.execute(sql`UPDATE stores SET order_senders = ${next.length ? sql`ARRAY[${sql.join(next.map(i => sql`${i}`), sql`, `)}]::text[]` : sql`ARRAY[]::text[]`} WHERE id = ${storeId}`);
+}
+
 export const ORDERING_SETTINGS_ROUTE = "/admin/ordering/settings";
 export function orderingPerms(user: { role: string; allowedRoutes: string[] }) {
   return { canOrder: true, canSetUsage: user.role === "ADMIN" || user.allowedRoutes.includes(ORDERING_SETTINGS_ROUTE) || user.allowedRoutes.includes("*") };

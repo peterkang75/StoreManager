@@ -24,7 +24,7 @@ import { fetchLinkedPdfs, backfillLinkedPdfs } from "./linkedPdf";
 import { gmailConfigured, gmailAuthUrl, gmailCallback, gmailDisconnect, gmailStatus, pollGmail, startGmailPoll, backfillGmail, claimMessageId } from "./gmailInbox";
 import { registerRobotWatch, claimCheck, siteLocked, siteOfOrder, cartNotes, resumeLogin } from "./robotWatch";
 import { robotSiteOf } from "@shared/orderRobot";
-import { orderingSheet, recentInvoices, orderingPerms, pinItem, setPhoto, queueRobotOrder, previewOrderSms, sendOrderSms, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, supplierCancelled, setDeliveryDay, setAutoPlace, setRobotStaff, setDeliveryRule, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, setOrderMin, setOrderIdent, retryOrder, orderReminder, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
+import { orderingSheet, recentInvoices, orderingPerms, pinItem, setPhoto, queueRobotOrder, previewOrderSms, sendOrderSms, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, supplierCancelled, setDeliveryDay, setAutoPlace, setRobotStaff, setDeliveryRule, setBasket, basketSent, canSendOrders, senderList, setSender, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, setOrderMin, setOrderIdent, retryOrder, orderReminder, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
 import { sendPlainEmail } from "./mailer";
 import { whatsappLink } from "@shared/orderText";
 import {
@@ -4546,17 +4546,18 @@ export async function registerRoutes(
 
   // Ordering (C-1/2). Managers only for their own stores.
   // store / order: anyone working there · usage (Settings): Access Control row "Ordering – Settings". ADMIN passes all.
-  const orderGate = async (req: Request, need: "store" | "order" | "usage"): Promise<string | null> => {
+  const orderGate = async (req: Request, need: "store" | "order" | "usage" | "send"): Promise<string | null> => {
     if (req.user?.role === "ADMIN") return null;
     if (!req.user || !(req.user.allowedStoreIds ?? []).includes(req.params.storeId)) return "FORBIDDEN_STORE";
     if (need === "store") return null;
     const p = orderingPerms(req.user);
+    if (need === "send") return p.canOrder && (await canSendOrders(req.user, req.params.storeId)) ? null : "NO_SEND_PERMISSION"; // the store's "Who can send" list
     return (need === "order" ? p.canOrder : p.canSetUsage) ? null : need === "order" ? "NO_ORDER_PERMISSION" : "NO_USAGE_PERMISSION";
   };
   const optNum = (v: any) => (v === null || v === "" || v === undefined ? null : Number(v));
   app.get("/api/ordering/:storeId", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "store"); if (deny) return res.status(403).json({ error: deny });
-    try { res.json({ ...(await orderingSheet(req.params.storeId)), perms: orderingPerms(req.user!) }); } catch (err: any) { console.error("Error building ordering sheet:", err); res.status(500).json({ error: err?.message ?? "Failed" }); }
+    try { res.json({ ...(await orderingSheet(req.params.storeId)), perms: { ...orderingPerms(req.user!), canSend: await canSendOrders(req.user!, req.params.storeId) } }); } catch (err: any) { console.error("Error building ordering sheet:", err); res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
   app.put("/api/ordering/:storeId/usage", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "usage"); if (deny) return res.status(403).json({ error: deny });
@@ -4663,6 +4664,28 @@ export async function registerRoutes(
     }
     return { supplierId: b.supplierId, lines, note: typeof b.note === "string" ? b.note.slice(0, 2000) : null, deliverOn: day };
   };
+  // an order now exists in Crew (sent, waiting, or failed with "Try again"): its supplier's basket empties. A cancelled-unplaced order puts it back
+  const left = async <T,>(req: Request, input: { supplierId: string; lines: OrderLineInput[] }, r: T): Promise<T> => {
+    const id = (r as any)?.id; if (typeof id === "string") await basketSent(req.params.storeId, input.supplierId, id, input.lines, req.user?.id ?? null).catch(e => console.error("basket not cleared:", e));
+    return r;
+  };
+  // the shared basket: anyone working at the store sets an item's amount (one number per item, last write wins)
+  app.put("/api/ordering/:storeId/basket", async (req: Request, res: Response) => {
+    const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
+    const qty = optNum(req.body?.qty);
+    if (typeof req.body?.productId !== "string" || (qty !== null && !(qty >= 0 && qty < 100000))) return res.status(400).json({ error: "productId and qty ≥ 0 are required" });
+    try { res.json(await setBasket(req.params.storeId, req.body.productId, qty, req.user?.id ?? null)); } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
+  });
+  // who can send orders at this store — the owner's list
+  app.get("/api/ordering/:storeId/senders", async (req: Request, res: Response) => {
+    if (req.user?.role !== "ADMIN") return res.status(403).json({ error: "FORBIDDEN_ADMIN_ONLY" });
+    try { res.json(await senderList(req.params.storeId)); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
+  });
+  app.put("/api/ordering/:storeId/senders", async (req: Request, res: Response) => {
+    if (req.user?.role !== "ADMIN") return res.status(403).json({ error: "FORBIDDEN_ADMIN_ONLY" });
+    if (typeof req.body?.employeeId !== "string" || typeof req.body?.on !== "boolean") return res.status(400).json({ error: "employeeId and on are required" });
+    try { await setSender(req.params.storeId, req.body.employeeId, req.body.on); res.json({ ok: true }); } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
+  });
   app.post("/api/ordering/:storeId/preview", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
     const input = orderInput(req.body); if (!input) return res.status(400).json({ error: "supplierId and lines [{productId, qty ≥ 0}] are required" });
@@ -4670,9 +4693,9 @@ export async function registerRoutes(
     catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });
   app.post("/api/ordering/:storeId/send", async (req: Request, res: Response) => {
-    const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
+    const deny = await orderGate(req, "send"); if (deny) return res.status(403).json({ error: deny });
     const input = orderInput(req.body); if (!input) return res.status(400).json({ error: "supplierId and lines [{productId, qty ≥ 0}] are required" });
-    try { res.json(await sendOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, sendPlainEmail, input.deliverOn)); }
+    try { res.json(await left(req, input, await sendOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, sendPlainEmail, input.deliverOn))); }
     catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });
   // owner only: the same email, to the company mailbox instead of the supplier; no order is recorded
@@ -4701,23 +4724,23 @@ export async function registerRoutes(
     catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });
   app.post("/api/ordering/:storeId/send-sms", async (req: Request, res: Response) => {
-    const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
+    const deny = await orderGate(req, "send"); if (deny) return res.status(403).json({ error: deny });
     const input = orderInput(req.body); if (!input) return res.status(400).json({ error: "supplierId and lines [{productId, qty ≥ 0}] are required" });
-    try { res.json(await sendOrderSms(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, (to, text, ref) => sendSms(to, text, "order", ref), input.deliverOn)); }
+    try { res.json(await left(req, input, await sendOrderSms(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, (to, text, ref) => sendSms(to, text, "order", ref), input.deliverOn))); }
     catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });
   // the manager copied the order into Ordermentum / a text: keep it for invoice matching
   app.post("/api/ordering/:storeId/record", async (req: Request, res: Response) => {
-    const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
+    const deny = await orderGate(req, "send"); if (deny) return res.status(403).json({ error: deny });
     const input = orderInput(req.body); if (!input) return res.status(400).json({ error: "supplierId and lines [{productId, qty ≥ 0}] are required" });
-    try { res.json(await sendOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, null, input.deliverOn)); }
+    try { res.json(await left(req, input, await sendOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, null, input.deliverOn))); }
     catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });
   // website orders: staff queue it, the Mac order robot fills the supplier's cart, staff place it after checking
   app.post("/api/ordering/:storeId/robot", async (req: Request, res: Response) => {
-    const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
+    const deny = await orderGate(req, "send"); if (deny) return res.status(403).json({ error: deny });
     const input = orderInput(req.body); if (!input) return res.status(400).json({ error: "supplierId and lines [{productId, qty ≥ 0}] are required" });
-    try { res.json(await queueRobotOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, req.user?.role === "ADMIN", input.deliverOn)); }
+    try { res.json(await left(req, input, await queueRobotOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, req.user?.role === "ADMIN", input.deliverOn))); }
     catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });
   // a person closes a robot order: placed on the site / back to the robot / cancel (reason required)
