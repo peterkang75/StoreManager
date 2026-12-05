@@ -49,14 +49,14 @@ for (const name of Object.keys(SITES)) {
     + `<div id="${/^ask/.test(last) ? last : "ask"}" class="jconfirm-box" style="display:none">Confirm delivery date Is <b>January ${last === "ask7" ? 7 : 6}, 2099 <br> R1 (Kogarah) Dispatch Time 5am</b> correct? <button onclick="document.title='CANCELLED'">cancel</button><button onclick="document.title+='YES';${show(/^ask/.test(last) ? last : "ask", "")}">Yes</button></div>`
     + modal("modalAddStripe", `Enter Payment Details <button id="stripe-ls-submit" onclick="document.title='PAID'">Pay</button>`)
     + modal("modalSurprise", `Are you sure about something new? <button onclick="document.title='CLICKED'">OK</button>`);
-  const run = async (last, deliverOn = null, deaf = false) => {
+  const run = async (last, deliverOn = null, deaf = false, expectDay = null) => {
     const ctx = await browser.newContext(); if (deaf) await ctx.addInitScript(() => { window.DEAF = true; });
     await ctx.route("**/*", route => route.fulfill({ contentType: "text/html", body: /OrderHistory/.test(route.request().url()) ? `<table id="tblHistory"><tbody><tr><td>03/12/2026</td><td>PSF_69195 /- INV-84281</td></tr></tbody></table>` : cart(last) }));
     const page = await ctx.newPage();
     const seen = [];
     let pressed = 0, r, err;
     let why;
-    try { r = await SITES.pearl.place(page, { note: null, deliverOn }, { press: async () => { pressed++; }, save: async label => { seen.push(label); } }); } catch (e) { err = e.message; why = e.why; }
+    try { r = await SITES.pearl.place(page, { note: null, deliverOn, expectDay }, { press: async () => { pressed++; }, save: async label => { seen.push(label); } }); } catch (e) { err = e.message; why = e.why; }
     const title = await page.title(); await ctx.close();
     return { r, err, seen, pressed, title, why };
   };
@@ -75,6 +75,10 @@ for (const name of Object.keys(SITES)) {
     assert.deepEqual(r.why, { ordered: "no", day: { asked: no, offered: ["2099-01-06", "2099-01-08"], site: null } }); } // certainly not ordered, with the days their calendar would take
   const deaf = await run("ask", "2099-01-06", true); assert.deepEqual(deaf.why, { ordered: "no", day: { asked: "2099-01-06", offered: ["2099-01-06", "2099-01-08"], site: null } }); assert.match(deaf.err, /calendar did not take Tue 6 Jan \(it holds no day\)/); assert.equal(deaf.title, "");
   const other = await run("ask7", "2099-01-06"); assert.match(other.err, /Pearl asked "Confirm delivery date Is January 7, 2099.* but the day chosen was Tue 6 Jan — nothing pressed on it/); assert.equal(other.title, "");
+  // next delivery only (expectDay): the earliest green day is taken when it is the day Crew said; otherwise it stops before their "Is … correct?" — a later green day is never clicked to match
+  const nxt = await run("ask", null, false, "2099-01-06"); assert.deepEqual([nxt.r?.delivery, nxt.title, nxt.pressed], ["2099-01-06", "YES", 1]);
+  const late = await run("ask", null, false, "2099-01-08"); assert.match(late.err, /Pearl's next delivery is Tue 6 Jan, not Thu 8 Jan as Crew said — the date screen was left open, nothing was ordered/); assert.equal(late.title, "");
+  assert.deepEqual(late.why, { reason: "delivery_day", who: "retry", ordered: "no", day: { asked: "2099-01-08", offered: ["2099-01-06"], site: "2099-01-06" } });
   console.log("pearl order steps ok (made-up page)");
 }
 // Nippon: the real checkout page kept from the last real order (out/step-nippon-1.html) (no site contacted) — the boxes are found, delivery ticked, the comment read back

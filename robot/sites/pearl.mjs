@@ -116,13 +116,14 @@ export default {
         if (!cells.some(c => /\bbg(Green|Red)\b/.test(c.cls))) { await save("delivery date without its colours"); throw Object.assign(new Error("Pearl's date screen did not load which days are open — nothing pressed, nothing was ordered"), { why: { reason: "site_down", who: "retry", ordered: "no" } }); }
         if (delivery) throw new Error(`Pearl's date screen came up a second time — nothing more pressed. It is ordered only if their order history shows it`);
         await save("delivery date");
-        const day = chooseDay(cells, new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Sydney" }), job.deliverOn);
+        const must = job.expectDay ?? job.deliverOn; // expectDay: a next-delivery-only supplier — the arrival day Crew told the person
+        const day = chooseDay(cells, new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Sydney" }), job.expectDay ? null : job.deliverOn, job.expectDay);
         if (!day) throw new Error("Delivery date: no day could be chosen — nothing pressed");
         if (!day.selected) await d.locator(".datepicker--cell-day").nth(day.i).click();
-        if (job.deliverOn) { // the day asked for in Crew must be the one the calendar now holds, and the only one
+        if (must) { // the day asked for in Crew must be the one the calendar now holds, and the only one
           await page.waitForTimeout(500);
           const held = await d.locator(".datepicker--cell-day.-selected-").evaluateAll(cs => cs.map(c => `${c.dataset.year}-${String(Number(c.dataset.month) + 1).padStart(2, "0")}-${String(c.dataset.date).padStart(2, "0")}`));
-          if (held.length !== 1 || held[0] !== job.deliverOn) throw Object.assign(new Error(`Pearl's calendar did not take ${dayName(job.deliverOn)} (it holds ${held.map(dayName).join(", ") || "no day"}) — the date screen was left open, nothing was ordered`), { why: { ordered: "no", day: { asked: job.deliverOn, offered: day.offered ?? [], site: held[0] ?? null } } });
+          if (held.length !== 1 || held[0] !== must) throw Object.assign(new Error(`Pearl's calendar did not take ${dayName(must)} (it holds ${held.map(dayName).join(", ") || "no day"}) — the date screen was left open, nothing was ordered`), { why: { ...(job.expectDay ? { who: "retry" } : {}), ordered: "no", day: { asked: must, offered: day.offered ?? [], site: held[0] ?? null } } });
           await save("delivery date chosen");
         }
         delivery = day.iso;
@@ -183,8 +184,14 @@ export function pearlNote(note) {
 }
 
 /** The day to take in Pearl's calendar: the one already chosen, else the first day from today that is not greyed out. */
-export function chooseDay(cells, today, want = null) {
+export function chooseDay(cells, today, want = null, next = null) {
   const all = cells.map(c => ({ ...c, iso: `${c.y}-${String(c.m + 1).padStart(2, "0")}-${String(c.d).padStart(2, "0")}` })); // months count from 0
+  if (next) { // "next delivery only" (owner, 6 Dec 2026): only the earliest green day is ever taken, and only when it is the day Crew told the person. Never a later day to match.
+    const first = all.filter(c => /\bbgGreen\b/.test(c.cls) && !/-disabled-/.test(c.cls) && c.iso >= today).sort((a, b) => a.iso.localeCompare(b.iso))[0];
+    if (first?.iso !== next) throw Object.assign(new Error(`Pearl's next delivery is ${first ? dayName(first.iso) : "not shown"}, not ${dayName(next)} as Crew said — the date screen was left open, nothing was ordered`),
+      { why: { reason: "delivery_day", who: "retry", ordered: "no", day: { asked: next, offered: first ? [first.iso] : [], site: first?.iso ?? null } } });
+    return { ...first, selected: /-selected-/.test(first.cls), why: "the next delivery, as Crew said", offered: [first.iso] };
+  }
   if (want) { // a day asked for in Crew: that day or nothing. Their cart script marks a day that can be had "bgGreen" (a past cut-off is bgRed and disabled).
     const open = all.filter(c => /\bbgGreen\b/.test(c.cls) && !/-disabled-/.test(c.cls) && c.iso >= today).sort((a, b) => a.iso.localeCompare(b.iso));
     const hit = open.filter(c => c.iso === want);

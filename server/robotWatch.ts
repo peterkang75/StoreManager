@@ -239,7 +239,7 @@ export async function placeResult(id: string, r: { placed: boolean; orderNo: str
   // A stop after the order button that the script knows did not order (Pearl: its address and date screens come after "Place Order", and the order only goes with what follows them).
   // It goes straight back as NOT ordered, the press given back — no wait for the order-list check.
   if (!sure && why?.ordered === "no") {
-    const next = why.reason === "delivery_day" ? 'Change the day in Crew and press "Try again", or press "Cancel".' : why.who === "staff" || why.who === "retry" ? 'Press "Try again", or "Cancel".' : "The owner has been told.";
+    const next = why.reason === "delivery_day" && why.who !== "retry" /* retry = a next-delivery-only supplier: there is no day to change */ ? 'Change the day in Crew and press "Try again", or press "Cancel".' : why.who === "staff" || why.who === "retry" ? 'Press "Try again", or "Cancel".' : "The owner has been told.";
     const [o] = await q(sql`UPDATE purchase_orders SET status = 'failed', place_pressed_at = NULL, last_alert_at = NULL, stop_reason = ${JSON.stringify(why)}::jsonb,
         placed_shot = coalesce(${r.shot}, placed_shot), robot_shot = coalesce(${r.cartShot ?? null}, robot_shot),
         error = ${`NOT ordered — ${r.message?.slice(0, 400) ?? "the supplier's site stopped before the order went"}. ${next}`}

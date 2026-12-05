@@ -99,6 +99,10 @@ console.log("pressOrder ok");
       assert.equal(mon.iso, "2026-12-07"); assert.deepEqual(mon.offered, ["2026-12-05", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17"]);
       assert.throws(() => chooseDay(cells, "2026-12-04", "2026-12-06"), /cannot deliver on Sun 6 Dec/);
       assert.equal(chooseDay(cells, "2026-12-04").iso, "2026-12-05"); // no day asked: the first open one
+      // next delivery only: the earliest green day when it is the day Crew said; any other expected day stops, and a later green day is never taken to match
+      assert.equal(chooseDay(cells, "2026-12-04", null, "2026-12-05").iso, "2026-12-05");
+      try { chooseDay(cells, "2026-12-04", null, "2026-12-07"); assert.fail("took a later day"); } catch (e) { assert.match(e.message, /Pearl's next delivery is Sat 5 Dec, not Mon 7 Dec as Crew said .* nothing was ordered/);
+        assert.deepEqual(e.why, { reason: "delivery_day", who: "retry", ordered: "no", day: { asked: "2026-12-07", offered: ["2026-12-05"], site: "2026-12-05" } }); }
       console.log("pearl calendar (saved page) ok");
     } else console.log("skip (no saved page): pearl-calendar.html"); }
 }
