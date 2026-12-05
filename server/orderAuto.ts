@@ -6,7 +6,7 @@
 // It works per basket (store + supplier + day), so dated baskets can be added later without changing this.
 import { sql } from "drizzle-orm";
 import { db } from "./db";
-import { orderingSheet, queueRobotOrder, sendOrderSms, sendOrder, basketSent, orderPeople } from "./orderingStore";
+import { orderingSheet, queueRobotOrder, sendOrderSms, sendOrder, basketSent, orderPeople, fillStanding } from "./orderingStore";
 import { autoAction, byHandText, dueAt, farText, holdText, remindText, resultText, sydney, type BasketLine } from "@shared/orderAuto";
 
 type Sent = { ok: true } | { ok: false; error: string };
@@ -35,6 +35,8 @@ async function tell(d: AutoDeps, storeId: string, supplierId: string, day: strin
 
 export async function orderAutoTick(d: AutoDeps, now = new Date()) {
   const today = sydney(now).day;
+  // stage 3: a basket that holds only the standing order is a basket with items — fill before looking
+  for (const s of await rows(sql`SELECT DISTINCT store_id FROM order_standing`)) await fillStanding(s.store_id, now).catch(e => console.error("standing order not filled:", e));
   const sched = await rows(sql`
     SELECT x.store_id, x.supplier_id, x.remind_at, x.auto_at, x.auto_on, x.sched_set_at FROM ordering_supplier_settings x
     WHERE (x.remind_at IS NOT NULL OR (x.auto_on AND x.auto_at IS NOT NULL))
@@ -48,7 +50,7 @@ export async function orderAutoTick(d: AutoDeps, now = new Date()) {
       if (!remind && !send) continue;
       if (!sheets.has(r.store_id)) sheets.set(r.store_id, await orderingSheet(r.store_id));
       const b = sheets.get(r.store_id)!.suppliers.find(x => x.supplierId === r.supplier_id);
-      const lines = (b?.items ?? []).filter((i: any) => i.basket).map((i: any) => ({ productId: i.productId as string, name: i.name as string, qty: i.basket.qty as number, last: i.prevQty as number | null }));
+      const lines = (b?.items ?? []).filter((i: any) => i.basket).map((i: any) => ({ productId: i.productId as string, name: i.name as string, qty: i.basket.qty as number, last: (i.basket.standing ? null : i.prevQty) as number | null })); // an untouched standing amount is never "unusual"
       if (!b || !lines.length) continue;
       const name = b.shortName || b.supplierName;
       if (remind && await claim(r.store_id, r.supplier_id, today, "remind"))

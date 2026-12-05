@@ -454,6 +454,9 @@ const STATEMENTS: string[] = [
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS auto boolean NOT NULL DEFAULT false`, // sent automatically at the set time
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS auto_note text`,   // the amounts far above the last order it went with
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS auto_result text`, // the outcome people were told: placed | stopped | waiting
+  // basket stage 3: standing order — default amounts per item, on the delivery days they apply (days NULL = every delivery day)
+  `CREATE TABLE IF NOT EXISTS order_standing (store_id varchar NOT NULL, product_id varchar NOT NULL, supplier_id varchar NOT NULL, qty numeric NOT NULL, days int[], PRIMARY KEY (store_id, product_id))`,
+  `ALTER TABLE order_basket ADD COLUMN IF NOT EXISTS standing boolean NOT NULL DEFAULT false`, // put there by the standing order and not touched since
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS expect_day date`, // the arrival day Crew told the person (next-delivery-only suppliers); the robot stops before the order button if the site's day differs
   // the supplier's minimum order and freight rule (ex GST), per store
   `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS min_order real`,

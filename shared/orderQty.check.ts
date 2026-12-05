@@ -11,6 +11,10 @@ assert.equal(arrivalDay(syd("2026-12-06T14:00"), "03:00", monSat), "2026-12-07")
 assert.equal(arrivalDay(syd("2026-12-07T02:00"), "03:00", [2, 4]), "2026-12-08"); // today is not a delivery day: the next one
 assert.equal(arrivalDay(syd("2026-12-04T10:00"), null, []), "2026-12-05"); // no cut-off, no days set: tomorrow
 assert.equal(arrivalDay(new Date("2026-07-03T16:30:00Z"), "03:00", monSat), "2026-07-04"); // winter (UTC+10): 2:30 am Sat is still Sat
+// the basket's delivery day for a supplier whose day can be chosen: the next delivery day from tomorrow (standing order fills by it)
+assert.equal(arrivalDay(syd("2026-12-03T09:00"), null, [1, 4]), "2026-12-07"); // Thu (a delivery day itself): the basket is Monday's
+assert.equal(arrivalDay(syd("2026-12-06T23:59"), null, [1, 4]), "2026-12-07"); // still Monday's on Sunday night
+assert.equal(arrivalDay(syd("2026-12-07T00:01"), null, [1, 4]), "2026-12-10"); // from Monday it is Thursday's
 assert.equal(clockLabel("03:00"), "3:00 am"); assert.equal(clockLabel("14:30"), "2:30 pm"); assert.equal(clockLabel("00:15"), "12:15 am");
 assert.deepEqual(deliveryChoices("2026-12-04", [1, 5]), ["2026-12-07", "2026-12-11"]); // Fri → Mon, next Fri (never today)
 assert.equal(deliveryChoices("2026-12-04", []).length, 7); // no delivery days set: the next seven days
