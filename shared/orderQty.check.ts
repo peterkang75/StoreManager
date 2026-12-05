@@ -1,5 +1,17 @@
 import assert from "node:assert/strict";
-import { coverDays, deliveryChoices, minOrderCheck, onOrderList, pickNote, suggestQty } from "./orderQty";
+import { arrivalDay, clockLabel, coverDays, deliveryChoices, minOrderCheck, onOrderList, pickNote, suggestQty } from "./orderQty";
+// "next delivery only" (Pearl: cut-off 3:00 am, delivers Mon–Sat). Sydney is UTC+11 in December.
+const syd = (s: string) => new Date(`${s}+11:00`), monSat = [1, 2, 3, 4, 5, 6];
+assert.equal(arrivalDay(syd("2026-12-04T02:59"), "03:00", monSat), "2026-12-04"); // Fri before the cut-off: today
+assert.equal(arrivalDay(syd("2026-12-04T03:00"), "03:00", monSat), "2026-12-05"); // at the cut-off: too late, Sat
+assert.equal(arrivalDay(syd("2026-12-04T19:30"), "03:00", monSat), "2026-12-05"); // Fri evening: Sat
+assert.equal(arrivalDay(syd("2026-12-05T22:00"), "03:00", monSat), "2026-12-07"); // Sat night: Monday, not Sunday
+assert.equal(arrivalDay(syd("2026-12-06T01:00"), "03:00", monSat), "2026-12-07"); // Sun before the cut-off: still Monday
+assert.equal(arrivalDay(syd("2026-12-06T14:00"), "03:00", monSat), "2026-12-07"); // Sun afternoon: Monday
+assert.equal(arrivalDay(syd("2026-12-07T02:00"), "03:00", [2, 4]), "2026-12-08"); // today is not a delivery day: the next one
+assert.equal(arrivalDay(syd("2026-12-04T10:00"), null, []), "2026-12-05"); // no cut-off, no days set: tomorrow
+assert.equal(arrivalDay(new Date("2026-07-03T16:30:00Z"), "03:00", monSat), "2026-07-04"); // winter (UTC+10): 2:30 am Sat is still Sat
+assert.equal(clockLabel("03:00"), "3:00 am"); assert.equal(clockLabel("14:30"), "2:30 pm"); assert.equal(clockLabel("00:15"), "12:15 am");
 assert.deepEqual(deliveryChoices("2026-12-04", [1, 5]), ["2026-12-07", "2026-12-11"]); // Fri → Mon, next Fri (never today)
 assert.equal(deliveryChoices("2026-12-04", []).length, 7); // no delivery days set: the next seven days
 assert.equal(deliveryChoices("2026-12-04", [])[0], "2026-12-05");

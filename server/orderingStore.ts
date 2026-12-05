@@ -6,6 +6,7 @@ import { classifyWeekSeason, type Season } from "@shared/rosterCaps";
 import { parsePack } from "@shared/packSize";
 import { INCLUSIVE_FAMILIES } from "./lineItemParser";
 import { coverDays } from "@shared/orderQty";
+import { arrivalDay } from "@shared/orderQty";
 import { buildReminders, reminderSql } from "@shared/orderReminder";
 import { orderText } from "@shared/orderText";
 import { seal, unseal } from "./gmailInbox";
@@ -104,7 +105,7 @@ export async function orderingSheet(storeId: string) {
   };
 
   const settings: any[] = ((await db.execute(sql`
-    SELECT supplier_id, cover_weeks, order_days, place_days, order_method, order_target, order_login, order_password IS NOT NULL AS has_password, robot_auto_place, robot_staff, min_order, freight_below, freight_fee, account_no, whatsapp_link FROM ordering_supplier_settings WHERE store_id = ${storeId}`)) as any).rows;
+    SELECT supplier_id, cover_weeks, order_days, place_days, order_method, order_target, order_login, order_password IS NOT NULL AS has_password, robot_auto_place, robot_staff, next_only, cutoff, min_order, freight_below, freight_fee, account_no, whatsapp_link FROM ordering_supplier_settings WHERE store_id = ${storeId}`)) as any).rows;
   const cover = new Map<string, number>(settings.filter(r => r.cover_weeks != null).map(r => [r.supplier_id, Number(r.cover_weeks)]));
   const orderDays = new Map<string, number[]>(settings.filter(r => r.order_days?.length).map(r => [r.supplier_id, r.order_days.map(Number)]));
   const how = new Map<string, any>(settings.map(r => [r.supplier_id, r]));
@@ -161,7 +162,7 @@ export async function orderingSheet(storeId: string) {
     return b && (!a || b.day >= a.day) ? b : a;
   };
 
-  const suppliers = new Map<string, { supplierId: string; supplierName: string; shortName: string | null; about: string | null; prevFromCrew: boolean; lastCrewOrder: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; prevOrderDate: string | null; items: any[] }>();
+  const suppliers = new Map<string, { supplierId: string; supplierName: string; shortName: string | null; about: string | null; prevFromCrew: boolean; lastCrewOrder: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; nextOnly: boolean; cutoff: string | null; prevOrderDate: string | null; items: any[] }>();
   for (const r of rows) {
     const sup = suppliers.get(r.supplier_id) ?? suppliers.set(r.supplier_id, { supplierId: r.supplier_id, supplierName: r.supplier_name, shortName: r.short_name ?? null, about: r.tagline ?? null, orderEmail: (how.get(r.supplier_id)?.order_method === "email" && how.get(r.supplier_id)?.order_target) || r.order_email || null, coverWeeks: coverFor(r.supplier_id), gapDays: gapFor(r.supplier_id), coverAuto: !cover.has(r.supplier_id) && autoCover.has(r.supplier_id),
       orderDays: orderDays.get(r.supplier_id) ?? [], placeDays: (how.get(r.supplier_id)?.place_days ?? []).map(Number),
@@ -169,6 +170,7 @@ export async function orderingSheet(storeId: string) {
       robot: how.get(r.supplier_id)?.order_method === "website" && !!robotSiteFor(how.get(r.supplier_id)?.order_target, !!how.get(r.supplier_id)?.robot_staff),
       // script written but not switched on for staff yet: the owner can try it
       robotTest: how.get(r.supplier_id)?.order_method === "website" && !robotSiteFor(how.get(r.supplier_id)?.order_target, !!how.get(r.supplier_id)?.robot_staff) && !!robotSiteOf(how.get(r.supplier_id)?.order_target), autoPlace: !!how.get(r.supplier_id)?.robot_auto_place, robotStaff: !!how.get(r.supplier_id)?.robot_staff,
+      nextOnly: !!how.get(r.supplier_id)?.next_only, cutoff: how.get(r.supplier_id)?.cutoff ?? null, // the delivery day cannot be chosen: the sheet says when the order arrives
       minOrder: numOrNull(how.get(r.supplier_id)?.min_order), freightBelow: numOrNull(how.get(r.supplier_id)?.freight_below), freightFee: numOrNull(how.get(r.supplier_id)?.freight_fee), accountNo: how.get(r.supplier_id)?.account_no ?? null, whatsappLink: how.get(r.supplier_id)?.whatsapp_link ?? null,
       // prevOrderDate is the day of the record "last N" comes from: an order sent from Crew (prevFromCrew) or else an invoice — an invoice day is not an order day
       prevOrderDate: prevOf(r.supplier_id)?.day ?? null, prevFromCrew: !!prevOf(r.supplier_id)?.fromCrew, lastCrewOrder: crew.get(r.supplier_id)?.day ?? null, items: [] }).get(r.supplier_id)!;
@@ -408,13 +410,17 @@ const ALERT_EVERY_MIN = 30;
 
 /** Staff hand a website order to the robot. Every line needs the supplier's code, so it never guesses by name. */
 export async function queueRobotOrder(storeId: string, supplierId: string, lines: OrderLineInput[], note: string | null, senderId: string | null, owner = false, deliverOn: string | null = null) {
-  const [how] = ((await db.execute(sql`SELECT order_method, order_target, robot_staff FROM ordering_supplier_settings WHERE store_id = ${storeId} AND supplier_id = ${supplierId}`)) as any).rows;
+  const [how] = ((await db.execute(sql`SELECT order_method, order_target, robot_staff, next_only, cutoff, order_days FROM ordering_supplier_settings WHERE store_id = ${storeId} AND supplier_id = ${supplierId}`)) as any).rows;
+  // next delivery only: no day is asked for (the site's next day applies); the day Crew told the person goes with the job instead
+  const expectDay = how?.next_only ? arrivalDay(new Date(), how.cutoff ?? null, (how.order_days ?? []).map(Number)) : null;
+  if (expectDay) deliverOn = null;
   const site = how?.order_method === "website" ? (owner ? robotSiteOf(how.order_target) : robotSiteFor(how.order_target, !!how.robot_staff)) : null; // the owner may try a script before staff get it
   if (!site) throw new Error("Crew can't order from this supplier's website yet");
   const mail = await buildOrderEmail(storeId, supplierId, lines, note, senderId, deliverOn, false); // the robot picks the day on the site
   const noCode = mail.items.filter(i => !i.sku?.trim());
   if (noCode.length) throw new Error(`No supplier code for: ${noCode.map(i => i.name).join(", ")}`);
   const o = await saveOrder(storeId, supplierId, mail, note, senderId, "queued", "robot", site);
+  if (expectDay) await db.execute(sql`UPDATE purchase_orders SET expect_day = ${expectDay}::date WHERE id = ${o.id}`);
   return { id: o.id, status: "queued" as const };
 }
 
@@ -433,7 +439,7 @@ export async function claimRobotJob(info: string | null) {
     UPDATE purchase_orders SET status = CASE WHEN status = 'cancelling' THEN 'clearing' ELSE 'working' END, robot_claimed_at = now()
     WHERE id = (SELECT id FROM purchase_orders WHERE channel = 'robot' AND status IN ('queued', 'cancelling') AND coalesce(next_try_at, created_at) <= now()
                 ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-    RETURNING id, store_id, supplier_id, robot_site, note, attempts, status, deliver_on::text AS deliver_on`)) as any).rows;
+    RETURNING id, store_id, supplier_id, robot_site, note, attempts, status, deliver_on::text AS deliver_on, expect_day::text AS expect_day`)) as any).rows;
   if (!o) return null;
   const [how] = ((await db.execute(sql`SELECT order_target, robot_auto_place FROM ordering_supplier_settings WHERE store_id = ${o.store_id} AND supplier_id = ${o.supplier_id}`)) as any).rows;
   const lines = ((await db.execute(sql`SELECT sku, name, unit, qty FROM purchase_order_lines WHERE order_id = ${o.id} ORDER BY name`)) as any).rows
@@ -441,6 +447,7 @@ export async function claimRobotJob(info: string | null) {
   return { id: o.id as string, kind: (o.status === "clearing" ? "clear" : "fill") as "clear" | "fill", site: o.robot_site as string, url: (how?.order_target as string | null) ?? null,
     note: (o.note as string | null) ?? null, attempt: Number(o.attempts) + 1, autoPlace: !!how?.robot_auto_place,
     deliverOn: (o.deliver_on as string | null) ?? null, // the day staff asked for on the order sheet (YYYY-MM-DD); null = earliest, as before
+    expectDay: (o.expect_day as string | null) ?? null, // next-delivery-only supplier: the arrival day Crew told the person (YYYY-MM-DD). Nothing to choose on the site — stop before the order button if the site's day differs
     lines };
 }
 
@@ -521,6 +528,11 @@ export async function robotSetupLogin(site: string) {
 
 export async function setAutoPlace(storeId: string, supplierId: string, on: boolean) {
   await db.execute(sql`UPDATE ordering_supplier_settings SET robot_auto_place = ${on} WHERE store_id = ${storeId} AND supplier_id = ${supplierId}`);
+}
+/** "Next delivery only" and its cut-off time of day; a blank cut-off keeps the saved one. */
+export async function setDeliveryRule(storeId: string, supplierId: string, nextOnly: boolean, cutoff: string | null) {
+  await db.execute(sql`INSERT INTO ordering_supplier_settings (store_id, supplier_id, next_only, cutoff) VALUES (${storeId}, ${supplierId}, ${nextOnly}, ${cutoff})
+    ON CONFLICT (store_id, supplier_id) DO UPDATE SET next_only = ${nextOnly}, cutoff = COALESCE(${cutoff}, ordering_supplier_settings.cutoff)`);
 }
 export async function setRobotStaff(storeId: string, supplierId: string, on: boolean) {
   await db.execute(sql`UPDATE ordering_supplier_settings SET robot_staff = ${on} WHERE store_id = ${storeId} AND supplier_id = ${supplierId}`);

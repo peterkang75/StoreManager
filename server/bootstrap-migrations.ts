@@ -429,6 +429,13 @@ const STATEMENTS: string[] = [
   `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS robot_auto_place boolean NOT NULL DEFAULT false`,
   // the owner opens the robot button to staff, supplier by supplier, once that supplier's first real order went through
   `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS robot_staff boolean NOT NULL DEFAULT false`,
+  // "next delivery only" suppliers: the delivery day cannot be chosen; Crew says when the order arrives from the cut-off time of day ("HH:MM", Sydney) and the delivery days (order_days)
+  `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS next_only boolean NOT NULL DEFAULT false`,
+  `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS cutoff text`,
+  // Pearl Seafoods at Sushi (owner, 2026-12-06): next delivery only, cut-off 3:00 am (their checkout: cut-off 03:00, dispatch 09:00, no Sunday). Applies once — the owner's later choice is never overwritten (a saved cut-off is never NULL again)
+  `UPDATE ordering_supplier_settings x SET next_only = true, cutoff = '03:00' FROM suppliers s, stores st
+   WHERE s.id = x.supplier_id AND st.id = x.store_id AND s.name = 'Pearl Seafoods' AND st.name = 'Sushi' AND x.cutoff IS NULL`,
+  `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS expect_day date`, // the arrival day Crew told the person (next-delivery-only suppliers); the robot stops before the order button if the site's day differs
   // the supplier's minimum order and freight rule (ex GST), per store
   `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS min_order real`,
   `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS freight_below real`,

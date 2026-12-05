@@ -25,6 +25,22 @@ export function deliveryChoices(today: string, deliveryDays: number[], ahead = 7
   return out;
 }
 
+/**
+ * A "next delivery only" supplier (the day cannot be chosen): the day an order placed at `now` arrives.
+ * Before today's cut-off it is today, after it tomorrow — then the first delivery day from there
+ * (every day when none are set). All in Sydney time; cutoff is "HH:MM" (null = midnight: never today).
+ */
+export function arrivalDay(now: Date, cutoff: string | null, deliveryDays: number[]): string {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+    .formatToParts(now).map(x => [x.type, x.value]));
+  const today = `${p.year}-${p.month}-${p.day}`;
+  let d = `${p.hour}:${p.minute}` < (cutoff ?? "00:00") ? today : dayShift(today, 1);
+  for (let k = 0; k < 7 && deliveryDays.length && !deliveryDays.includes(new Date(`${d}T00:00:00Z`).getUTCDay()); k++) d = dayShift(d, 1);
+  return d;
+}
+/** "03:00" → "3:00 am" */
+export const clockLabel = (hm: string) => { const [h, m] = hm.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`; };
+
 const dayShift = (d: string, n: number) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 
 /**

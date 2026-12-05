@@ -59,8 +59,8 @@ export function waitFace(o: Pick<SentOrder, "status" | "error"> | undefined): Wa
   return "problem";
 }
 
-export function OrderWait({ order: o, priceOf, nameOf, storeName, supplierName, online, isAdmin, busy, onDone, onLeave, onRetry, onCancel }: {
-  order: (SentOrder & { stop?: OrderStop | null }) | undefined; /** the sheet's price and name for a product */ priceOf: (id: string) => number | null | undefined; nameOf: (id: string) => string | undefined; storeName: string; supplierName: string; online: boolean; isAdmin: boolean; busy: boolean;
+export function OrderWait({ order: o, nextOnly, priceOf, nameOf, storeName, supplierName, online, isAdmin, busy, onDone, onLeave, onRetry, onCancel }: {
+  order: (SentOrder & { stop?: OrderStop | null }) | undefined; /** the supplier's day cannot be chosen: a day mismatch is the plain reason, never "Pick another day" */ nextOnly?: boolean; /** the sheet's price and name for a product */ priceOf: (id: string) => number | null | undefined; nameOf: (id: string) => string | undefined; storeName: string; supplierName: string; online: boolean; isAdmin: boolean; busy: boolean;
   onDone: () => void; onLeave: () => void; /** a day = send again for that day, null = send again with no day, nothing = unchanged */ onRetry: (deliverOn?: string | null) => void; onCancel: () => void;
 }) {
   const face = waitFace(o);
@@ -117,7 +117,7 @@ export function OrderWait({ order: o, priceOf, nameOf, storeName, supplierName, 
     const text = (o1.status === "cancel_failed" ? o1.robotNote : o1.error) ?? "";
     const who = o1.stop?.who;
     const ownersJob = who === "owner" || who === "dev"; // nothing staff can do here but cancel
-    if (notPlaced && dayStop) return shell(<>
+    if (notPlaced && dayStop && !nextOnly) return shell(<>
       <span className="flex h-[72px] w-[72px] items-center justify-center rounded-full bg-[#FAEEDA]"><CalendarDays className="h-8 w-8 text-[#633806]" /></span>
       <h1 className="mt-6 text-[28px] font-bold leading-tight tracking-tight">Pick another day</h1>
       <p className="mt-4 text-[17px] leading-snug">{supplierName} cannot deliver{dayStop.asked ? <> on <b>{dayLabel(dayStop.asked)}</b></> : " on that day"}. Choose one of these and we will send it again.</p>

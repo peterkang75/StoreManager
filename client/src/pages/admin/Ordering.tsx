@@ -17,14 +17,14 @@ import { useAuth } from "@/contexts/AuthContext";
 import type { Store } from "@shared/schema";
 import { formatPack, unitPriceLabel, type Pack } from "@shared/packSize";
 import { contactHref, dayLabel } from "@shared/orderText";
-import { deliveryChoices, minOrderCheck, onOrderList, pickNote, suggestQty, muchMore, cheaperMate, type MinOrder } from "@shared/orderQty";
+import { arrivalDay, clockLabel, deliveryChoices, minOrderCheck, onOrderList, pickNote, suggestQty, muchMore, cheaperMate, type MinOrder } from "@shared/orderQty";
 
 type Item = {
   productId: string; photoUrl: string | null; price: number | null; orderUnit: string | null; staffPer: number | null; prevQty: number | null; name: string; officialName: string | null; unit: string | null; groupName: string | null; lastDate: string | null; lastOrdered: string | null; pinnedOn: string | null; exRatio: number | null; gstRate: number | null; pack: Pack | null; pickedOther: { name: string; supplier: string; price: number | null; pack: Pack | null } | null;
   termWeekly: number | null; holidayWeekly: number | null; hintTerm: number | null; hintHoliday: number | null;
   stock: number | null; stockAt: string | null; stockBy: string | null;
 };
-export type SupplierBlock = { supplierId: string; supplierName: string; shortName?: string | null; about?: string | null; prevFromCrew?: boolean; lastCrewOrder?: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; prevOrderDate: string | null; items: Item[] };
+export type SupplierBlock = { supplierId: string; supplierName: string; shortName?: string | null; about?: string | null; prevFromCrew?: boolean; lastCrewOrder?: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; nextOnly?: boolean; cutoff?: string | null; prevOrderDate: string | null; items: Item[] };
 type Check = "pending" | "match" | "diff" | "no_items" | "unmatched";
 type CheckLine = { name: string; nick?: string | null; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null; productId?: string; fill?: number | null };
 export type SentOrder = { byWeight?: boolean; placedAt?: string | null; deliverOn?: string | null; stop?: OrderStop | null; /** the owner recorded that the supplier moved the delivery day; was = the day their site gave */ deliveryChange?: { was: string | null; by: string; at: string } | null; id: string; supplierId: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "placing" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot" | "sms"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null; supplierOrderNo: string | null; supplierDelivery: string | null; supplierTotal?: number | null; crewEstimate?: number | null; placedShot: string | null;
@@ -86,7 +86,7 @@ const T = {
     recent: "최근 보낸 주문", st: { email: "메일 보냄", manual: "직접 보냄", sms: "문자 보냄", robot: "주문 완료", failed: "보내기 실패", sending: "보내는 중", queued: "처리 중", working: "처리 중", placing: "처리 중", in_cart: "장바구니에 담김 — 주문 버튼 필요", cancelled: "취소됨", cancelling: "취소 — 장바구니 비우는 중", clearing: "취소 — 장바구니 비우는 중", cancel_failed: "취소했지만 장바구니에 남음 — 직접 빼 주세요" },
     cleared: "장바구니 직접 비웠어요",
     smsBtn: "문자로 보내기", smsSent: "주문 문자를 보냈습니다", smsTo: "받는 번호", smsNote: "Crew 전용 번호로 보냅니다. 이 번호로 온 답장은 Crew에서 볼 수 없습니다 — 문의는 연락 버튼으로.", contact: "거래처에 연락", contactNone: "연락처 없음 — 사장님이 Settings에 WhatsApp 링크를 넣어 주세요",
-    deliverOn: "배달일", anyDay: "평소대로", deliverRec: (d: string) => `받는 날 ${d}`,
+    deliverOn: "배달일", anyDay: "평소대로", arrives: "도착", orderBy: (time: string, day: string) => `${day} ${time}까지 주문하면 이 배달에 실립니다`, nextOnly: "다음 배달만 가능", nextOnlyHelp: "배달일을 고를 수 없는 공급처. Crew가 도착일을 알려 줍니다.", cutoffLbl: "주문 마감 시각", noCancel: "이 주문은 넣은 뒤에는 Crew에서 취소하거나 바꿀 수 없습니다. 바꾸려면 Contact supplier로 연락하세요.", deliverRec: (d: string) => `받는 날 ${d}`,
     robotBtn: "공급처 장바구니에 담기", robotQueued: "주문을 받았습니다. 지금 처리 중입니다.", cartQueued: "받았습니다. 몇 분 안에 공급처 장바구니에 담깁니다 — 아직 주문된 것은 아닙니다.", robotOff: "이 주문은 평소보다 오래 걸릴 수 있습니다 — 아직 주문된 것이 아닙니다. 급하면 직접 주문하세요.",
     robotPlaceBtn: "주문 확정", robotPlaceHelp: "위 물건·수량·메모를 확인하세요. 확정하면 그대로 주문이 들어갑니다. 더 묻지 않습니다. 공급처 사이트에서 따로 주문하지 마세요.",
     placingHelp: "이 주문은 지금 처리 중입니다. 공급처 사이트에서 따로 주문하지 마세요.",
@@ -134,7 +134,7 @@ const T = {
     recent: "Recent orders", st: { email: "Emailed", manual: "Sent manually", sms: "Texted", robot: "Ordered", failed: "Failed", sending: "Sending", queued: "Processing", working: "Processing", placing: "Processing", in_cart: "In cart — press order", cancelled: "Cancelled", cancelling: "Cancelled — emptying the cart", clearing: "Cancelled — emptying the cart", cancel_failed: "Cancelled, still in the cart — remove it by hand" },
     cleared: "Cart emptied",
     smsBtn: "Send SMS", smsSent: "Order texted", smsTo: "To", smsNote: "Sent from Crew's own number. Replies to it cannot be read in Crew — use Contact supplier for questions.", contact: "Contact supplier", contactNone: "No contact yet — owner: add a WhatsApp link in Settings",
-    deliverOn: "Delivery", anyDay: "Usual day", deliverRec: (d: string) => `Deliver ${d}`,
+    deliverOn: "Delivery", anyDay: "Usual day", arrives: "Arrives", orderBy: (time: string, day: string) => `Order by ${time} ${day} for this delivery`, nextOnly: "Next delivery only", nextOnlyHelp: "The delivery day cannot be chosen. Crew shows when the order will arrive.", cutoffLbl: "Order cut-off", noCancel: "Once placed, this order cannot be cancelled or changed in Crew. To change it, use Contact supplier.", deliverRec: (d: string) => `Deliver ${d}`,
     robotBtn: "Add to supplier cart", robotQueued: "Order received. Processing now.", cartQueued: "Received. It will be in the supplier's cart in a few minutes — not ordered yet.", robotOff: "This order may take longer than usual — it is not placed yet. If urgent, order by hand.",
     robotPlaceBtn: "Confirm order", robotPlaceHelp: "Check the items, amounts and note above. Confirming places the order — it does not ask again. Do not order on the supplier's site yourself.",
     placingHelp: "This order is being processed. Do not order on the supplier's site yourself.",
@@ -213,8 +213,22 @@ const deliveryDays = (b: SupplierBlock) => deliveryChoices(new Intl.DateTimeForm
  * "Delivery · Usual day" on the order sheet: one quiet line that opens to the day chips and folds back on a pick. Not a step —
  * untouched, no day is sent on any channel and the supplier's usual next delivery day applies.
  */
+/**
+ * A "next delivery only" supplier (the day cannot be chosen): not a picker but a fact — "Arrives Mon 7 Dec", worked out now from
+ * the cut-off and the delivery days (shared arrivalDay). The day is large on purpose: Saturday night → Monday is the surprise.
+ */
+function Arrives({ b, t, className = "" }: { b: SupplierBlock; t: (typeof T)[Lang]; className?: string }) {
+  const d = arrivalDay(new Date(), b.cutoff ?? null, b.orderDays);
+  return (
+    <div className={`min-w-0 ${className}`} data-testid="block-arrives">
+      <p className="flex min-h-[48px] items-center justify-between gap-3 text-[15px]"><span className="text-[#6a6a6a]">{t.arrives}</span><span className="text-[17px] font-bold" data-testid="text-arrives">{dayLabel(d)}</span></p>
+      {b.cutoff && <p className="-mt-2.5 pb-2.5 text-right text-[12px] text-[#6a6a6a]" data-testid="text-order-by">{t.orderBy(clockLabel(b.cutoff), dayLabel(d).split(" ")[0])}</p>}
+    </div>
+  );
+}
 function DeliverLine({ b, value, onChange, t, className = "" }: { b: SupplierBlock; value: string | null; onChange: (d: string | null) => void; t: (typeof T)[Lang]; className?: string }) {
   const [open, setOpen] = useState(false);
+  if (b.nextOnly) return <Arrives b={b} t={t} className={className} />;
   return (
     <div className={`min-w-0 ${className}`} data-testid="block-deliver-on">
       <button type="button" className="flex min-h-[48px] w-full items-center justify-between gap-3 text-[15px]" aria-expanded={open} onClick={() => setOpen(o => !o)} data-testid="button-deliver-on">
@@ -251,7 +265,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
   const [orderQty, setOrderQty] = useState<Record<string, string>>({}); // order amounts typed by hand
   // the delivery day picked on a supplier's sheet: part of that draft, gone once the order is sent; a day no longer on offer is dropped
   const [dayPick, setDayPick] = useState<Record<string, string | null>>({});
-  const dayOf = (b: SupplierBlock) => { const v = dayPick[b.supplierId]; return v && deliveryDays(b).includes(v) ? v : null; };
+  const dayOf = (b: SupplierBlock) => { if (b.nextOnly) return null; /* nothing to choose: no day is sent */ const v = dayPick[b.supplierId]; return v && deliveryDays(b).includes(v) ? v : null; };
   const [stockTouched, setStockTouched] = useState<Set<string>>(new Set()); // stock entered on this visit → use the suggestion
   const [supplierPick, setSupplierPick] = useState<string | null>(null); // suppliers first, then one supplier's screen
   const arrived = useRef(false); // openAt is honoured once, on arrival
@@ -313,6 +327,9 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
   const saveIdent = async (supplierId: string | null, value: string, was: string | null | undefined, field?: "whatsapp" | "short" | "about") => {
     if (value.trim() === (was ?? "")) return;
     try { await apiRequest("PUT", `${key}/order-ident`, { supplierId, value, field }); refresh(); } catch (e) { fail(e); }
+  };
+  const saveRule = async (b: SupplierBlock, nextOnly: boolean, cutoff: string | null) => {
+    try { await apiRequest("PUT", `${key}/delivery-rule`, { supplierId: b.supplierId, nextOnly, cutoff }); refresh(); } catch (e) { fail(e); }
   };
   const toggleOrderDay = async (b: SupplierBlock, d: number, kind: "delivery" | "order" = "delivery") => {
     const cur = kind === "order" ? b.placeDays : b.orderDays;
@@ -402,6 +419,13 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
                     {/* phones: label above, seven buttons across the full width */}
                     <span className="max-sm:col-span-2">{t.placeDays}</span><div className="grid grid-cols-7 gap-1 max-sm:col-span-2">{dayButtons(b, "order")}</div>
                     <span className="max-sm:col-span-2" title={t.orderDaysHelp}>{t.orderDays}</span><div className="grid grid-cols-7 gap-1 max-sm:col-span-2">{dayButtons(b, "delivery")}</div>
+                    {isAdmin && (<>
+                      <span title={t.nextOnlyHelp}>{t.nextOnly}</span>
+                      <label className="flex items-center gap-2">
+                        <input type="checkbox" checked={!!b.nextOnly} onChange={e => saveRule(b, e.target.checked, null)} data-testid={`switch-next-only-${b.supplierId}`} />
+                        {b.nextOnly && <>{t.cutoffLbl}<Input key={`${b.supplierId}-cut-${b.cutoff}`} type="time" className="h-8 w-28" defaultValue={b.cutoff ?? ""} onBlur={e => { if (e.target.value && e.target.value !== b.cutoff) saveRule(b, true, e.target.value); }} data-testid={`input-cutoff-${b.supplierId}`} /></>}
+                      </label>
+                    </>)}
                     <span>{t.cover[0]}</span>
                     <label className="flex items-center gap-1.5">
                       <Input key={`${b.supplierId}-${b.gapDays}`} className="h-8 w-16 text-center" inputMode="numeric" defaultValue={String(b.gapDays)}
@@ -610,7 +634,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
       })()}
       {waitId && sheet && (() => {
         const sup = sheet.suppliers.find(b => b.supplierId === waitOrder?.supplierId);
-        return <OrderWait order={waitOrder} priceOf={id => sup?.items.find(i => i.productId === id)?.price} nameOf={id => sup?.items.find(i => i.productId === id)?.name} storeName={sheet.orderName || stores.find(x => x.id === storeId)?.name || ""} supplierName={sup?.shortName || sup?.supplierName || waitOrder?.supplierName || ""}
+        return <OrderWait order={waitOrder} nextOnly={!!sup?.nextOnly} priceOf={id => sup?.items.find(i => i.productId === id)?.price} nameOf={id => sup?.items.find(i => i.productId === id)?.name} storeName={sheet.orderName || stores.find(x => x.id === storeId)?.name || ""} supplierName={sup?.shortName || sup?.supplierName || waitOrder?.supplierName || ""}
           online={!!sheet.robotSeenAt && Date.now() - Date.parse(sheet.robotSeenAt) < 5 * 60_000} isAdmin={isAdmin} busy={waitBusy}
           onDone={() => setWait(null)} onLeave={() => setWait(null)} onRetry={d => waitAct("retry", d)} onCancel={() => waitAct("cancel")} />;
       })()}
@@ -745,6 +769,17 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
             <div className={card} style={{ boxShadow: CARD_SHADOW }}>
               <div className={stack}>{t.placeDays}{chips("order")}</div>
               <div className={`${stack} ${line}`}>{t.orderDays}{chips("delivery")}</div>
+              {isAdmin && (<>
+                <label className={`flex min-h-[56px] items-start justify-between gap-3 py-3 ${line}`}>
+                  <span className="text-[15px] font-medium">{t.nextOnly}<span className={`mt-0.5 block ${sub}`}>{t.nextOnlyHelp}</span></span>
+                  <Switch className="mt-1 shrink-0" checked={!!b.nextOnly} onCheckedChange={on => saveRule(b, on, null)} data-testid={`switch-next-only-${b.supplierId}`} />
+                </label>
+                {b.nextOnly && (
+                  <label className={`${row} ${line}`}>{t.cutoffLbl}
+                    <Input key={`${b.supplierId}-cut-${b.cutoff}`} type="time" className={`${box} w-32 font-normal`} defaultValue={b.cutoff ?? ""} onBlur={e => { if (e.target.value && e.target.value !== b.cutoff) saveRule(b, true, e.target.value); }} data-testid={`input-cutoff-${b.supplierId}`} />
+                  </label>
+                )}
+              </>)}
               <label className={`${row} ${line}`}><span>{t.cover[0]}{b.coverAuto && <span className={`block ${sub}`}>{t.coverAutoNote}</span>}</span>
                 <span className="flex items-center gap-2 font-normal"><Input key={`${b.supplierId}-${b.gapDays}`} className={`${box} w-16 text-center`} inputMode="numeric" defaultValue={String(b.gapDays)}
                   onBlur={e => saveCover(b, num(e.target.value))} data-testid={`input-cover-${b.supplierId}`} />{t.cover[1]}</span>
@@ -1151,6 +1186,7 @@ function OrderDialog({ storeId, block, lang, initial, deliverOn, robotOnline, is
               </div>
               {isEmail ? <p className={help} data-testid="text-order-email-to">{preview.to ? t.emailTo(preview.to) : <span className="text-[#c13515]">{t.noTo}</span>}</p>
                 : <p className={help}>{robotPlaces ? t.robotPlaceHelp : block.robot ? t.robotHelp : t.siteHelp}</p>}
+              {robotSiteOf(block.orderTarget) === "pearl" && <p className={help} data-testid="text-no-cancel">{t.noCancel}</p>}
               {block.robot && !robotOnline && <Warn>{t.robotOff}</Warn>}
             </div>
           );
@@ -1175,7 +1211,8 @@ function OrderDialog({ storeId, block, lang, initial, deliverOn, robotOnline, is
           ? <p className="flex gap-2 rounded-2xl bg-[#FBE9E7] px-4 py-3 text-[14px] font-medium leading-snug text-[#c13515]" role="alert" data-testid="text-min-order-block"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{t.minBlock(block.supplierName, usd(block.minOrder), `$${mo.incl.toFixed(2)}`, `$${mo.ex.toFixed(2)}`, `$${mo.short.toFixed(2)}`)}</p>
           : preview && <MinOrderNote t={t} b={block} mo={mo} />}
         {/* read only: the day is changed on the order sheet ("Edit" goes back there) */}
-        {preview && <p className="flex min-h-[48px] items-center justify-between gap-3 rounded-2xl bg-[#f7f7f7] px-4 text-[15px]" data-testid="text-deliver-on-check"><span className="text-[#6a6a6a]">{t.deliverOn}</span><span className="font-semibold">{deliverOn ? dayLabel(deliverOn) : t.anyDay}</span></p>}
+        {preview && block.nextOnly && <Arrives b={block} t={t} className="rounded-2xl bg-[#f7f7f7] px-4" />}
+        {preview && !block.nextOnly && <p className="flex min-h-[48px] items-center justify-between gap-3 rounded-2xl bg-[#f7f7f7] px-4 text-[15px]" data-testid="text-deliver-on-check"><span className="text-[#6a6a6a]">{t.deliverOn}</span><span className="font-semibold">{deliverOn ? dayLabel(deliverOn) : t.anyDay}</span></p>}
         {/* the lighter buttons first, the one red action last — within thumb reach on a phone */}
         <div className="flex flex-col gap-2.5">
           {!preview ? (

@@ -24,7 +24,7 @@ import { fetchLinkedPdfs, backfillLinkedPdfs } from "./linkedPdf";
 import { gmailConfigured, gmailAuthUrl, gmailCallback, gmailDisconnect, gmailStatus, pollGmail, startGmailPoll, backfillGmail, claimMessageId } from "./gmailInbox";
 import { registerRobotWatch, claimCheck, siteLocked, siteOfOrder, cartNotes, resumeLogin } from "./robotWatch";
 import { robotSiteOf } from "@shared/orderRobot";
-import { orderingSheet, recentInvoices, orderingPerms, pinItem, setPhoto, queueRobotOrder, previewOrderSms, sendOrderSms, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, supplierCancelled, setDeliveryDay, setAutoPlace, setRobotStaff, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, setOrderMin, setOrderIdent, retryOrder, orderReminder, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
+import { orderingSheet, recentInvoices, orderingPerms, pinItem, setPhoto, queueRobotOrder, previewOrderSms, sendOrderSms, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, supplierCancelled, setDeliveryDay, setAutoPlace, setRobotStaff, setDeliveryRule, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, setOrderMin, setOrderIdent, retryOrder, orderReminder, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
 import { sendPlainEmail } from "./mailer";
 import { whatsappLink } from "@shared/orderText";
 import {
@@ -4747,6 +4747,12 @@ export async function registerRoutes(
     if (req.user?.role !== "ADMIN") return res.status(403).json({ error: "FORBIDDEN_ADMIN_ONLY" });
     if (typeof req.body?.supplierId !== "string" || typeof req.body?.on !== "boolean") return res.status(400).json({ error: "supplierId and on are required" });
     try { await setRobotStaff(req.params.storeId, req.body.supplierId, req.body.on); res.json({ ok: true }); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
+  });
+  app.put("/api/ordering/:storeId/delivery-rule", async (req: Request, res: Response) => {
+    if (req.user?.role !== "ADMIN") return res.status(403).json({ error: "FORBIDDEN_ADMIN_ONLY" });
+    const cutoff = req.body?.cutoff == null || req.body.cutoff === "" ? null : String(req.body.cutoff);
+    if (typeof req.body?.supplierId !== "string" || typeof req.body?.nextOnly !== "boolean" || (cutoff !== null && !/^([01]\d|2[0-3]):[0-5]\d$/.test(cutoff))) return res.status(400).json({ error: "supplierId, nextOnly and an HH:MM cutoff are required" });
+    try { await setDeliveryRule(req.params.storeId, req.body.supplierId, req.body.nextOnly, cutoff); res.json({ ok: true }); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
   app.put("/api/ordering/:storeId/auto-place", async (req: Request, res: Response) => {
     if (req.user?.role !== "ADMIN") return res.status(403).json({ error: "FORBIDDEN_ADMIN_ONLY" });
