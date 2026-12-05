@@ -442,6 +442,18 @@ const STATEMENTS: string[] = [
      set_by varchar, at timestamptz NOT NULL DEFAULT now(), order_id varchar)`, // product_id NULL + order_id = the basket went out as that order
   `ALTER TABLE stores ADD COLUMN IF NOT EXISTS order_senders text[]`, // who may send orders at this store (employee ids). NULL = not set yet: everyone, as before
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS basket jsonb`, // what the basket held when this order left it: goes back if the order is cancelled unplaced
+  // basket stage 2: the reminder to check and the automatic send, per supplier. Nothing is on until the owner turns it on.
+  `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS remind_at text`,   // "HH:MM" Sydney
+  `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS auto_at text`,
+  `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS auto_on boolean NOT NULL DEFAULT false`,
+  `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS no_cancel boolean`, // placed orders cannot be cancelled; NULL = not said: follows next_only
+  `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS sched_set_at timestamptz`, // a time set after it has passed waits for tomorrow
+  // once-only: one row per store + supplier + day + kind (+ person for texts); see server/orderAuto.ts
+  `CREATE TABLE IF NOT EXISTS order_auto_log (store_id varchar NOT NULL, supplier_id varchar NOT NULL, day date NOT NULL, kind text NOT NULL, person varchar NOT NULL DEFAULT '',
+     at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (store_id, supplier_id, day, kind, person))`,
+  `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS auto boolean NOT NULL DEFAULT false`, // sent automatically at the set time
+  `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS auto_note text`,   // the amounts far above the last order it went with
+  `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS auto_result text`, // the outcome people were told: placed | stopped | waiting
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS expect_day date`, // the arrival day Crew told the person (next-delivery-only suppliers); the robot stops before the order button if the site's day differs
   // the supplier's minimum order and freight rule (ex GST), per store
   `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS min_order real`,

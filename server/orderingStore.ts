@@ -10,7 +10,7 @@ import { arrivalDay } from "@shared/orderQty";
 import { buildReminders, reminderSql } from "@shared/orderReminder";
 import { orderText } from "@shared/orderText";
 import { seal, unseal } from "./gmailInbox";
-import { robotSiteFor, robotSite, robotSiteOf } from "@shared/orderRobot";
+import { robotSiteFor, robotSite, robotSiteOf, ROBOT_PLACE } from "@shared/orderRobot";
 import { utcIso, cleanStop, cleanLeftOut } from "@shared/orderWatch";
 import { staffToOrder, orderToStaff, invoiceToStaff, priceToStaff, type UnitConv } from "@shared/orderUnits";
 
@@ -110,7 +110,7 @@ export async function orderingSheet(storeId: string) {
   };
 
   const settings: any[] = ((await db.execute(sql`
-    SELECT supplier_id, cover_weeks, order_days, place_days, order_method, order_target, order_login, order_password IS NOT NULL AS has_password, robot_auto_place, robot_staff, next_only, cutoff, min_order, freight_below, freight_fee, account_no, whatsapp_link FROM ordering_supplier_settings WHERE store_id = ${storeId}`)) as any).rows;
+    SELECT supplier_id, cover_weeks, order_days, place_days, order_method, order_target, order_login, order_password IS NOT NULL AS has_password, robot_auto_place, robot_staff, next_only, cutoff, remind_at, auto_at, auto_on, no_cancel, min_order, freight_below, freight_fee, account_no, whatsapp_link FROM ordering_supplier_settings WHERE store_id = ${storeId}`)) as any).rows;
   const cover = new Map<string, number>(settings.filter(r => r.cover_weeks != null).map(r => [r.supplier_id, Number(r.cover_weeks)]));
   const orderDays = new Map<string, number[]>(settings.filter(r => r.order_days?.length).map(r => [r.supplier_id, r.order_days.map(Number)]));
   const how = new Map<string, any>(settings.map(r => [r.supplier_id, r]));
@@ -167,7 +167,7 @@ export async function orderingSheet(storeId: string) {
     return b && (!a || b.day >= a.day) ? b : a;
   };
 
-  const suppliers = new Map<string, { supplierId: string; supplierName: string; shortName: string | null; about: string | null; prevFromCrew: boolean; lastCrewOrder: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; nextOnly: boolean; cutoff: string | null; prevOrderDate: string | null; items: any[] }>();
+  const suppliers = new Map<string, { supplierId: string; supplierName: string; shortName: string | null; about: string | null; prevFromCrew: boolean; lastCrewOrder: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; nextOnly: boolean; cutoff: string | null; remindAt: string | null; autoAt: string | null; autoOn: boolean; noCancel: boolean; canAuto: boolean; prevOrderDate: string | null; items: any[] }>();
   for (const r of rows) {
     const sup = suppliers.get(r.supplier_id) ?? suppliers.set(r.supplier_id, { supplierId: r.supplier_id, supplierName: r.supplier_name, shortName: r.short_name ?? null, about: r.tagline ?? null, orderEmail: (how.get(r.supplier_id)?.order_method === "email" && how.get(r.supplier_id)?.order_target) || r.order_email || null, coverWeeks: coverFor(r.supplier_id), gapDays: gapFor(r.supplier_id), coverAuto: !cover.has(r.supplier_id) && autoCover.has(r.supplier_id),
       orderDays: orderDays.get(r.supplier_id) ?? [], placeDays: (how.get(r.supplier_id)?.place_days ?? []).map(Number),
@@ -175,6 +175,10 @@ export async function orderingSheet(storeId: string) {
       robot: how.get(r.supplier_id)?.order_method === "website" && !!robotSiteFor(how.get(r.supplier_id)?.order_target, !!how.get(r.supplier_id)?.robot_staff),
       // script written but not switched on for staff yet: the owner can try it
       robotTest: how.get(r.supplier_id)?.order_method === "website" && !robotSiteFor(how.get(r.supplier_id)?.order_target, !!how.get(r.supplier_id)?.robot_staff) && !!robotSiteOf(how.get(r.supplier_id)?.order_target), autoPlace: !!how.get(r.supplier_id)?.robot_auto_place, robotStaff: !!how.get(r.supplier_id)?.robot_staff,
+      // basket stage 2. canAuto: Crew itself can send this supplier's order (text, email, or a site whose order button it presses) — a WhatsApp / by-hand supplier cannot go automatically
+      ...((h: any) => ({ remindAt: h?.remind_at ?? null, autoAt: h?.auto_at ?? null, autoOn: !!h?.auto_on, noCancel: h?.no_cancel ?? !!h?.next_only,
+        canAuto: h?.order_method === "sms" ? !!h.order_target : h?.order_method === "email" ? !!r.order_email
+          : h?.order_method === "website" && !!h.robot_auto_place && ROBOT_PLACE.has(robotSiteFor(h.order_target, !!h.robot_staff) ?? "") }))(how.get(r.supplier_id)),
       nextOnly: !!how.get(r.supplier_id)?.next_only, cutoff: how.get(r.supplier_id)?.cutoff ?? null, // the delivery day cannot be chosen: the sheet says when the order arrives
       minOrder: numOrNull(how.get(r.supplier_id)?.min_order), freightBelow: numOrNull(how.get(r.supplier_id)?.freight_below), freightFee: numOrNull(how.get(r.supplier_id)?.freight_fee), accountNo: how.get(r.supplier_id)?.account_no ?? null, whatsappLink: how.get(r.supplier_id)?.whatsapp_link ?? null,
       // prevOrderDate is the day of the record "last N" comes from: an order sent from Crew (prevFromCrew) or else an invoice — an invoice day is not an order day
@@ -541,6 +545,11 @@ export async function setDeliveryRule(storeId: string, supplierId: string, nextO
   await db.execute(sql`INSERT INTO ordering_supplier_settings (store_id, supplier_id, next_only, cutoff) VALUES (${storeId}, ${supplierId}, ${nextOnly}, ${cutoff})
     ON CONFLICT (store_id, supplier_id) DO UPDATE SET next_only = ${nextOnly}, cutoff = COALESCE(${cutoff}, ordering_supplier_settings.cutoff)`);
 }
+/** The reminder time, the automatic-send time and its switch, and "placed orders cannot be cancelled". Any change restarts the day's schedule from now. */
+export async function setAutoRule(storeId: string, supplierId: string, r: { remindAt: string | null; autoAt: string | null; autoOn: boolean; noCancel: boolean | null }) {
+  await db.execute(sql`INSERT INTO ordering_supplier_settings (store_id, supplier_id, remind_at, auto_at, auto_on, no_cancel, sched_set_at) VALUES (${storeId}, ${supplierId}, ${r.remindAt}, ${r.autoAt}, ${r.autoOn}, ${r.noCancel}, now())
+    ON CONFLICT (store_id, supplier_id) DO UPDATE SET remind_at = EXCLUDED.remind_at, auto_at = EXCLUDED.auto_at, auto_on = EXCLUDED.auto_on, no_cancel = EXCLUDED.no_cancel, sched_set_at = now()`);
+}
 export async function setRobotStaff(storeId: string, supplierId: string, on: boolean) {
   await db.execute(sql`UPDATE ordering_supplier_settings SET robot_staff = ${on} WHERE store_id = ${storeId} AND supplier_id = ${supplierId}`);
 }
@@ -661,7 +670,7 @@ export async function recentOrders(storeId: string, withPrices = false, limit = 
   await autoMatch(storeId);
   const orders: any[] = ((await db.execute(sql`
     SELECT o.id, o.supplier_id, s.name AS supplier_name, o.status, o.channel, o.to_email, o.subject, o.error, o.stop_reason, o.left_out, o.delivery_change, o.second_look, o.sent_at, o.created_at, o.robot_shot, o.note, o.robot_note,
-           o.supplier_order_no, o.supplier_delivery, o.supplier_total, o.placed_shot, o.deliver_on::text AS deliver_on,
+           o.supplier_order_no, o.supplier_delivery, o.supplier_total, o.placed_shot, o.deliver_on::text AS deliver_on, o.auto,
            est.crew_estimate, est.by_weight, o.place_pressed_at,
            o.invoice_id, o.match_mode, i.invoice_number, i.invoice_date, i.amount AS invoice_amount,
            coalesce(nullif(e.nickname, ''), e.first_name) AS sent_by_name
@@ -685,7 +694,7 @@ export async function recentOrders(storeId: string, withPrices = false, limit = 
       ...(withPrices ? { supplierTotal: o.supplier_total == null ? null : Number(o.supplier_total), crewEstimate: o.crew_estimate == null ? null : Number(o.crew_estimate) } : {}),
       byWeight: !!o.by_weight, // a line invoiced by weight: the supplier's cart figure is nominal, never the total
       placedAt: utcIso(o.place_pressed_at ?? o.sent_at), // when it went to the supplier — not when a person later marked it as ordered
-      sentAt: utcIso(o.sent_at), createdAt: utcIso(o.created_at), sentByName: o.sent_by_name,
+      sentAt: utcIso(o.sent_at), createdAt: utcIso(o.created_at), sentByName: o.sent_by_name, auto: !!o.auto, // sent automatically at the set time, by nobody
       invoice: o.invoice_id ? { id: o.invoice_id, number: o.invoice_number, date: o.invoice_date, ...(withPrices ? { amount: Number(o.invoice_amount) } : {}), mode: o.match_mode } : null,
       check: c.check, lines: c.lines });
   }
@@ -790,12 +799,15 @@ export async function canSendOrders(user: { id: string; role: string }, storeId:
   return !list || list.includes(user.id);
 }
 /** The store's people, each with whether they may send. shortcut: people assigned to the store only — a manager who reaches it another way is not listed, add them if that happens. */
-export async function senderList(storeId: string) {
+export async function orderPeople(storeId: string) {
   const list = await senderIds(storeId);
   const rows: any[] = ((await db.execute(sql`
-    SELECT DISTINCT e.id, coalesce(nullif(e.nickname, ''), e.first_name) AS name, upper(coalesce(e.role, 'EMPLOYEE')) AS role
+    SELECT DISTINCT e.id, coalesce(nullif(e.nickname, ''), e.first_name) AS name, upper(coalesce(e.role, 'EMPLOYEE')) AS role, nullif(trim(e.phone), '') AS phone
     FROM employee_store_assignments a JOIN employees e ON e.id = a.employee_id WHERE a.store_id = ${storeId} AND e.status = 'ACTIVE' ORDER BY 2`)) as any).rows;
-  return rows.map(r => ({ id: r.id as string, name: r.name as string, role: r.role as string, on: r.role === "ADMIN" || !list || list.includes(r.id) }));
+  return rows.map(r => ({ id: r.id as string, name: r.name as string, role: r.role as string, on: r.role === "ADMIN" || !list || list.includes(r.id), phone: (r.phone as string | null) ?? null, listSet: !!list }));
+}
+export async function senderList(storeId: string) {
+  return (await orderPeople(storeId)).map(({ phone, ...p }) => ({ ...p, hasPhone: !!phone })); // texts go only to people with a mobile number in Crew
 }
 /** Names of the people who send, for "Hana checks and sends it" (null while everyone may). */
 async function senderNames(storeId: string) {

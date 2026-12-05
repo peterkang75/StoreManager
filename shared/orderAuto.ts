@@ -1,0 +1,47 @@
+// Shared basket, stage 2: the reminder to check and the automatic send — the rules, with no database in them
+// (server/orderAuto.ts runs them every minute; shared/orderAuto.check.ts tries them offline).
+import { clockLabel, muchMore } from "./orderQty";
+
+/** The Sydney day and time of day of an instant: { day: "2026-12-07", hm: "19:59" }. */
+export function sydney(now: Date) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+    .formatToParts(now).map(x => [x.type, x.value]));
+  return { day: `${p.year}-${p.month}-${p.day}`, hm: `${p.hour}:${p.minute}` };
+}
+const mins = (hm: string) => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3));
+
+/**
+ * Is a daily time ("HH:MM", Sydney) due now? At or after it today and at most `late` minutes after — so a
+ * restart at 7:59 pm still does the 8:00 pm job on its first look, and a server that was down all evening
+ * does not send in the small hours. A time set (or switched on) after it has passed waits for tomorrow.
+ * Once-only is not decided here: the caller claims the day in order_auto_log.
+ */
+export function dueAt(now: Date, hm: string | null | undefined, setAt: Date | null, late = 180): boolean {
+  if (!hm) return false;
+  const n = sydney(now), d = mins(n.hm) - mins(hm);
+  if (d < 0 || d > late) return false;
+  if (!setAt) return true;
+  const s = sydney(setAt);
+  return `${s.day} ${s.hm}` < `${n.day} ${hm}`;
+}
+
+export type BasketLine = { name: string; qty: number; last: number | null };
+/** The amber rows: far above the last order (the order sheet's own rule). */
+export const farAbove = (lines: BasketLine[]) => lines.filter(l => muchMore(l.qty, l.last));
+export const farText = (lines: BasketLine[]) => farAbove(lines).map(l => `${l.name} ${l.qty} (last order ${l.last})`).join(", ");
+
+/** At the send time: a supplier whose placed orders cannot be cancelled is held while an amber row is in the basket; every other one goes. */
+export const autoAction = (o: { noCancel: boolean; lines: BasketLine[] }): "send" | "hold" => (o.noCancel && farAbove(o.lines).length ? "hold" : "send");
+
+// The texts to staff: short, plain English, no "robot".
+export const remindText = (supplier: string, autoAt: string | null, lines: BasketLine[]) =>
+  `[Order] ${supplier} basket is ready to check.${autoAt ? ` Sends at ${clockLabel(autoAt)}.` : ""}${farAbove(lines).length ? ` Check: ${farText(lines)}.` : ""}`;
+export const holdText = (supplier: string, lines: BasketLine[]) =>
+  `[Order] ${supplier} order was NOT sent: ${farText(lines)} is far above the last order. Check it and send it on the Order screen.`;
+export const byHandText = (supplier: string) => `[Order] ${supplier} order was NOT sent: this supplier's orders are sent by a person. Check it and send it on the Order screen.`;
+export function resultText(supplier: string, kind: "placed" | "stopped" | "waiting", reason: string | null, unusual: string | null) {
+  if (kind === "placed") return `[Order] ${supplier} order was sent automatically.${unusual ? ` Unusual amount: ${unusual}.` : ""}`;
+  if (kind === "waiting") return `[Order] ${supplier} order has NOT gone yet: the ordering computer is offline. It goes when the computer is back.`;
+  const why = (reason ?? "it needs a person").replace(/\b(the )?(order )?robot\b/gi, "the ordering computer").replace(/\s+/g, " ").trim().slice(0, 140);
+  return `[Order] ${supplier} order did NOT go through: ${why}. Open the Order screen.`;
+}

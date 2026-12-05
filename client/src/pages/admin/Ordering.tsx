@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { AlertTriangle, ArrowLeft, Calculator, CalendarDays, Camera, ChevronDown, ChevronRight, Loader2, Mail, Minus, Phone, Plus, Receipt, Send, Settings as SettingsIcon, ShoppingBasket, ShoppingCart } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Calculator, CalendarDays, Camera, ChevronDown, ChevronRight, Clock, Loader2, Mail, Minus, Phone, Plus, Receipt, Send, Settings as SettingsIcon, ShoppingBasket, ShoppingCart } from "lucide-react";
 import { SiWhatsapp } from "react-icons/si";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
@@ -17,6 +17,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import type { Store } from "@shared/schema";
 import { formatPack, unitPriceLabel, type Pack } from "@shared/packSize";
 import { contactHref, dayLabel } from "@shared/orderText";
+import { sydney } from "@shared/orderAuto";
 import { arrivalDay, clockLabel, deliveryChoices, minOrderCheck, onOrderList, pickNote, suggestQty, muchMore, cheaperMate, type MinOrder } from "@shared/orderQty";
 
 type Item = {
@@ -24,11 +25,11 @@ type Item = {
   termWeekly: number | null; holidayWeekly: number | null; hintTerm: number | null; hintHoliday: number | null;
   stock: number | null; stockAt: string | null; stockBy: string | null;
 };
-export type SupplierBlock = { supplierId: string; supplierName: string; shortName?: string | null; about?: string | null; prevFromCrew?: boolean; lastCrewOrder?: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; nextOnly?: boolean; cutoff?: string | null; prevOrderDate: string | null; items: Item[] };
+export type SupplierBlock = { supplierId: string; supplierName: string; shortName?: string | null; about?: string | null; prevFromCrew?: boolean; lastCrewOrder?: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; nextOnly?: boolean; cutoff?: string | null; /** basket stage 2: reminder / automatic send (Sydney "HH:MM"), whether Crew itself can send this supplier's order, and whether a placed order can be cancelled */ remindAt?: string | null; autoAt?: string | null; autoOn?: boolean; noCancel?: boolean; canAuto?: boolean; prevOrderDate: string | null; items: Item[] };
 type Check = "pending" | "match" | "diff" | "no_items" | "unmatched";
 type CheckLine = { name: string; nick?: string | null; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null; productId?: string; fill?: number | null };
 export type SentOrder = { byWeight?: boolean; placedAt?: string | null; deliverOn?: string | null; stop?: OrderStop | null; /** the owner recorded that the supplier moved the delivery day; was = the day their site gave */ deliveryChange?: { was: string | null; by: string; at: string } | null; id: string; supplierId: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "placing" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot" | "sms"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null; supplierOrderNo: string | null; supplierDelivery: string | null; supplierTotal?: number | null; crewEstimate?: number | null; placedShot: string | null;
-  sentAt: string | null; createdAt: string; sentByName: string | null; check: Check; lines: CheckLine[];
+  sentAt: string | null; createdAt: string; sentByName: string | null; /** sent automatically at the set time */ auto?: boolean; check: Check; lines: CheckLine[];
   invoice: { id: string; number: string; date: string; amount?: number; mode: "auto" | "manual" } | null };
 export type Sheet = { season: "TERM" | "HOLIDAY"; weekStart: string; today: string; orderName: string | null; suppliers: SupplierBlock[]; robotSeenAt: string | null; perms: { canOrder: boolean; canSetUsage: boolean; canSend?: boolean }; /** who sends at this store, by name; null while everyone may */ senders?: string[] | null };
 type Mode = "order" | "usage"; // inside one supplier: the order list (stock only without order permission), or its settings
@@ -75,7 +76,7 @@ const T = {
     minShort: (short: string, min: string) => `최소 주문 금액 ${min}까지 ${short} 더 필요 (GST 제외)`, minMaybe: (min: string) => `최소 주문 금액 ${min}에 못 미칠 수 있습니다`,
     minMet: (min: string) => `✓ 최소 주문 금액 ${min} 넘음`, minNoPrice: (n: number) => `가격 없는 품목 ${n}개 — 실제 합계는 더 큽니다`, gstUnknown: (n: number) => `${n}개 품목은 GST를 알 수 없습니다`,
     freightMore: (short: string, below: string, fee: string) => `${short} 더 담으면(GST 제외) 운임 없음 — ${below} 미만은 운임 ${fee}`,
-    minBlock: (sup: string, min: string, incl: string, ex: string, short: string) => `${incl}(GST 포함)은 GST를 빼면 ${ex}입니다 — ${sup}의 최소 주문 금액 ${min}(GST 제외)에 ${short} 모자랍니다. 이대로는 공급처가 주문을 받지 않습니다. 물품을 더 담거나, 다음 주문 때 같이 주문하세요.`, coverAutoNote: "인보이스로 본 평소 간격", orderDays: "배달 요일", dows: ["일", "월", "화", "수", "목", "금", "토"], orderDaysHelp: "배달이 가능한 요일입니다. 추천 수량은 다음 배달까지 남은 날 + 주문 간격만큼 버틸 양입니다.", placeDays: "주문 요일", how: "주문 방식", methods: { "": "정하지 않음", sms: "문자", website: "웹사이트", email: "이메일", ordermentum: "Ordermentum" } as Record<string, string>, phone: "전화번호", site: "웹사이트 주소", mail: "메일 주소", login: "아이디", password: "비밀번호", pwSaved: "저장됨 · 바꾸려면 새로 입력", savedHow: "주문 방식을 저장했습니다", orderEmail: "주문 메일", noEmail: "주문 메일 없음 (사장님께 요청)", makeOrder: "확인하고 보내기", inBasket: "바구니에 저장됨", whoSends: (n: string[]) => (n.length ? `${n.join(", ")} 님이 확인하고 보냅니다.` : "사장님이 확인하고 보냅니다."), changed: (by: string, was: number, now: number, at: string) => `${by} ${was} → ${now} · ${at}`, lastWas: (n: number) => `지난 주문 ${n}`, basketN: (n: number) => `바구니에 ${n}개`, sendersTitle: "주문을 보낼 수 있는 사람", sendersHelp: "이 매장의 모든 공급처에 적용됩니다. 바구니에 담는 것은 누구나 할 수 있습니다.", willSort: (n: string[]) => (n.length ? `${n.join(", ")} 님이 처리합니다.` : "사장님이 처리합니다."), roleOwner: "사장", roleManager: "매니저", roleStaff: "직원",
+    minBlock: (sup: string, min: string, incl: string, ex: string, short: string) => `${incl}(GST 포함)은 GST를 빼면 ${ex}입니다 — ${sup}의 최소 주문 금액 ${min}(GST 제외)에 ${short} 모자랍니다. 이대로는 공급처가 주문을 받지 않습니다. 물품을 더 담거나, 다음 주문 때 같이 주문하세요.`, coverAutoNote: "인보이스로 본 평소 간격", orderDays: "배달 요일", dows: ["일", "월", "화", "수", "목", "금", "토"], orderDaysHelp: "배달이 가능한 요일입니다. 추천 수량은 다음 배달까지 남은 날 + 주문 간격만큼 버틸 양입니다.", placeDays: "주문 요일", how: "주문 방식", methods: { "": "정하지 않음", sms: "문자", website: "웹사이트", email: "이메일", ordermentum: "Ordermentum" } as Record<string, string>, phone: "전화번호", site: "웹사이트 주소", mail: "메일 주소", login: "아이디", password: "비밀번호", pwSaved: "저장됨 · 바꾸려면 새로 입력", savedHow: "주문 방식을 저장했습니다", orderEmail: "주문 메일", noEmail: "주문 메일 없음 (사장님께 요청)", makeOrder: "확인하고 보내기", inBasket: "바구니에 저장됨", whoSends: (n: string[]) => (n.length ? `${n.join(", ")} 님이 확인하고 보냅니다.` : "사장님이 확인하고 보냅니다."), changed: (by: string, was: number, now: number, at: string) => `${by} ${was} → ${now} · ${at}`, lastWas: (n: number) => `지난 주문 ${n}`, basketN: (n: number) => `바구니에 ${n}개`, sendersTitle: "주문을 보낼 수 있는 사람", sendersHelp: "이 매장의 모든 공급처에 적용됩니다. 바구니에 담는 것은 누구나 할 수 있습니다.", willSort: (n: string[]) => (n.length ? `${n.join(", ")} 님이 처리합니다.` : "사장님이 처리합니다."), roleOwner: "사장", timesTitle: "바구니 시각", remindLbl: "확인 알림", remindHelp: "보낼 수 있는 사람에게 문자가 갑니다", autoSendLbl: "자동으로 보내기", autoTimeLbl: "보내는 시각", autoHelp: (cut: string | null) => (cut ? `공급처 마감은 ${cut}` : "꺼져 있으면 아무것도 저절로 나가지 않습니다"), autoNo: "이 공급처 주문은 사람이 직접 보냅니다 — 자동 발송을 쓸 수 없습니다.", noCancelLbl: "넣은 주문은 취소할 수 없음", noCancelHelp: "평소보다 훨씬 많은 수량이 있으면 자동 발송을 멈추고 문자로 알립니다.", noPhone: "휴대폰 번호 없음 — 문자를 못 받습니다", listUnset: "아직 목록이 없어 모두 보낼 수 있습니다. 그동안 문자는 사장님에게만 갑니다.", sendsAt: (time: string, tomorrow: boolean) => `${tomorrow ? "내일" : "오늘"} ${time}에 보냅니다`, nextOrder: "다음 주문에 들어갑니다", autoSent: "자동 발송", roleManager: "매니저", roleStaff: "직원",
     savedEmail: "주문 메일 주소를 저장했습니다", saveFail: "저장하지 못했습니다", badNum: "0 이상의 숫자로 넣어 주세요", badCover: "주문 간격은 1~84일로 넣어 주세요",
     dlgTitle: (s: string) => `${s} 주문서`, dlgHelp: "추천 주문량이 채워져 있습니다. 필요하면 고치세요. 비우거나 0이면 빠집니다.", note: "메모 (선택)",
     acctLabel: "우리 고객번호", waLabel: "문의용 WhatsApp 링크", waHint: "https://chat.whatsapp.com/… 또는 https://wa.me/61…", nameLabel: "거래처에 보일 매장 이름", nameNote: "모든 거래처 공통", emailTo: (to: string) => `${to} 로 메일을 보냅니다.`, testMail: "나에게 시험 메일 보내기", testSent: (to: string) => `시험 메일을 ${to} 로 보냈습니다`, again: "다시 보내기", drop: "지우기", dropAsk: "이 실패한 주문을 목록에서 지울까요? (거래처에는 아무것도 가지 않았습니다)", againOk: "주문을 보냈습니다", to: "받는 곳", subject: "제목", noTo: "주문 메일 주소 없음 — 메일로는 못 보냅니다. 복사해서 Ordermentum이나 문자로 보내세요.",
@@ -123,7 +124,7 @@ const T = {
     minShort: (short: string, min: string) => `${short} more (ex GST) to reach the ${min} minimum`, minMaybe: (min: string) => `may be under the ${min} minimum`,
     minMet: (min: string) => `✓ over the ${min} minimum`, minNoPrice: (n: number) => `${n} without a price — the real total is higher`, gstUnknown: (n: number) => `GST not known for ${n} item${n > 1 ? "s" : ""}`,
     freightMore: (short: string, below: string, fee: string) => `${short} more (ex GST) for free delivery — ${fee} freight under ${below}`,
-    minBlock: (sup: string, min: string, incl: string, ex: string, short: string) => `${incl} incl. GST is only ${ex} ex GST — ${short} short of ${sup}'s ${min} minimum (ex GST). The supplier will not take this order. Add more items, or order these with the next order.`, coverAutoNote: "usual gap from invoices", orderDays: "Delivery days", dows: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] /* two letters fit seven buttons on a phone */, orderDaysHelp: "Days the supplier can deliver. The suggestion lasts the days to the next delivery plus the order gap.", placeDays: "Order days", how: "Order by", methods: { "": "Not set", sms: "Text", website: "Website", email: "Email", ordermentum: "Ordermentum" } as Record<string, string>, phone: "Phone number", site: "Website address", mail: "Email address", login: "Login ID", password: "Password", pwSaved: "Saved · type a new one to change", savedHow: "Order method saved", orderEmail: "Order email", noEmail: "No order email (ask the owner)", makeOrder: "Check and send", inBasket: "Saved in the basket", whoSends: (n: string[]) => (n.length ? `${new Intl.ListFormat("en", { type: "disjunction" }).format(n)} checks and sends it.` : "The owner checks and sends it."), changed: (by: string, was: number, now: number, at: string) => `${by} changed ${was} to ${now} · ${at}`, lastWas: (n: number) => `last order ${n}`, basketN: (n: number) => `${n} item${n === 1 ? "" : "s"} in basket`, sendersTitle: "Who can send orders", sendersHelp: "One list for this store, every supplier. Everyone can add to the basket.", willSort: (n: string[]) => (n.length ? `${new Intl.ListFormat("en", { type: "disjunction" }).format(n)} will sort this.` : "The owner will sort this."), roleOwner: "Owner", roleManager: "Manager", roleStaff: "Staff",
+    minBlock: (sup: string, min: string, incl: string, ex: string, short: string) => `${incl} incl. GST is only ${ex} ex GST — ${short} short of ${sup}'s ${min} minimum (ex GST). The supplier will not take this order. Add more items, or order these with the next order.`, coverAutoNote: "usual gap from invoices", orderDays: "Delivery days", dows: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] /* two letters fit seven buttons on a phone */, orderDaysHelp: "Days the supplier can deliver. The suggestion lasts the days to the next delivery plus the order gap.", placeDays: "Order days", how: "Order by", methods: { "": "Not set", sms: "Text", website: "Website", email: "Email", ordermentum: "Ordermentum" } as Record<string, string>, phone: "Phone number", site: "Website address", mail: "Email address", login: "Login ID", password: "Password", pwSaved: "Saved · type a new one to change", savedHow: "Order method saved", orderEmail: "Order email", noEmail: "No order email (ask the owner)", makeOrder: "Check and send", inBasket: "Saved in the basket", whoSends: (n: string[]) => (n.length ? `${new Intl.ListFormat("en", { type: "disjunction" }).format(n)} checks and sends it.` : "The owner checks and sends it."), changed: (by: string, was: number, now: number, at: string) => `${by} changed ${was} to ${now} · ${at}`, lastWas: (n: number) => `last order ${n}`, basketN: (n: number) => `${n} item${n === 1 ? "" : "s"} in basket`, sendersTitle: "Who can send orders", sendersHelp: "One list for this store, every supplier. Everyone can add to the basket.", willSort: (n: string[]) => (n.length ? `${new Intl.ListFormat("en", { type: "disjunction" }).format(n)} will sort this.` : "The owner will sort this."), roleOwner: "Owner", timesTitle: "Basket times", remindLbl: "Reminder to check", remindHelp: "A text to the people who can send", autoSendLbl: "Send automatically", autoTimeLbl: "Send time", autoHelp: (cut: string | null) => (cut ? `Supplier cut-off is ${cut}` : "Off: nothing goes out by itself"), autoNo: "Orders to this supplier are sent by a person — automatic send is not available.", noCancelLbl: "Placed orders cannot be cancelled", noCancelHelp: "Automatic send holds, and texts you, while an amount is far above the last order.", noPhone: "No mobile number — gets no texts", listUnset: "No list yet: everyone can send, and texts go to the owner only.", sendsAt: (time: string, tomorrow: boolean) => `Sends at ${time} ${tomorrow ? "tomorrow" : "today"}`, nextOrder: "Goes in the next order", autoSent: "sent automatically", roleManager: "Manager", roleStaff: "Staff",
     savedEmail: "Order email saved", saveFail: "Couldn't save", badNum: "Enter a number of 0 or more", badCover: "Order gap must be 1 to 84 days",
     dlgTitle: (s: string) => `Order: ${s}`, dlgHelp: "Suggested quantities are filled in — change them if needed. Blank or 0 is left out.", note: "Note (optional)",
     acctLabel: "Our customer no.", waLabel: "WhatsApp link for questions", waHint: "https://chat.whatsapp.com/… or https://wa.me/61…", nameLabel: "Store name shown to suppliers", nameNote: "same for every supplier", emailTo: (to: string) => `Goes by email to ${to}.`, testMail: "Send a test email to me", testSent: (to: string) => `Test email sent to ${to}`, again: "Send again", drop: "Dismiss", dropAsk: "Remove this failed order from the list? (Nothing reached the supplier.)", againOk: "Order sent", to: "To", subject: "Subject", noTo: "No order email — can't send by email. Copy it into Ordermentum or a text message.",
@@ -252,7 +253,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
   useEffect(() => { if (!stores.some(s => s.id === storeId) && stores.length) setStoreId(stores[0].id); }, [storeId, stores]);
   const key = `/api/ordering/${storeId}`;
   const { data: sheet, isLoading } = useQuery<Sheet>({ queryKey: [key], enabled: !!storeId, refetchInterval: 20_000, refetchOnWindowFocus: true });
-  const { data: senders } = useQuery<Array<{ id: string; name: string; role: string; on: boolean }>>({ queryKey: [`${key}/senders`], enabled: !!storeId && isAdmin });
+  const { data: senders } = useQuery<Array<{ id: string; name: string; role: string; on: boolean; hasPhone?: boolean; listSet?: boolean }>>({ queryKey: [`${key}/senders`], enabled: !!storeId && isAdmin });
   const perms = sheet?.perms ?? { canOrder: false, canSetUsage: false };
   const canSend = perms.canSend !== false; // the store's "Who can send" list; the server checks it again
   const canSettings = perms.canSetUsage; // managers with the usage permission, phone or computer
@@ -306,6 +307,19 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
         setOrderQty(o => { if (o[productId] !== v) return o; const n = { ...o }; delete n[productId]; return n; }); // saved: the server's number shows from here (a newer tap keeps its value)
       } catch (e) { fail(e); }
     }, 400);
+  };
+  // basket stage 2: the four fields are saved together (a change restarts today's schedule from now)
+  const saveAuto = async (b: SupplierBlock, p: Partial<{ remindAt: string | null; autoAt: string | null; autoOn: boolean; noCancel: boolean }>) => {
+    const v = { remindAt: b.remindAt ?? null, autoAt: b.autoAt ?? null, autoOn: !!b.autoOn, noCancel: b.noCancel ?? null, ...p };
+    if (!v.autoAt) v.autoOn = false;
+    try { await apiRequest("PUT", `${key}/auto-rule`, { supplierId: b.supplierId, ...v }); refresh(); } catch (e) { fail(e); }
+  };
+  /** What the basket says about when it goes: "Sends at 8:00 pm today", and — once today's order has gone — "Goes in the next order". */
+  const sendsNote = (b: SupplierBlock, any: boolean) => {
+    if (!any) return null;
+    const auto = b.autoOn && b.autoAt && b.canAuto ? t.sendsAt(clockLabel(b.autoAt), sydney(new Date()).hm >= b.autoAt) : null;
+    const next = b.lastCrewOrder === sheet?.today ? t.nextOrder : null;
+    return auto || next ? <p className="flex items-center justify-end gap-1.5 pb-2 text-[12px] font-medium text-[#6a6a6a]" data-testid="text-sends-at"><Clock className="h-3.5 w-3.5" />{[next, auto].filter(Boolean).join(" · ")}</p> : null;
   };
   const setSender = async (employeeId: string, on: boolean) => {
     try { await apiRequest("PUT", `${key}/senders`, { employeeId, on }); await queryClient.invalidateQueries({ queryKey: [`${key}/senders`] }); refresh(); } catch (e) { fail(e); }
@@ -741,6 +755,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
         </>)}
         <div className="sticky bottom-0 z-20 mt-auto border-t border-black/[0.08] bg-white px-4 pt-2.5" style={{ paddingBottom: "calc(10px + env(safe-area-inset-bottom))" }} data-testid="text-order-total">
           {(canSend || b.nextOnly) && <DeliverLine b={b} value={dayOf(b)} onChange={d => setDayPick(p => ({ ...p, [b.supplierId]: d }))} t={t} className="-mt-2.5 mb-2 border-b border-black/[0.06]" />}
+          {sendsNote(b, priced.length > 0)}
           <MinOrderNote t={t} b={b} mo={mo} />
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
@@ -877,12 +892,34 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
               <div className={card} style={{ boxShadow: CARD_SHADOW }}>
                 {senders.map((p, i) => (
                   <label key={p.id} className={`${row} ${i ? line : ""}`}>
-                    <span>{p.name}<span className={`block ${sub}`}>{p.role === "ADMIN" ? t.roleOwner : p.role === "MANAGER" ? t.roleManager : t.roleStaff}</span></span>
+                    <span>{p.name}<span className={`block ${sub}`}>{p.role === "ADMIN" ? t.roleOwner : p.role === "MANAGER" ? t.roleManager : t.roleStaff}{p.hasPhone === false && p.on ? <span className="text-amber-700" data-testid={`text-no-phone-${p.id}`}> · {t.noPhone}</span> : null}</span></span>
                     <Switch checked={p.on} disabled={p.role === "ADMIN"} onCheckedChange={on => setSender(p.id, on)} data-testid={`switch-sender-${p.id}`} />
                   </label>
                 ))}
               </div>
-              <p className={`pl-1 ${sub}`}>{t.sendersHelp}</p>
+              <p className={`pl-1 ${sub}`}>{t.sendersHelp}{senders[0]?.listSet === false ? ` ${t.listUnset}` : ""}</p>
+            </section>
+          )}
+          {isAdmin && (
+            <section className="flex flex-col gap-2" data-testid="section-basket-times">
+              <p className={title}>{t.timesTitle}</p>
+              <div className={card} style={{ boxShadow: CARD_SHADOW }}>
+                <label className={row}><span>{t.remindLbl}<span className={`block ${sub}`}>{t.remindHelp}</span></span>
+                  <Input key={`${b.supplierId}-rem-${b.remindAt}`} type="time" className={`${box} w-32 font-normal`} defaultValue={b.remindAt ?? ""} onBlur={e => { if ((e.target.value || null) !== (b.remindAt ?? null)) saveAuto(b, { remindAt: e.target.value || null }); }} data-testid={`input-remind-at-${b.supplierId}`} />
+                </label>
+                <label className={`${row} ${line}`}><span>{t.autoSendLbl}<span className={`block ${sub}`}>{b.canAuto ? t.autoHelp(b.cutoff ? clockLabel(b.cutoff) : null) : t.autoNo}</span></span>
+                  <Switch className="shrink-0" checked={!!b.autoOn} disabled={!b.canAuto || !b.autoAt} onCheckedChange={on => saveAuto(b, { autoOn: on })} data-testid={`switch-auto-on-${b.supplierId}`} />
+                </label>
+                {b.canAuto && (
+                  <label className={`${row} ${line}`}><span className={sub}>{t.autoTimeLbl}</span>
+                    <Input key={`${b.supplierId}-auto-${b.autoAt}`} type="time" className={`${box} w-32 font-normal`} defaultValue={b.autoAt ?? ""} onBlur={e => { if ((e.target.value || null) !== (b.autoAt ?? null)) saveAuto(b, { autoAt: e.target.value || null }); }} data-testid={`input-auto-at-${b.supplierId}`} />
+                  </label>
+                )}
+                <label className={`flex min-h-[56px] items-start justify-between gap-3 py-3 ${line}`}>
+                  <span className="text-[15px] font-medium">{t.noCancelLbl}<span className={`mt-0.5 block ${sub}`}>{t.noCancelHelp}</span></span>
+                  <Switch className="mt-1 shrink-0" checked={!!b.noCancel} onCheckedChange={on => saveAuto(b, { noCancel: on })} data-testid={`switch-no-cancel-${b.supplierId}`} />
+                </label>
+              </div>
             </section>
           )}
           {(b.robot || b.robotTest) && isAdmin && (
@@ -1229,7 +1266,7 @@ function OrderDialog({ storeId, block, lang, initial, deliverOn, robotOnline, is
               </div>
               {isEmail ? <p className={help} data-testid="text-order-email-to">{preview.to ? t.emailTo(preview.to) : <span className="text-[#c13515]">{t.noTo}</span>}</p>
                 : <p className={help}>{robotPlaces ? t.robotPlaceHelp : block.robot ? t.robotHelp : t.siteHelp}</p>}
-              {robotSiteOf(block.orderTarget) === "pearl" && <p className={help} data-testid="text-no-cancel">{t.noCancel}</p>}
+              {block.noCancel && <p className={help} data-testid="text-no-cancel">{t.noCancel}</p>}
               {block.robot && !robotOnline && <Warn>{t.robotOff}</Warn>}
             </div>
           );
@@ -1369,7 +1406,7 @@ function PastRow({ p, storeId, lang, isAdmin, withSupplier, open, onToggle, tint
     const chk = t.chk[o.check].replace(/^\S+\s/, "");
     const state = o.status !== "sent" ? t.st[o.status] : o.invoice ? `${m.invoice} ${o.invoice.number} · ${chk}` : `${t.st[o.channel]} · ${chk}`;
     return (<div>
-      <HistRow dot={orderDot(o)} title={withSupplier ?? when} sub={`${withSupplier ? `${when} · ` : ""}${state}`} amount={orderAmount(o)?.v} approx={orderAmount(o)?.approx} faded={o.status === "cancelled"} onClick={onToggle} testId={`order-row-${o.id}`} />
+      <HistRow dot={orderDot(o)} title={withSupplier ?? when} sub={`${withSupplier ? `${when} · ` : ""}${state}${o.auto ? ` · ${t.autoSent}` : ""}`} amount={orderAmount(o)?.v} approx={orderAmount(o)?.approx} faded={o.status === "cancelled"} onClick={onToggle} testId={`order-row-${o.id}`} />
       {open && <OrderRecord storeId={storeId} order={o} lang={lang} isAdmin={isAdmin} tint={tint} />}
       {again}
     </div>);
@@ -1470,7 +1507,7 @@ function RecentOrders({ storeId, lang, isAdmin }: { storeId: string; lang: Lang;
                   {o.status === "sent" ? t.st[o.channel] : t.st[o.status]}
                 </span>
                 {o.status === "sent" && <span className={`rounded px-1.5 text-[11px] ${tone[o.check]}`}>{t.chk[o.check]}</span>}
-                <span className="text-xs text-muted-foreground">{when(orderAt(o))}{o.sentByName ? ` · ${o.sentByName}` : ""}</span>
+                <span className="text-xs text-muted-foreground">{when(orderAt(o))}{o.auto ? ` · ${t.autoSent}` : o.sentByName ? ` · ${o.sentByName}` : ""}</span>
               </div>
               {o.invoice && <p className="text-xs text-muted-foreground mt-0.5">{t.invoiceLbl} {o.invoice.number} · {o.invoice.date}{o.invoice.amount != null ? ` · $${o.invoice.amount.toFixed(2)}` : ""} · {o.invoice.mode === "manual" ? t.manualLbl : t.autoLbl}</p>}
               {o.deliverOn && <p className="text-xs text-muted-foreground mt-0.5" data-testid={`text-deliver-on-${o.id}`}>{t.deliverRec(dayLabel(o.deliverOn))}</p>}

@@ -24,8 +24,9 @@ import { fetchLinkedPdfs, backfillLinkedPdfs } from "./linkedPdf";
 import { gmailConfigured, gmailAuthUrl, gmailCallback, gmailDisconnect, gmailStatus, pollGmail, startGmailPoll, backfillGmail, claimMessageId } from "./gmailInbox";
 import { registerRobotWatch, claimCheck, siteLocked, siteOfOrder, cartNotes, resumeLogin } from "./robotWatch";
 import { robotSiteOf } from "@shared/orderRobot";
-import { orderingSheet, recentInvoices, orderingPerms, pinItem, setPhoto, queueRobotOrder, previewOrderSms, sendOrderSms, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, supplierCancelled, setDeliveryDay, setAutoPlace, setRobotStaff, setDeliveryRule, setBasket, basketSent, canSendOrders, senderList, setSender, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, setOrderMin, setOrderIdent, retryOrder, orderReminder, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
+import { orderingSheet, recentInvoices, orderingPerms, pinItem, setPhoto, queueRobotOrder, previewOrderSms, sendOrderSms, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, supplierCancelled, setDeliveryDay, setAutoPlace, setRobotStaff, setDeliveryRule, setAutoRule, setBasket, basketSent, canSendOrders, senderList, setSender, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, setOrderMin, setOrderIdent, retryOrder, orderReminder, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
 import { sendPlainEmail } from "./mailer";
+import { orderAutoTick, autoJustSent } from "./orderAuto";
 import { whatsappLink } from "@shared/orderText";
 import {
   insertStoreSchema,
@@ -4665,7 +4666,9 @@ export async function registerRoutes(
     return { supplierId: b.supplierId, lines, note: typeof b.note === "string" ? b.note.slice(0, 2000) : null, deliverOn: day };
   };
   // an order now exists in Crew (sent, waiting, or failed with "Try again"): its supplier's basket empties. A cancelled-unplaced order puts it back
-  const left = async <T,>(req: Request, input: { supplierId: string; lines: OrderLineInput[] }, r: T): Promise<T> => {
+  const left = async <T,>(req: Request, input: { supplierId: string; lines: OrderLineInput[] }, run: () => Promise<T>): Promise<T> => {
+    if (await autoJustSent(req.params.storeId, input.supplierId)) throw new Error("This basket was sent automatically a moment ago — look under Recent orders before sending again"); // never two orders in the same minute
+    const r = await run();
     const id = (r as any)?.id; if (typeof id === "string") await basketSent(req.params.storeId, input.supplierId, id, input.lines, req.user?.id ?? null).catch(e => console.error("basket not cleared:", e));
     return r;
   };
@@ -4695,7 +4698,7 @@ export async function registerRoutes(
   app.post("/api/ordering/:storeId/send", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "send"); if (deny) return res.status(403).json({ error: deny });
     const input = orderInput(req.body); if (!input) return res.status(400).json({ error: "supplierId and lines [{productId, qty ≥ 0}] are required" });
-    try { res.json(await left(req, input, await sendOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, sendPlainEmail, input.deliverOn))); }
+    try { res.json(await left(req, input, () => sendOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, sendPlainEmail, input.deliverOn))); }
     catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });
   // owner only: the same email, to the company mailbox instead of the supplier; no order is recorded
@@ -4726,21 +4729,21 @@ export async function registerRoutes(
   app.post("/api/ordering/:storeId/send-sms", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "send"); if (deny) return res.status(403).json({ error: deny });
     const input = orderInput(req.body); if (!input) return res.status(400).json({ error: "supplierId and lines [{productId, qty ≥ 0}] are required" });
-    try { res.json(await left(req, input, await sendOrderSms(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, (to, text, ref) => sendSms(to, text, "order", ref), input.deliverOn))); }
+    try { res.json(await left(req, input, () => sendOrderSms(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, (to, text, ref) => sendSms(to, text, "order", ref), input.deliverOn))); }
     catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });
   // the manager copied the order into Ordermentum / a text: keep it for invoice matching
   app.post("/api/ordering/:storeId/record", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "send"); if (deny) return res.status(403).json({ error: deny });
     const input = orderInput(req.body); if (!input) return res.status(400).json({ error: "supplierId and lines [{productId, qty ≥ 0}] are required" });
-    try { res.json(await left(req, input, await sendOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, null, input.deliverOn))); }
+    try { res.json(await left(req, input, () => sendOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, null, input.deliverOn))); }
     catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });
   // website orders: staff queue it, the Mac order robot fills the supplier's cart, staff place it after checking
   app.post("/api/ordering/:storeId/robot", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "send"); if (deny) return res.status(403).json({ error: deny });
     const input = orderInput(req.body); if (!input) return res.status(400).json({ error: "supplierId and lines [{productId, qty ≥ 0}] are required" });
-    try { res.json(await left(req, input, await queueRobotOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, req.user?.role === "ADMIN", input.deliverOn))); }
+    try { res.json(await left(req, input, () => queueRobotOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, req.user?.role === "ADMIN", input.deliverOn))); }
     catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });
   // a person closes a robot order: placed on the site / back to the robot / cancel (reason required)
@@ -4777,12 +4780,30 @@ export async function registerRoutes(
     if (typeof req.body?.supplierId !== "string" || typeof req.body?.nextOnly !== "boolean" || (cutoff !== null && !/^([01]\d|2[0-3]):[0-5]\d$/.test(cutoff))) return res.status(400).json({ error: "supplierId, nextOnly and an HH:MM cutoff are required" });
     try { await setDeliveryRule(req.params.storeId, req.body.supplierId, req.body.nextOnly, cutoff); res.json({ ok: true }); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
+  // basket stage 2 — owner: reminder time, automatic-send time and switch, "placed orders cannot be cancelled"
+  app.put("/api/ordering/:storeId/auto-rule", async (req: Request, res: Response) => {
+    if (req.user?.role !== "ADMIN") return res.status(403).json({ error: "FORBIDDEN_ADMIN_ONLY" });
+    const hm = (v: any) => (v == null || v === "" ? null : /^([01]\d|2[0-3]):[0-5]\d$/.test(String(v)) ? String(v) : undefined);
+    const b = req.body ?? {}, remindAt = hm(b.remindAt), autoAt = hm(b.autoAt);
+    if (typeof b.supplierId !== "string" || remindAt === undefined || autoAt === undefined || typeof b.autoOn !== "boolean" || (b.autoOn && !autoAt) || !(b.noCancel == null || typeof b.noCancel === "boolean"))
+      return res.status(400).json({ error: "supplierId, HH:MM times, autoOn (needs a send time) and noCancel are required" });
+    try { await setAutoRule(req.params.storeId, b.supplierId, { remindAt, autoAt, autoOn: b.autoOn, noCancel: b.noCancel ?? null }); res.json({ ok: true }); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
+  });
   app.put("/api/ordering/:storeId/auto-place", async (req: Request, res: Response) => {
     if (req.user?.role !== "ADMIN") return res.status(403).json({ error: "FORBIDDEN_ADMIN_ONLY" });
     if (typeof req.body?.supplierId !== "string" || typeof req.body?.on !== "boolean") return res.status(400).json({ error: "supplierId and on are required" });
     try { await setAutoPlace(req.params.storeId, req.body.supplierId, req.body.on); res.json({ ok: true }); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
   // robot orders a person must act on: the red band in Crew + a text (Crew's Guni number) every 30 min until sorted
+  // basket stage 2: every minute, the reminder to check and the automatic send (server/orderAuto.ts — once-only by its own log, so a restart neither skips nor doubles).
+  // Nothing happens until the owner sets a time for a supplier. ORDER_AUTO=off stops it altogether.
+  let autoBusy = false;
+  setInterval(() => {
+    if (autoBusy || process.env.ORDER_AUTO === "off") return;
+    autoBusy = true;
+    orderAutoTick({ notify: (to, text, ref) => sendSms(to, text, "order-auto", ref), orderSms: (to, text, ref) => sendSms(to, text, "order", ref), orderMail: sendPlainEmail })
+      .catch(e => console.error("order auto failed", e)).finally(() => { autoBusy = false; });
+  }, 60_000).unref();
   setInterval(() => {
     if (!smsConfigured()) return;
     alertRobotOrders((to, text, ref) => sendSms(to, text, "robot-alert", ref), quietHours()).catch(e => console.error("robot alerts failed", e));
