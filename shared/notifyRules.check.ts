@@ -14,7 +14,8 @@ assert.equal(line("order_must_send"), "Senders · phone, then text 2 h before cu
 assert.equal(line("order_offline"), "Owner · phone and text at once");
 assert.equal(line("order_sent"), "Team group · WhatsApp · each order");
 assert.equal(KIND.order_sent.def.on, false);
-assert.equal(line("payslip_ready"), "Each person · phone · once · not built yet");
+assert.equal(line("payslip_ready"), "Each person · phone · once · staff have no payslip page yet");
+assert.equal(line("timesheets_waiting"), "Managers · phone"); assert.ok(!KIND.notice_new.how.includes("whatsapp") && !KIND.timesheets_waiting.who.includes("staff"));
 // stage 3 of the plan: the roster ones
 assert.equal(line("roster_out"), "All staff · phone"); assert.equal(line("shift_changed"), "That person · phone");
 assert.ok(ruleSay(KIND.roster_out, KIND.roster_out.def).rest.includes("sees it in the app only"));

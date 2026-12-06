@@ -7,7 +7,7 @@ import { db } from "./db";
 import { notify } from "./notify";
 import { dueAt, sydney } from "@shared/orderAuto";
 import { dayShift } from "@shared/orderQty";
-import { mondayOf, rosterOutText, shiftChangedText, shiftTomorrowText, type Span } from "@shared/notifyTexts";
+import { mondayOf, noticeNewText, rosterOutText, shiftChangedText, shiftTomorrowText, timesheetChangedText, timesheetsWaitingText, type Span } from "@shared/notifyTexts";
 
 const rows = async (q: any) => ((await db.execute(q)) as any).rows as any[];
 const today = () => sydney(new Date()).day;
@@ -46,7 +46,30 @@ async function shiftsTomorrow(now: Date) {
     if (await claim(`shift_tomorrow:${person}:${day}`)) await notify(shifts[0].storeId, "shift_tomorrow", { text: shiftTomorrowText(shifts), ref: `${person}:${day}`, person, link: roster });
 }
 
+// ── Timesheets and notices ──────────────────────────────────────────────────
+const approvals = (role: string) => (role === "ADMIN" ? "/admin/approvals" : "/m/portal?dest=manage");
+/** A manager changed the hours of somebody's timesheet (now) or took it out (null): that person only. Old ones (over 5 weeks) are bookkeeping, not news. */
+export const timesheetChanged = (sheet: { storeId: string; employeeId: string; date: string; actualStartTime: string; actualEndTime: string }, now: Span | null, reason?: string | null, by?: string) =>
+  quietly("timesheet changed", async () => {
+    if (by === sheet.employeeId || sheet.date < dayShift(today(), -35)) return;
+    const text = timesheetChangedText(sheet.date, { start: sheet.actualStartTime, end: sheet.actualEndTime }, now, reason);
+    if (text) await notify(sheet.storeId, "timesheet_changed", { text, ref: `${sheet.employeeId}:${sheet.date}`, person: sheet.employeeId, link: () => "/m/portal?dest=timesheets" });
+  });
+/** 9 am: a store whose timesheets of the last 30 days still wait for approval — one line with the count. Older leftovers are not counted. */
+async function timesheetsWaiting(now: Date) {
+  if (!dueAt(now, "09:00", null)) return;
+  const day = sydney(now).day;
+  for (const r of await rows(sql`SELECT store_id, count(*)::int AS n, min(date) AS oldest FROM shift_timesheets WHERE status = 'PENDING' AND date BETWEEN ${dayShift(day, -30)} AND ${day} GROUP BY store_id`))
+    if (await claim(`timesheets_waiting:${r.store_id}:${day}`)) await notify(r.store_id, "timesheets_waiting", { text: timesheetsWaitingText(r.n, r.oldest), ref: `${r.store_id}:${day}`, link: approvals });
+}
+/** A notice was posted: the staff of its store — or of every store, each person once. Not the person who wrote it. */
+export const noticeNew = (title: string, storeId: string | null, by?: string) => quietly("new notice", async () => {
+  const told = new Set<string>(by ? [by] : []);
+  const stores = storeId ? [storeId] : (await rows(sql`SELECT id FROM stores WHERE active ORDER BY name`)).map(r => r.id as string);
+  for (const s of stores) await notify(s, "notice_new", { text: noticeNewText(title), told, link: role => (role === "ADMIN" ? "/admin/notices" : "/m/portal") });
+});
+
 /** Every minute: the daily looks. Each is due for three hours after its time and claims its day, so it runs once. */
 export async function notifyTick(now = new Date()) {
-  for (const look of [shiftsTomorrow]) await quietly(look.name, () => look(now));
+  for (const look of [shiftsTomorrow, timesheetsWaiting]) await quietly(look.name, () => look(now));
 }

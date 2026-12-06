@@ -16,6 +16,16 @@ assert.equal(say(t.shiftTomorrowText([{ store: "Sushi", ...a }, { store: "Sandwi
 assert.deepEqual(noticeOf(all[1]), { title: "Your Sushi shift on Tue 8 Dec changed", body: "now 10:00 am – 4:30 pm (was 9:00 am – 3:00 pm)." });
 assert.deepEqual(noticeOf(all[4]), { title: "You work tomorrow", body: "Sushi, 9:00 am – 3:00 pm and Sandwich, 4:00 pm – 8:00 pm." });
 
+// timesheets and notices
+assert.equal(say(t.timesheetsWaitingText(17, "2026-11-30")), "[Timesheets] 17 timesheets are waiting for approval. The oldest is from Mon 30 Nov.");
+assert.equal(say(t.timesheetsWaitingText(1, "2026-12-05")), "[Timesheets] 1 timesheet is waiting for approval. The oldest is from Sat 5 Dec.");
+assert.equal(say(t.timesheetChangedText("2026-12-01", a, b, "  left early,\n as agreed ")), "[Timesheets] Your timesheet for Tue 1 Dec was changed: now 10:00 am – 4:30 pm (was 9:00 am – 3:00 pm). Reason: left early, as agreed");
+assert.equal(say(t.timesheetChangedText("2026-12-01", a, null)), "[Timesheets] Your timesheet for Tue 1 Dec was removed by your manager. Ask them if that is not right.");
+assert.equal(t.timesheetChangedText("2026-12-01", a, { ...a }, "x"), null);
+assert.equal(say(t.noticeNewText("Cash Envelope Count Must Match App Record")), "[Notice] New notice: Cash Envelope Count Must Match App Record");
+assert.deepEqual(noticeOf(t.noticeNewText("Closed on Friday")), { title: "New notice", body: "Closed on Friday" });
+assert.ok(t.noticeNewText("x".repeat(500)).length <= 141);
+
 // every text: a topic tag first, plain English, no product or machine words, nothing left unfilled
 for (const s of all) {
   assert.match(s, /^\[[A-Z][a-z]+\] \S/, s); assert.doesNotMatch(s, /\b(crew|robot|bot|automated)\b/i, s);

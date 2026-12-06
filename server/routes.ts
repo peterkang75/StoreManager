@@ -6755,7 +6755,8 @@ export async function registerRoutes(
       if (!actualStartTime || !actualEndTime || !adjustmentReason?.trim()) {
         return res.status(400).json({ error: "actualStartTime, actualEndTime, and adjustmentReason are required" });
       }
-      if (!(await loadSheetOrLock(req, res))) return;
+      const sheet = await loadSheetOrLock(req, res);
+      if (!sheet) return;
       const ts = await storage.updateShiftTimesheet(req.params.id, {
         actualStartTime,
         actualEndTime,
@@ -6763,6 +6764,7 @@ export async function registerRoutes(
         status: "APPROVED",
       });
       if (!ts) return res.status(404).json({ error: "Timesheet not found" });
+      tell.timesheetChanged(sheet, { start: actualStartTime, end: actualEndTime }, adjustmentReason, req.user?.id);
       res.json(ts);
     } catch (err) {
       res.status(500).json({ error: "Failed to edit and approve timesheet" });
@@ -6776,9 +6778,11 @@ export async function registerRoutes(
       if (!actualStartTime || !actualEndTime) {
         return res.status(400).json({ error: "actualStartTime and actualEndTime are required" });
       }
-      if (!(await loadSheetOrLock(req, res))) return;
+      const sheet = await loadSheetOrLock(req, res);
+      if (!sheet) return;
       const ts = await storage.updateShiftTimesheet(req.params.id, { actualStartTime, actualEndTime });
       if (!ts) return res.status(404).json({ error: "Timesheet not found" });
+      tell.timesheetChanged(sheet, { start: actualStartTime, end: actualEndTime }, null, req.user?.id);
       res.json(ts);
     } catch (err) {
       res.status(500).json({ error: "Failed to update timesheet times" });
@@ -6789,9 +6793,11 @@ export async function registerRoutes(
   // PATCH /api/admin/approvals/:id/reject — soft-delete: mark as REJECTED (tombstone)
   app.patch("/api/admin/approvals/:id/reject", async (req: Request, res: Response) => {
     try {
-      if (!(await loadSheetOrLock(req, res))) return;
+      const sheet = await loadSheetOrLock(req, res);
+      if (!sheet) return;
       const ts = await storage.updateShiftTimesheet(req.params.id, { status: "REJECTED" });
       if (!ts) return res.status(404).json({ error: "Timesheet not found" });
+      tell.timesheetChanged(sheet, null, null, req.user?.id);
       res.json(ts);
     } catch (err) {
       console.error("Error rejecting timesheet:", err);
@@ -6801,9 +6807,11 @@ export async function registerRoutes(
 
   app.delete("/api/admin/approvals/:id", async (req: Request, res: Response) => {
     try {
-      if (!(await loadSheetOrLock(req, res))) return;
+      const sheet = await loadSheetOrLock(req, res);
+      if (!sheet) return;
       const success = await storage.deleteShiftTimesheet(req.params.id);
       if (!success) return res.status(404).json({ error: "Timesheet not found" });
+      tell.timesheetChanged(sheet, null, null, req.user?.id);
       res.json({ success: true });
     } catch (err) {
       console.error("Error deleting timesheet:", err);
@@ -7904,6 +7912,7 @@ export async function registerRoutes(
       const parsed = insertNoticeSchema.safeParse(req.body);
       if (!parsed.success) return res.status(400).json({ error: parsed.error.flatten() });
       const notice = await storage.createNotice(parsed.data);
+      if (notice.isActive !== false) tell.noticeNew(notice.title, notice.targetStoreId ?? null, req.user?.id);
       res.status(201).json(notice);
     } catch (err) {
       console.error("Error creating notice:", err);
