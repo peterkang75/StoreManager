@@ -53,7 +53,7 @@ export default {
     await save("list");
     const rows = await page.locator("#tblHistory tbody tr").evaluateAll(trs => trs.map(r => Array.from(r.querySelectorAll("td")).map(td => td.textContent.trim())));
     // "PSF_69195 /- INV-84281": the order number is the first part, the invoice number comes later
-    const all = rows.map(c => ({ no: /^PSF_\d+/.exec(c[1] ?? "")?.[0] ?? "", date: isoDay(c[0]), total: null, status: c[2] || null, delivery: null, lines: null })).filter(o => o.no);
+    const all = rows.map(c => ({ no: /^PSF_\d+/.exec(c[1] ?? "")?.[0] ?? "", date: isoDay(c[0]), total: null, status: c[2] || null, delivery: null, lines: null, invoice: /\bINV-\d+/.exec(c[1] ?? "")?.[0] ?? null })).filter(o => o.no);
     if (!all.length) throw new Error("Pearl: no orders found on the order history page");
     if (all.some(o => !o.date)) throw new Error("Pearl: an order date could not be read");
     const oldest = all.map(o => o.date).sort()[0];

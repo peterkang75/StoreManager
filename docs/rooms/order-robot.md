@@ -563,3 +563,8 @@ node run.mjs try <site> CODE=QTY # Crew 없이 담아 보기
 - **로그인 이어 쓰기는 안 했다**: Pearl 로그인은 브라우저가 닫히면 사라진다. 살리려면 로봇 Chrome을 하루 종일 켜 두거나 로그인표(쿠키)를 파일에 따로 저장해야 하는데, 뒤쪽은 "로그인 정보를 새 곳에 두지 않는다"는 규칙을 약하게 한다. 앞쪽은 "일할 때만 브라우저를 연다"를 바꾸는 일이라 따로 결정이 필요하다.
 - **단계별 시각**: `robot.log`에 일감마다 `+12.3s 단계` 줄이 남는다 — browser open / signed in / cart read / add / cart filled / (주문 단계 화면 이름: cart before Place Order, delivery address, delivery date, delivery date chosen, confirm delivery date, after the last step) / placed / browser closed / told Crew. 주문 목록 읽기도 browser open / signed in / orders read / browser closed.
 - **잰 것 (주문 목록 읽기, 주문 없이)**: 전 11~14초(오늘 10:02 11초, 11:59 13초) → 후 12:09 pm 약 11초(`+0.6s browser open`, `+8.1s signed in`, `+9.4s orders read`, `+10.9s browser closed`). 이 구간은 차이가 재는 오차 안이다. **로그인 한 번이 약 7.5초** — 가장 큰 덩어리이고, 이어 쓰기를 하면 줄어들 부분이다. 장바구니 쪽은 주문 일감에서만 지나가므로 다음 실제 주문 로그에서 확인한다(기대: 많아야 8~10초).
+
+## §34 주문 목록 읽기에 송장 번호 (2026-12-06, 기획방 — AP "Cancelled order" 배지용, 서버 1e6f6d5)
+
+- Pearl 주문 목록의 번호 칸은 `PSF_69195` 또는 `PSF_69195 /- INV-84281` 두 모양뿐이다(저장된 목록 298줄 중 292줄에 송장 번호). 읽기 결과에 `invoice`(`INV-84281`, 없으면 `null`)를 더했다. `no`는 그대로 `PSF_69195`.
+- Nippon·Unleashed·Green Star: 저장된 목록·상세 화면에 송장 번호가 없다(Green Star는 검색 칸 안내 글에만 "Invoice"). 그대로 뒀다.
