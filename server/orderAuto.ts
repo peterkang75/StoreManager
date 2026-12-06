@@ -38,7 +38,7 @@ export async function orderAutoTick(d: AutoDeps, now = new Date()) {
   const today = sydney(now).day;
   // stage 3: a basket that holds only the standing order is a basket with items — fill before looking
   // stage 4: and a basket held for a later delivery day moves in on its sending day
-  for (const s of await rows(sql`SELECT store_id FROM order_standing UNION SELECT store_id FROM order_basket WHERE day <> ''`)) await prepareBaskets(s.store_id, now).catch(e => console.error("baskets not prepared:", e));
+  for (const s of await rows(sql`SELECT store_id FROM ordering_supplier_settings WHERE standing_on UNION SELECT store_id FROM order_basket WHERE day <> ''`)) await prepareBaskets(s.store_id, now).catch(e => console.error("baskets not prepared:", e));
   const sched = await rows(sql`
     SELECT x.store_id, x.supplier_id, x.remind_at, x.auto_at, x.auto_on, x.sched_set_at FROM ordering_supplier_settings x
     WHERE (x.remind_at IS NOT NULL OR (x.auto_on AND x.auto_at IS NOT NULL)

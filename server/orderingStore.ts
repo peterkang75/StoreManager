@@ -32,8 +32,8 @@ export async function orderingSheet(storeId: string) {
   const season: Season = classifyWeekSeason(thisWeek, holidays);
 
   await prepareBaskets(storeId).catch(e => console.error("baskets not prepared:", e)); // never stops the sheet
-  const standing = new Map<string, { qty: number; days: number[] | null }>((((await db.execute(sql`SELECT product_id, qty, days FROM order_standing WHERE store_id = ${storeId}`).catch(() => ({ rows: [] }))) as any).rows as any[])
-    .map(r => [r.product_id, { qty: Number(r.qty), days: r.days ? (r.days as any[]).map(Number) : null }]));
+  // standing order: the amount per delivery weekday ({"1": 4, "4": 6}), only for a supplier where it is switched on
+  const standing = new Map<string, Record<string, number>>((((await db.execute(sql`${STANDING} AND s.store_id = ${storeId}`).catch(() => ({ rows: [] }))) as any).rows as any[]).map(r => [r.product_id, r.amounts]));
   // the shared basket: one number per item, who set it and when, and what it was before
   type InBasket = { qty: number; was: number | null; by: string | null; at: string; standing: boolean };
   const basket = new Map<string, InBasket>(), later = new Map<string, Record<string, InBasket>>(), laterBy = new Map<string, Map<string, number>>(); // later: held for a later delivery day, by product then day
@@ -122,7 +122,7 @@ export async function orderingSheet(storeId: string) {
   };
 
   const settings: any[] = ((await db.execute(sql`
-    SELECT supplier_id, cover_weeks, order_days, place_days, order_method, order_target, order_login, order_password IS NOT NULL AS has_password, robot_auto_place, robot_staff, next_only, cutoff, remind_at, auto_at, auto_on, no_cancel, min_order, freight_below, freight_fee, account_no, whatsapp_link FROM ordering_supplier_settings WHERE store_id = ${storeId}`)) as any).rows;
+    SELECT supplier_id, cover_weeks, order_days, place_days, order_method, order_target, order_login, order_password IS NOT NULL AS has_password, robot_auto_place, robot_staff, next_only, cutoff, standing_on, remind_at, auto_at, auto_on, no_cancel, min_order, freight_below, freight_fee, account_no, whatsapp_link FROM ordering_supplier_settings WHERE store_id = ${storeId}`)) as any).rows;
   const cover = new Map<string, number>(settings.filter(r => r.cover_weeks != null).map(r => [r.supplier_id, Number(r.cover_weeks)]));
   const orderDays = new Map<string, number[]>(settings.filter(r => r.order_days?.length).map(r => [r.supplier_id, r.order_days.map(Number)]));
   const how = new Map<string, any>(settings.map(r => [r.supplier_id, r]));
@@ -179,7 +179,7 @@ export async function orderingSheet(storeId: string) {
     return b && (!a || b.day >= a.day) ? b : a;
   };
 
-  const suppliers = new Map<string, { supplierId: string; supplierName: string; shortName: string | null; about: string | null; prevFromCrew: boolean; lastCrewOrder: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; nextOnly: boolean; cutoff: string | null; remindAt: string | null; autoAt: string | null; autoOn: boolean; noCancel: boolean; canAuto: boolean; prevOrderDate: string | null; items: any[] }>();
+  const suppliers = new Map<string, { standingOn: boolean; supplierId: string; supplierName: string; shortName: string | null; about: string | null; prevFromCrew: boolean; lastCrewOrder: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; nextOnly: boolean; cutoff: string | null; remindAt: string | null; autoAt: string | null; autoOn: boolean; noCancel: boolean; canAuto: boolean; prevOrderDate: string | null; items: any[] }>();
   for (const r of rows) {
     const sup = suppliers.get(r.supplier_id) ?? suppliers.set(r.supplier_id, { supplierId: r.supplier_id, supplierName: r.supplier_name, shortName: r.short_name ?? null, about: r.tagline ?? null, orderEmail: (how.get(r.supplier_id)?.order_method === "email" && how.get(r.supplier_id)?.order_target) || r.order_email || null, coverWeeks: coverFor(r.supplier_id), gapDays: gapFor(r.supplier_id), coverAuto: !cover.has(r.supplier_id) && autoCover.has(r.supplier_id),
       orderDays: orderDays.get(r.supplier_id) ?? [], placeDays: (how.get(r.supplier_id)?.place_days ?? []).map(Number),
@@ -191,6 +191,7 @@ export async function orderingSheet(storeId: string) {
       ...((h: any) => ({ remindAt: h?.remind_at ?? null, autoAt: h?.auto_at ?? null, autoOn: !!h?.auto_on, noCancel: h?.no_cancel ?? !!h?.next_only,
         canAuto: h?.order_method === "sms" ? !!h.order_target : h?.order_method === "email" ? !!r.order_email
           : h?.order_method === "website" && !!h.robot_auto_place && ROBOT_PLACE.has(robotSiteFor(h.order_target, !!h.robot_staff) ?? "") }))(how.get(r.supplier_id)),
+      standingOn: !!how.get(r.supplier_id)?.standing_on,
       nextOnly: !!how.get(r.supplier_id)?.next_only, cutoff: how.get(r.supplier_id)?.cutoff ?? null, // the delivery day cannot be chosen: the sheet says when the order arrives
       minOrder: numOrNull(how.get(r.supplier_id)?.min_order), freightBelow: numOrNull(how.get(r.supplier_id)?.freight_below), freightFee: numOrNull(how.get(r.supplier_id)?.freight_fee), accountNo: how.get(r.supplier_id)?.account_no ?? null, whatsappLink: how.get(r.supplier_id)?.whatsapp_link ?? null,
       // prevOrderDate is the day of the record "last N" comes from: an order sent from Crew (prevFromCrew) or else an invoice — an invoice day is not an order day
@@ -811,14 +812,19 @@ async function basketBack(orderId: string) {
 export const basketDayOf = (h: { next_only?: boolean | null; cutoff?: string | null; order_days?: unknown[] | null } | undefined, now = new Date()) =>
   arrivalDay(now, h?.next_only ? h.cutoff ?? null : null, (h?.order_days ?? []).map(Number));
 
-/** The owner's / a sender's default amount for an item, on the delivery days it applies (null = every delivery day). 0 / null removes it. The basket already filled for today is left as it is. */
-export async function setStanding(storeId: string, productId: string, qty: number | null, days: number[] | null) {
-  const [p] = ((await db.execute(sql`SELECT supplier_id FROM supplier_products WHERE id = ${productId}`)) as any).rows;
+// the standing amounts in use: only a supplier whose standing order is switched on (ordering_supplier_settings.standing_on) shows or fills them
+const STANDING = sql`SELECT s.product_id, s.supplier_id, s.amounts, x.next_only, x.cutoff, x.order_days FROM order_standing s
+  JOIN ordering_supplier_settings x ON x.store_id = s.store_id AND x.supplier_id = s.supplier_id AND x.standing_on WHERE s.amounts IS NOT NULL`;
+/** The owner's / a sender's standing amounts for an item: one number per delivery weekday ({"1": 4, "4": 6}, 0 = Sunday). None left removes the item. The basket already filled for today is left as it is. */
+export async function setStanding(storeId: string, productId: string, amounts: Record<string, unknown>) {
+  const [p] = ((await db.execute(sql`SELECT p.supplier_id, x.standing_on FROM supplier_products p
+    LEFT JOIN ordering_supplier_settings x ON x.supplier_id = p.supplier_id AND x.store_id = ${storeId} WHERE p.id = ${productId}`)) as any).rows;
   if (!p) throw new Error("Unknown product");
-  if (!(qty != null && qty > 0)) { await db.execute(sql`DELETE FROM order_standing WHERE store_id = ${storeId} AND product_id = ${productId}`); return { ok: true }; }
-  const d = days?.length ? sql`ARRAY[${sql.join(days.map(x => sql`${x}`), sql`, `)}]::int[]` : sql`NULL`;
-  await db.execute(sql`INSERT INTO order_standing (store_id, product_id, supplier_id, qty, days) VALUES (${storeId}, ${productId}, ${p.supplier_id}, ${qty}, ${d})
-    ON CONFLICT (store_id, product_id) DO UPDATE SET qty = EXCLUDED.qty, days = EXCLUDED.days`);
+  if (!p.standing_on) throw new Error("This supplier has no standing order");
+  const a = Object.fromEntries(Object.entries(amounts ?? {}).filter(([d, q]) => /^[0-6]$/.test(d) && typeof q === "number" && q > 0 && q < 100000));
+  if (!Object.keys(a).length) { await db.execute(sql`DELETE FROM order_standing WHERE store_id = ${storeId} AND product_id = ${productId}`); return { ok: true }; }
+  await db.execute(sql`INSERT INTO order_standing (store_id, product_id, supplier_id, amounts) VALUES (${storeId}, ${productId}, ${p.supplier_id}, ${JSON.stringify(a)}::jsonb)
+    ON CONFLICT (store_id, product_id) DO UPDATE SET amounts = EXCLUDED.amounts`);
   return { ok: true };
 }
 /**
@@ -827,9 +833,7 @@ export async function setStanding(storeId: string, productId: string, qty: numbe
  * An amount a person has already set for the item is kept.
  */
 export async function fillStanding(storeId: string, now = new Date()) {
-  const st: any[] = ((await db.execute(sql`
-    SELECT s.product_id, s.supplier_id, s.qty, s.days, x.next_only, x.cutoff, x.order_days
-    FROM order_standing s LEFT JOIN ordering_supplier_settings x ON x.store_id = s.store_id AND x.supplier_id = s.supplier_id WHERE s.store_id = ${storeId}`)) as any).rows;
+  const st: any[] = ((await db.execute(sql`${STANDING} AND s.store_id = ${storeId}`)) as any).rows;
   for (const supplierId of Array.from(new Set(st.map(r => r.supplier_id as string)))) {
     const mine = st.filter(r => r.supplier_id === supplierId);
     await fillDay(storeId, supplierId, basketDayOf(mine[0], now), mine, "");
@@ -837,8 +841,8 @@ export async function fillStanding(storeId: string, now = new Date()) {
 }
 /** The standing amounts that apply on delivery day `day`, into the basket `into` ('' = the current one, or the held basket of that day) — once per store + supplier + day. */
 async function fillDay(storeId: string, supplierId: string, day: string, standing: any[], into: string) {
-  const dow = new Date(`${day}T00:00:00Z`).getUTCDay();
-  const todays = standing.filter(r => !r.days || (r.days as any[]).map(Number).includes(dow));
+  const dow = new Date(`${day}T00:00:00Z`).getUTCDay(); // the DELIVERY day's own amount: Thursday's basket starts with Thursday's number
+  const todays = standing.map(r => ({ product_id: r.product_id, qty: Number(r.amounts?.[dow]) })).filter(r => r.qty > 0);
   if (!todays.length) return;
   const got = ((await db.execute(sql`INSERT INTO order_auto_log (store_id, supplier_id, day, kind) VALUES (${storeId}, ${supplierId}, ${day}::date, 'fill') ON CONFLICT DO NOTHING RETURNING 1`)) as any).rows.length > 0;
   if (!got) return;
@@ -857,7 +861,7 @@ export async function openBasket(storeId: string, supplierId: string, day: strin
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day)) || day <= basketDayOf(how, now) || day > addDays(sydneyToday(), 60)
     || (days.length && !days.includes(new Date(`${day}T00:00:00Z`).getUTCDay()))) throw new Error("Not a later delivery day for this supplier");
   if (sydneyToday() >= sendDayFor(day, { nextOnly: !!how?.next_only, placeDays: (how?.place_days ?? []).map(Number) })) throw new Error("That day's order goes today — use the main basket");
-  const st: any[] = ((await db.execute(sql`SELECT product_id, qty, days FROM order_standing WHERE store_id = ${storeId} AND supplier_id = ${supplierId}`)) as any).rows;
+  const st: any[] = ((await db.execute(sql`${STANDING} AND s.store_id = ${storeId} AND s.supplier_id = ${supplierId}`)) as any).rows;
   await fillDay(storeId, supplierId, day, st, day);
   return { ok: true };
 }

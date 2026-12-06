@@ -4685,13 +4685,11 @@ export async function registerRoutes(
     if (typeof req.body?.supplierId !== "string" || typeof req.body?.day !== "string") return res.status(400).json({ error: "supplierId and day are required" });
     try { res.json(await openBasket(req.params.storeId, req.body.supplierId, req.body.day)); } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });
-  // standing order: the default amount for an item and its delivery days — the owner and the store's senders
+  // standing order: an item's amount per delivery weekday {amounts: {"1": 4, "4": 6}} — the owner and the store's senders
   app.put("/api/ordering/:storeId/standing", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "send"); if (deny) return res.status(403).json({ error: deny });
-    const qty = optNum(req.body?.qty), days = req.body?.days;
-    if (typeof req.body?.productId !== "string" || (qty !== null && !(qty >= 0 && qty < 100000)) || !(days == null || (Array.isArray(days) && days.every((d: any) => Number.isInteger(d) && d >= 0 && d <= 6))))
-      return res.status(400).json({ error: "productId, qty ≥ 0 and days (0–6) are required" });
-    try { res.json(await setStanding(req.params.storeId, req.body.productId, qty, days ?? null)); } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
+    if (typeof req.body?.productId !== "string" || !req.body?.amounts || typeof req.body.amounts !== "object") return res.status(400).json({ error: "productId and amounts are required" });
+    try { res.json(await setStanding(req.params.storeId, req.body.productId, req.body.amounts)); } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });
   // who can send orders at this store — the owner's list
   app.get("/api/ordering/:storeId/senders", async (req: Request, res: Response) => {

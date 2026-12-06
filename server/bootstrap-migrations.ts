@@ -456,6 +456,18 @@ const STATEMENTS: string[] = [
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS auto_result text`, // the outcome people were told: placed | stopped | waiting
   // basket stage 3: standing order — default amounts per item, on the delivery days they apply (days NULL = every delivery day)
   `CREATE TABLE IF NOT EXISTS order_standing (store_id varchar NOT NULL, product_id varchar NOT NULL, supplier_id varchar NOT NULL, qty numeric NOT NULL, days int[], PRIMARY KEY (store_id, product_id))`,
+  // standing order, per delivery day (owner, 2026-12-06 "Mon–Wed 4, Thu–Fri 6"): amounts {"1": 4, "4": 6} by weekday (0 = Sun). The first shape
+  // (one qty + days; no days = every delivery day) is carried over once; qty / days are not read any more
+  `ALTER TABLE order_standing ADD COLUMN IF NOT EXISTS amounts jsonb`,
+  `ALTER TABLE order_standing ALTER COLUMN qty DROP NOT NULL`,
+  `UPDATE order_standing o SET amounts = (SELECT jsonb_object_agg(d::text, o.qty) FROM unnest(coalesce(o.days,
+       (SELECT nullif(x.order_days, '{}') FROM ordering_supplier_settings x WHERE x.store_id = o.store_id AND x.supplier_id = o.supplier_id), ARRAY[0,1,2,3,4,5,6])) d)
+   WHERE o.amounts IS NULL AND o.qty IS NOT NULL`,
+  // the standing order shows (and fills) only where it is used: a per-supplier flag, NULL / false = off. On for Pearl Seafoods at Sushi (the salmon order) —
+  // set once: a value someone saved later is never overwritten
+  `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS standing_on boolean`,
+  `UPDATE ordering_supplier_settings x SET standing_on = true FROM suppliers s, stores st
+   WHERE s.id = x.supplier_id AND st.id = x.store_id AND s.name = 'Pearl Seafoods' AND st.name = 'Sushi' AND x.standing_on IS NULL`,
   `ALTER TABLE order_basket ADD COLUMN IF NOT EXISTS standing boolean NOT NULL DEFAULT false`, // put there by the standing order and not touched since
   // basket stage 4: a basket belongs to a delivery day. day '' = the current basket (as before); 'YYYY-MM-DD' = held for that later delivery day
   `ALTER TABLE order_basket ADD COLUMN IF NOT EXISTS day text NOT NULL DEFAULT ''`,
