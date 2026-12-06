@@ -776,9 +776,11 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
             );
           })}
         </div>
+        {/* extras below the order: a clear gap and a hairline, then quiet folded rows — nothing here may out-shout the item rows (owner, 2026-12-06) */}
+        <div className="mt-8 divide-y divide-black/[0.06] border-t border-black/[0.08] empty:hidden">
         <LastOrderCard storeId={storeId} lang={lang} isAdmin={isAdmin} b={b} fmtDay={fmtDay}
           onSameAgain={q => Object.entries(q).forEach(([id, v]) => saveBasket(id, v, ld))} />
-        {idle.length > 0 && (<>
+        {idle.length > 0 && (<div>
           {/* folded by default. Nothing in here can carry an amount: an item with one (typed, Suggest, Same again) is on the list above */}
           <button type="button" className="flex min-h-[48px] w-full items-center justify-between gap-2 px-4 text-left text-[13px] font-semibold text-[#6a6a6a]" aria-expanded={idleOpen} onClick={() => setIdleOpen(!idleOpen)} data-testid="button-idle-toggle">
             {m.idle(idle.length)}<ChevronDown className={`h-5 w-5 shrink-0 text-[#b0b0b0] transition-transform duration-200 motion-reduce:transition-none ${idleOpen ? "rotate-180" : ""}`} />
@@ -796,7 +798,8 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
               </div>
             ))}
           </div>}
-        </>)}
+        </div>)}
+        </div>
         <div className="sticky bottom-0 z-20 mt-auto border-t border-black/[0.08] bg-white px-4 pt-2.5" style={{ paddingBottom: "calc(10px + env(safe-area-inset-bottom))" }} data-testid="text-order-total">
           {ld ? <p className="pb-2 text-right text-[12px] font-medium text-[#6a6a6a]" data-testid="text-later-saved">{t.savedAsYouGo}</p> : <>
           {sendsNote(b, priced.length > 0)}
@@ -1546,20 +1549,15 @@ function LastOrderCard({ storeId, lang, isAdmin, b, fmtDay, onSameAgain }: { sto
   const ids = useMemo(() => new Set(b.items.map(i => i.productId)), [b.items]);
   if (!mine.length && !b.prevOrderDate) return null;
   return (
-    <div className="mx-4 my-4 rounded-[20px] bg-white px-4 py-3" style={{ boxShadow: CARD_SHADOW }} data-testid="card-last-order">
-      {/* the closed card carries no button: "Same again" belongs to one order or invoice, so it sits inside that row once opened (owner, 2026-12-04) */}
-      <div className="flex items-center gap-2">
-        <button type="button" className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 text-left" aria-expanded={open} disabled={!can} onClick={() => setOpen(!open)} data-testid="button-last-order">
-          <span className="min-w-0 flex-1">
-            <span className="block text-[13px] font-semibold text-[#6a6a6a]" data-testid="text-last-title">{b.prevFromCrew || !b.prevOrderDate ? m.lastOrder : m.lastInvoice}</span>
-            {/* the newest of the two: an invoice we received, or an order sent from Crew */}
-            <span className="block truncate text-[14px] font-medium">{b.prevOrderDate ? fmtDay(b.prevOrderDate) : "—"}{prev ? ` · ${m.items(prev)}` : ""}</span>
-          </span>
-          {can && <ChevronDown className={`h-5 w-5 shrink-0 text-[#b0b0b0] transition-transform duration-200 motion-reduce:transition-none ${open ? "rotate-180" : ""}`} />}
-        </button>
-      </div>
+    <div data-testid="card-last-order">
+      {/* a quiet folded row, the same weight as "Not ordered lately" under it — no raised card. "Same again" belongs to one order or invoice, so it sits inside that row once opened (owner, 2026-12-04) */}
+      <button type="button" className="flex min-h-[48px] w-full items-center justify-between gap-2 px-4 text-left text-[13px] font-semibold text-[#6a6a6a]" aria-expanded={open} disabled={!can} onClick={() => setOpen(!open)} data-testid="button-last-order">
+        {/* the newest of the two: an invoice we received, or an order sent from Crew */}
+        <span className="min-w-0 truncate"><span data-testid="text-last-title">{b.prevFromCrew || !b.prevOrderDate ? m.lastOrder : m.lastInvoice}</span>{b.prevOrderDate ? ` · ${fmtDay(b.prevOrderDate)}` : ""}{prev ? ` · ${m.items(prev)}` : ""}</span>
+        {can && <ChevronDown className={`h-5 w-5 shrink-0 text-[#b0b0b0] transition-transform duration-200 motion-reduce:transition-none ${open ? "rotate-180" : ""}`} />}
+      </button>
       {open && mine.length > 0 && (
-        <div className="mt-2 divide-y divide-black/[0.07] border-t border-black/[0.07]">
+        <div className="mx-4 mb-3 divide-y divide-black/[0.07] border-t border-black/[0.07]">
           {mine.map(p => <PastRow key={p.id} p={p} storeId={storeId} lang={lang} isAdmin={isAdmin} open={detail === p.id} onToggle={() => setDetail(detail === p.id ? null : p.id)} tint="bg-[#f7f7f7]"
             same={{ ids, fill: q => { onSameAgain(q); setOpen(false); setDetail(null); /* fold, so the filled lines and the total are in sight */ } }} />)}
         </div>

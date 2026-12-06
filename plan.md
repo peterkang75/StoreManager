@@ -451,6 +451,7 @@ All tables use `varchar` UUID primary keys (`gen_random_uuid()`).
     - [x] "Supplier cancelled this order" 되살림(사장님만, 들어간 주문·인보이스 없음) + 정리된 주문의 옛 빨간 멈춤 글 숨김 (12-06). 규칙은 docs/rooms/order-screen.md 68번.
     - [x] 지급 목록 배지 "Cancelled order" / "No order in Crew" + 사이트가 알려 준 주문↔인보이스 연결을 짝짓기에서 우선 (12-06). 규칙은 docs/rooms/order-screen.md 69번.
     - [ ] 로봇방: Pearl 주문 목록의 인보이스 번호("PSF_69195 /- INV-84281"의 INV-…)를 결과의 orders[].invoice로 보내기 — 이게 있어야 "Cancelled order" 배지가 작동한다.
+    - [x] 주문지: "Last order" 카드를 조용한 접힌 줄로 낮춤 — 품목이 주인공 (12-06). 규칙은 docs/rooms/order-screen.md 70번.
     - 문자 길이: 물품 3개 + 링크 ≈ 270자(2통 분량), 7개 ≈ 400자(3통 분량). 링크 유무로는 거의 차이 없음.
     - [ ] 매장 자체 연락처(전화·메일) 칸은 Crew에 없음 — 링크 없는 문자 글은 매장 이름만 댐. 필요하면 사장님 결정 후 칸 추가.
     - [ ] 미정(사장님 결정 대기): 거래처 답장이 어디로 갈지(지금은 보내는 메일함 `SMTP_USER`으로 감, Reply-To 안 건드림) / 문자 답장은 Crew가 아직 못 읽음 — 문자 글에도 "reply here"가 들어가므로 주의.
