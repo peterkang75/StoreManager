@@ -15,6 +15,8 @@ assert.equal(line("order_offline"), "Owner · phone and text at once");
 assert.equal(line("order_sent"), "Team group · WhatsApp · each order");
 assert.equal(KIND.order_sent.def.on, false);
 assert.equal(line("payslip_ready"), "Each person · phone · once · staff have no payslip page yet");
+assert.equal(line("close_not_done"), "Managers, owner · phone"); assert.equal(line("cash_difference"), "Owner · phone"); assert.equal(line("morning_summary"), "Owner · phone");
+for (const k of ["close_not_done", "cash_difference", "invoices_due", "review_inbox", "morning_summary"]) assert.ok(!KIND[k].how.includes("whatsapp") && !KIND[k].who.includes("staff"), k); // money never goes to the staff or the group
 assert.equal(line("timesheets_waiting"), "Managers · phone"); assert.ok(!KIND.notice_new.how.includes("whatsapp") && !KIND.timesheets_waiting.who.includes("staff"));
 // stage 3 of the plan: the roster ones
 assert.equal(line("roster_out"), "All staff · phone"); assert.equal(line("shift_changed"), "That person · phone");

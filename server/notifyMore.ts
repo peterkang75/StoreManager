@@ -4,10 +4,11 @@
 // Nothing here looks back: an event is told when it happens, a daily look tells about today.
 import { sql } from "drizzle-orm";
 import { db } from "./db";
-import { notify } from "./notify";
+import { notify, storeRules } from "./notify";
 import { dueAt, sydney } from "@shared/orderAuto";
 import { dayShift } from "@shared/orderQty";
-import { mondayOf, noticeNewText, rosterOutText, shiftChangedText, shiftTomorrowText, timesheetChangedText, timesheetsWaitingText, type Span } from "@shared/notifyTexts";
+import { CASH_GAP, cashDifferenceText, closeNotDoneText, invoicesDueText, laterHm, morningSummaryText, reviewInboxText, type Due,
+  mondayOf, noticeNewText, rosterOutText, shiftChangedText, shiftTomorrowText, timesheetChangedText, timesheetsWaitingText, type Span } from "@shared/notifyTexts";
 
 const rows = async (q: any) => ((await db.execute(q)) as any).rows as any[];
 const today = () => sydney(new Date()).day;
@@ -69,7 +70,65 @@ export const noticeNew = (title: string, storeId: string | null, by?: string) =>
   for (const s of stores) await notify(s, "notice_new", { text: noticeNewText(title), told, link: role => (role === "ADMIN" ? "/admin/notices" : "/m/portal") });
 });
 
+// ── Money and the owner's own ───────────────────────────────────────────────
+const cash = (role: string) => (role === "ADMIN" ? "/admin/cash" : "/m/portal");
+/** The shops: our own open stores that do a daily close (one in the last 30 days) — the office and other store rows are not shops. */
+const shops = () => rows(sql`SELECT s.id, s.name FROM stores s WHERE s.active AND NOT coalesce(s.is_external, false)
+  AND EXISTS (SELECT 1 FROM daily_close_forms f WHERE f.store_id = s.id AND f.date >= ${dayShift(today(), -30)}) ORDER BY s.name`);
+/** A daily close was saved with its cash more than $20 out: once per store and day (a second save of the day is not told again); not for days entered late. */
+export const cashDifference = (storeId: string, date: string, diff: number | null) => quietly("cash difference", async () => {
+  if (!(Math.abs(Number(diff)) > CASH_GAP) || date < dayShift(today(), -2) || !(await claim(`cash_difference:${storeId}:${date}`))) return;
+  await notify(storeId, "cash_difference", { text: cashDifferenceText(await storeName(storeId), date, Number(diff)), ref: `${storeId}:${date}`, link: cash });
+});
+/** 45 minutes after the last rostered shift of the day ends: a store with a published roster today and no daily close yet. */
+async function closeNotDone(now: Date) {
+  const day = sydney(now).day;
+  for (const r of await rows(sql`SELECT r.store_id, s.name, max(r.end_time) AS last FROM rosters r JOIN stores s ON s.id = r.store_id
+      WHERE r.date = ${day} AND EXISTS (SELECT 1 FROM roster_publications p WHERE p.store_id = r.store_id AND p.week_start = ${mondayOf(day)})
+        AND NOT EXISTS (SELECT 1 FROM daily_close_forms f WHERE f.store_id = r.store_id AND f.date = ${day}) GROUP BY r.store_id, s.name`))
+    if (dueAt(now, laterHm(r.last, 45), null, 120) && (await claim(`close_not_done:${r.store_id}:${day}`)))
+      await notify(r.store_id, "close_not_done", { text: closeNotDoneText(r.name, r.last), ref: `${r.store_id}:${day}`, link: role => (role === "ADMIN" ? "/admin/cash" : "/m/daily-close") });
+}
+const dueOf = async (storeId: string, day: string): Promise<Due> => (await rows(sql`SELECT count(*) FILTER (WHERE due_date BETWEEN ${day} AND ${dayShift(day, 7)})::int AS soon,
+    coalesce(sum(amount) FILTER (WHERE due_date BETWEEN ${day} AND ${dayShift(day, 7)}), 0)::float AS total, count(*) FILTER (WHERE due_date < ${day})::int AS overdue
+  FROM supplier_invoices WHERE store_id = ${storeId} AND status IN ('PENDING', 'OVERDUE') AND due_date ~ '^\\d{4}-\\d\\d-\\d\\d$'`))[0];
+/** Monday 9 am: each shop's unpaid invoices due within a week, and how many are already overdue. Invoices with no store are not counted. */
+async function invoicesDue(now: Date) {
+  const day = sydney(now).day;
+  if (!dueAt(now, "09:00", null) || new Date(`${day}T00:00:00Z`).getUTCDay() !== 1) return;
+  for (const s of await shops()) {
+    const text = invoicesDueText(await dueOf(s.id, day));
+    if (text && (await claim(`invoices_due:${s.id}:${day}`))) await notify(s.id, "invoices_due", { text, ref: `${s.id}:${day}`, link: () => "/admin/accounts-payable" });
+  }
+}
+/**
+ * 9 am: items that came into the review inbox in the last 7 days and still wait. The inbox belongs to no store, so it is told
+ * through one: the first shop whose rule is on (off everywhere = kept in the app only).
+ */
+async function reviewInbox(now: Date) {
+  if (!dueAt(now, "09:00", null)) return;
+  const day = sydney(now).day, [{ n }] = await rows(sql`SELECT count(*)::int AS n FROM universal_inbox WHERE status = 'NEEDS_ROUTING' AND created_at > now() - interval '7 days'`);
+  if (!n || !(await claim(`review_inbox:${day}`))) return;
+  const all = await shops(), on = [];
+  for (const s of all) if ((await storeRules(s.id)).rules.review_inbox.on) on.push(s);
+  const via = on[0] ?? all[0];
+  if (via) await notify(via.id, "review_inbox", { text: reviewInboxText(n), ref: day, link: () => "/admin/triage-inbox" });
+}
+/** 7 am: one line per shop for the owner — yesterday's close and cash, timesheets waiting, invoices due. */
+async function morningSummary(now: Date) {
+  if (!dueAt(now, "07:00", null)) return;
+  const day = sydney(now).day, yesterday = dayShift(day, -1);
+  for (const s of await shops()) {
+    if (!(await claim(`morning_summary:${s.id}:${day}`))) continue;
+    const [c] = await rows(sql`SELECT EXISTS (SELECT 1 FROM rosters WHERE store_id = ${s.id} AND date = ${yesterday}) AS rostered, EXISTS (SELECT 1 FROM daily_close_forms WHERE store_id = ${s.id} AND date = ${yesterday}) AS done,
+      (SELECT difference_amount FROM daily_closings WHERE store_id = ${s.id} AND date = ${yesterday} ORDER BY created_at DESC LIMIT 1) AS cash,
+      (SELECT count(*)::int FROM shift_timesheets WHERE store_id = ${s.id} AND status = 'PENDING' AND date BETWEEN ${dayShift(day, -30)} AND ${day}) AS waiting`);
+    const text = morningSummaryText(s.name, { close: c.done ? "done" : c.rostered ? "missing" : null, cash: c.cash === null ? null : Number(c.cash), waiting: c.waiting, ...(await dueOf(s.id, day)) });
+    await notify(s.id, "morning_summary", { text, ref: `${s.id}:${day}`, link: () => "/admin" });
+  }
+}
+
 /** Every minute: the daily looks. Each is due for three hours after its time and claims its day, so it runs once. */
 export async function notifyTick(now = new Date()) {
-  for (const look of [shiftsTomorrow, timesheetsWaiting]) await quietly(look.name, () => look(now));
+  for (const look of [shiftsTomorrow, timesheetsWaiting, closeNotDone, invoicesDue, reviewInbox, morningSummary]) await quietly(look.name, () => look(now));
 }

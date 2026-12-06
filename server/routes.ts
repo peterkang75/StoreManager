@@ -2922,6 +2922,7 @@ export async function registerRoutes(
         return res.status(400).json({ error: parsed.error.message });
       }
       const closing = await storage.createDailyClosing(parsed.data);
+      tell.cashDifference(closing.storeId, closing.date, closing.differenceAmount);
       res.status(201).json(closing);
     } catch (error) {
       console.error("Error creating daily closing:", error);

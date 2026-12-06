@@ -26,6 +26,23 @@ assert.equal(say(t.noticeNewText("Cash Envelope Count Must Match App Record")), 
 assert.deepEqual(noticeOf(t.noticeNewText("Closed on Friday")), { title: "New notice", body: "Closed on Friday" });
 assert.ok(t.noticeNewText("x".repeat(500)).length <= 141);
 
+// money and the owner's own
+assert.equal(say(t.cashDifferenceText("Sandwich", "2026-12-01", 42.15)), "[Cash] Sandwich cash is $42.15 short for Tue 1 Dec. Open Cash to check.");
+assert.equal(say(t.cashDifferenceText("Sushi", "2026-12-01", -1250)), "[Cash] Sushi cash is $1,250.00 over for Tue 1 Dec. Open Cash to check.");
+assert.equal(noticeOf(all[all.length - 2]).title, "Sandwich cash is $42.15 short for Tue 1 Dec"); // the cents' dot does not end the title
+assert.equal(t.laterHm("21:00", 45), "21:45"); assert.equal(t.laterHm("22:45", 45), "23:15"); assert.equal(t.laterHm("23:30", 45), "23:15"); assert.equal(t.laterHm("08:20", 45), "09:05");
+assert.equal(say(t.closeNotDoneText("Sushi", "21:00")), "[Close] Sushi daily close is not done yet. The last shift ended at 9:00 pm.");
+assert.equal(say(t.invoicesDueText({ soon: 8, total: 1250, overdue: 40 })), "[Invoices] 8 invoices are due this week: $1,250.00. 40 more are already overdue.");
+assert.equal(say(t.invoicesDueText({ soon: 1, total: 99.5, overdue: 0 })), "[Invoices] 1 invoice is due this week: $99.50.");
+assert.equal(say(t.invoicesDueText({ soon: 0, total: 0, overdue: 1 })), "[Invoices] 1 invoice is overdue. Open Accounts Payable to see it.");
+assert.equal(t.invoicesDueText({ soon: 0, total: 0, overdue: 0 }), null);
+assert.equal(say(t.reviewInboxText(3)), "[Inbox] 3 new items are waiting in the review inbox. Open it to sort them.");
+assert.equal(say(t.morningSummaryText("Sushi", { close: "done", cash: 3.1, waiting: 17, soon: 8, total: 1250, overdue: 40 })),
+  "[Summary] Sushi this morning: yesterday's close is done · 17 timesheets waiting · 8 invoices due this week ($1,250.00) · 40 invoices overdue.");
+assert.equal(say(t.morningSummaryText("Sandwich", { close: "missing", cash: -22.3, waiting: 0, soon: 0, total: 0, overdue: 0 })), "[Summary] Sandwich this morning: yesterday's close is missing · cash was $22.30 over.");
+assert.equal(say(t.morningSummaryText("Sushi", { close: null, cash: null, waiting: 0, soon: 0, total: 0, overdue: 0 })), "[Summary] Sushi this morning: nothing is waiting.");
+assert.equal(noticeOf(all[all.length - 3]).title, "Sushi this morning");
+
 // every text: a topic tag first, plain English, no product or machine words, nothing left unfilled
 for (const s of all) {
   assert.match(s, /^\[[A-Z][a-z]+\] \S/, s); assert.doesNotMatch(s, /\b(crew|robot|bot|automated)\b/i, s);

@@ -60,13 +60,13 @@ export const KINDS: Kind[] = [
   soon("payslip_ready", "Pay, timesheets, notices", "Payslip is ready", "Each person · phone · once", "staff have no payslip page yet", true),
   // not the WhatsApp group: a notice for all stores would be posted once per store
   live("notice_new", "Pay, timesheets, notices", "New notice", "A notice was posted for the store, or for all stores.", ["staff", "managers", "owner"], ["staff"], { noText: true, how: QUIET }),
-  soon("close_not_done", "Money", "Daily close not done", "Managers, owner · phone", "not built yet"),
-  soon("cash_difference", "Money", "Cash difference", "Owner · phone · at once", "not built yet"),
-  soon("invoices_due", "Money", "Invoices due soon", "Owner · phone · once a week", "not built yet"),
-  soon("review_inbox", "Owner", "Review inbox waiting", "Owner · phone · once a day", "not built yet"),
+  live("close_not_done", "Money", "Daily close not done", "45 minutes after the day's last rostered shift ends, if the daily close is still missing.", OFFICE, ["managers", "owner"], { noText: true }),
+  live("cash_difference", "Money", "Cash difference", "A daily close whose cash is more than $20 short or over.", OFFICE, ["owner"]),
+  live("invoices_due", "Money", "Invoices due soon", "Monday at 9 am: the store's unpaid invoices due this week, and those already overdue.", OFFICE, ["owner"], { noText: true }),
+  live("review_inbox", "Owner", "Review inbox waiting", "At 9 am, when items that arrived in the last 7 days still wait in the review inbox. It belongs to no store: it stops only when it is off for every store.", OFFICE, ["owner"], { noText: true }),
   soon("candidate_new", "Owner", "New candidate", "Owner · phone · at once", "not built yet"),
   soon("interview_tomorrow", "Owner", "Interview tomorrow", "Owner · phone · the evening before", "not built yet"),
-  soon("morning_summary", "Owner", "Owner's morning summary", "Owner · phone · every morning", "not built yet"),
+  live("morning_summary", "Owner", "Owner's morning summary", "At 7 am, one line per store: yesterday's close, timesheets waiting, invoices due.", OFFICE, ["owner"], { noText: true }),
 ];
 export const KIND: Record<string, Kind> = Object.fromEntries(KINDS.map(k => [k.key, k]));
 
