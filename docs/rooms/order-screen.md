@@ -378,6 +378,13 @@
     - 공급처가 날짜를 거절했을 때의 대기 화면("Pick another day": 공급처가 되는 날을 보여 주고 하나를 눌러 "Send again")은 그대로 뒀다 — 이미 있는 주문을 그 날짜로 다시 보내는 한 번의 선택이지 주문지의 고르기가 아니다. 이제 이 화면은 보관했던 바구니의 날짜에서만 나올 수 있다.
     - 배포 전 운영 확인(12-06): 고른 날짜가 걸린 채 살아 있는 주문 없음(취소된 1건뿐), 대기 중 주문 없음.
 
+68. **"Supplier cancelled this order" 되살림 + 정리된 주문의 옛 빨간 글** (12-06, 사장님이 Pearl에 전화로 취소했는데 Crew에 적을 방법이 없었음):
+    - 들어간(sent) 주문 중 아직 인보이스가 붙지 않은 것을 펼치면 조용한 회색 알약 "Supplier cancelled this order"가 보인다. **사장님만** 보이고 서버도 사장님만 받는다. 누르면 사유를 먼저 묻고(빈 칸이면 아무 일도 없음), 주문은 "Cancelled by supplier · 사유"로 회색이 되며 더는 인보이스를 기다리지 않는다. Crew 기록만 바뀐다 — 공급처 사이트에서는 아무 일도 하지 않는다.
+    - 보이는 곳: 공급처 주문지의 지난 주문 목록, Recent orders, "See all", PC 목록(여기서는 "Supplier changed the delivery day" 바로 아래). 휴대폰에는 원래 배송일 변경 버튼이 없어서 Cart / Confirmation 옆에 뒀다.
+    - 12-03에 "잘못 누르면 진짜 주문이 취소된다"며 뺐던 버튼이다. 그래서 사유 입력을 그대로 뒀다(window.prompt) — 실수로 눌러도 사유를 쓰지 않으면 취소되지 않는다.
+    - **빨간 글은 아직 누가 손봐야 하는 주문에만.** 정리된 주문(sent / cancelled)의 글은 회색이고, 들어간 것으로 정리된 주문에 남아 있던 멈춤 글("…not clear whether the order went through…", "NOT ordered…")은 아예 보이지 않는다. placing / failed / in_cart / cancel_failed 와 맨 위 "Action needed" 상자는 그대로 빨갛다(shared/orderText.ts orderNote, 점검 포함).
+    - 원인: 사장님이 "Ordered on site"로 정리할 때 멈춤 글을 지우지 않았다. 이제 지운다. 이미 남아 있는 옛 글은 자료를 건드리지 않고 화면에서만 가린다.
+
 ## 진행 중 · 미결
 - Yangzi 문자 번호 임시 변경은 끝남 (12-03 저녁): 사장님 시험 두 번(6:09, 6:22) 뒤 원래 번호(끝 373)로 되돌렸고, 시험 주문은 사본(`data/deleted-test-orders-2026-12-03*.json`)을 뜬 뒤 지움. 지금 Sushi 최근 주문은 Nippon 537641 하나.
 - **거래처 답장이 갈 곳** — 사장님 결정 대기. 지금은 보내는 메일함으로 감(Reply-To 설정 안 함). 문자 답장은 Crew가 못 읽음.

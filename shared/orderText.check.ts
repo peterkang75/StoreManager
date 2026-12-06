@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { contactHref, orderText, whatsappLink } from "./orderText";
+import { contactHref, orderNote, orderText, whatsappLink } from "./orderText";
 
 const items = [{ qty: 2, unit: null, name: "SUSHI RICE 20KG", sku: "AE10260" }, { qty: 10, unit: "CTN", name: "NORI 100S", sku: null }];
 assert.equal(orderText({ store: "Sushime Kogarah", acc: "00040", items, note: null }),
@@ -27,3 +27,11 @@ console.log("orderText ok");
 // the day staff picked: one line after the items, none when no day was picked
 assert.ok(orderText({ store: "S", acc: null, items, note: "thanks", sms: true, deliverOn: "2026-12-05" }).includes("NORI 100S\n\nDelivery: Sat 5 Dec\nNote: thanks\n\n"));
 assert.ok(!orderText({ store: "S", acc: null, items, note: null }).includes("Delivery"));
+// a settled order never shows an old stop text in red; an order that still needs someone always does
+const unclear = "The order button was pressed but it is not clear whether the order went through. The owner has been told and will settle it.";
+assert.equal(orderNote("sent", unclear), null);
+assert.equal(orderNote("sent", "NOT ordered — the site stopped"), null);
+assert.deepEqual(orderNote("sent", "Price is up on NORI"), { text: "Price is up on NORI", live: false });
+assert.deepEqual(orderNote("cancelled", "Cancelled by supplier: no stock"), { text: "Cancelled by supplier: no stock", live: false });
+for (const st of ["placing", "failed", "in_cart", "cancel_failed"]) assert.deepEqual(orderNote(st, unclear), { text: unclear, live: true });
+assert.equal(orderNote("failed", null), null);

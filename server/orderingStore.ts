@@ -532,7 +532,7 @@ export async function setDeliveryDay(storeId: string, id: string, day: string, b
 export async function resolveRobotOrder(storeId: string, id: string, action: "placed" | "retry" | "cancel" | "cleared", reason: string | null, deliverOn?: string | null) {
   const r: any = await db.execute(
     action === "cleared" ? sql`UPDATE purchase_orders SET status = 'cancelled', robot_note = NULL WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status = 'cancel_failed' RETURNING id` :
-    action === "placed" ? sql`UPDATE purchase_orders SET status = 'sent', sent_at = now(), stop_reason = NULL WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status IN ('in_cart', 'failed', 'queued', 'placing') RETURNING id`
+    action === "placed" ? sql`UPDATE purchase_orders SET status = 'sent', sent_at = now(), stop_reason = NULL, error = NULL WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status IN ('in_cart', 'failed', 'queued', 'placing') RETURNING id`
     : action === "retry" ? sql`UPDATE purchase_orders SET status = 'queued', attempts = 0, next_try_at = now(), error = NULL, stop_reason = NULL, left_out = NULL, last_alert_at = NULL, deliver_on = CASE WHEN ${deliverOn === null} THEN NULL ELSE COALESCE(${deliverOn ?? null}::date, deliver_on) END WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status IN ('failed', 'in_cart') RETURNING id`
     // cancel: nothing was added yet → done; otherwise the robot takes this order's items back out of the supplier cart
     : sql`UPDATE purchase_orders SET error = ${reason}, attempts = 0, next_try_at = now(), last_alert_at = NULL,

@@ -38,3 +38,12 @@ export function contactHref(c: { whatsapp: string | null; phone: string | null; 
   const phone = (c.phone ?? "").replace(/[^\d+]/g, "");
   return (c.whatsapp && whatsappLink(c.whatsapp)) || (phone.length >= 8 ? `tel:${phone}` : null) || (c.email?.includes("@") ? `mailto:${c.email.trim()}` : null);
 }
+
+/**
+ * The line under an order. `live` (red) only while the order still needs someone. A settled order (sent / cancelled) is quiet,
+ * and a stop text written before it was settled as sent ("not clear whether it went through", "NOT ordered") is not shown at all.
+ */
+export function orderNote(status: string, text: string | null | undefined): { text: string; live: boolean } | null {
+  if (!text || (status === "sent" && /^(The order button was pressed but it is not clear|NOT ordered)/.test(text))) return null;
+  return { text, live: status !== "sent" && status !== "cancelled" };
+}

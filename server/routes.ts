@@ -4764,6 +4764,7 @@ export async function registerRoutes(
     const action = req.body?.action, reason = typeof req.body?.reason === "string" ? req.body.reason.trim().slice(0, 300) : "";
     // "Ordered on site" is the owner's: staff do not go into supplier sites (owner, 2026-12-04)
     if (action === "placed" && req.user?.role !== "ADMIN") return res.status(403).json({ error: "Only the owner can mark an order as placed on the supplier's site" });
+    if (action === "supplier_cancelled" && req.user?.role !== "ADMIN") return res.status(403).json({ error: "Only the owner can record that the supplier cancelled an order" });
     // a retry may name another delivery day: a real day from today on
     const day = action === "retry" && typeof req.body?.deliverOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.body.deliverOn) && !Number.isNaN(Date.parse(req.body.deliverOn))
       && req.body.deliverOn >= new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney" }).format(new Date()) ? req.body.deliverOn as string

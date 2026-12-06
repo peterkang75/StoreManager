@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { AlertTriangle, ArrowLeft, Calculator, CalendarDays, Camera, ChevronDown, ChevronRight, Clock, Loader2, Mail, Minus, Phone, Plus, Receipt, Send, Settings as SettingsIcon, ShoppingBasket, ShoppingCart, CalendarClock, Check } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Calculator, CalendarDays, Camera, ChevronDown, ChevronRight, Clock, Loader2, Mail, Minus, Phone, Plus, Receipt, Send, Settings as SettingsIcon, ShoppingBasket, ShoppingCart, CalendarClock, Check, Ban } from "lucide-react";
 import { SiWhatsapp } from "react-icons/si";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
@@ -16,7 +16,7 @@ import { OrderWait, waitFace, type OrderStop } from "./OrderWait";
 import { useAuth } from "@/contexts/AuthContext";
 import type { Store } from "@shared/schema";
 import { formatPack, unitPriceLabel, type Pack } from "@shared/packSize";
-import { contactHref, dayLabel } from "@shared/orderText";
+import { contactHref, dayLabel, orderNote } from "@shared/orderText";
 import { sendDayFor, sydney } from "@shared/orderAuto";
 import { arrivalDay, clockLabel, deliveryChoices, minOrderCheck, onOrderList, pickNote, suggestQty, muchMore, cheaperMate, type MinOrder } from "@shared/orderQty";
 
@@ -1491,7 +1491,7 @@ function PastRow({ p, storeId, lang, isAdmin, withSupplier, open, onToggle, tint
     const o = p.order;
     const when = new Date(p.at).toLocaleString(loc, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
     const chk = t.chk[o.check].replace(/^\S+\s/, "");
-    const state = o.status !== "sent" ? t.st[o.status] : o.invoice ? `${m.invoice} ${o.invoice.number} · ${chk}` : `${t.st[o.channel]} · ${chk}`;
+    const state = o.status === "cancelled" && o.error?.startsWith("Cancelled by supplier: ") ? o.error.replace(": ", " · ") : o.status !== "sent" ? t.st[o.status] : o.invoice ? `${m.invoice} ${o.invoice.number} · ${chk}` : `${t.st[o.channel]} · ${chk}`;
     return (<div>
       <HistRow dot={orderDot(o)} title={withSupplier ?? when} sub={`${withSupplier ? `${when} · ` : ""}${state}${o.auto ? ` · ${t.autoSent}` : ""}`} amount={orderAmount(o)?.v} approx={orderAmount(o)?.approx} faded={o.status === "cancelled"} onClick={onToggle} testId={`order-row-${o.id}`} />
       {open && <OrderRecord storeId={storeId} order={o} lang={lang} isAdmin={isAdmin} tint={tint} />}
@@ -1601,7 +1601,7 @@ function RecentOrders({ storeId, lang, isAdmin }: { storeId: string; lang: Lang;
               {o.supplierOrderNo && <p className="text-xs text-muted-foreground mt-0.5" data-testid={`text-supplier-order-no-${o.id}`}>{t.orderNoLbl} {o.supplierOrderNo}{o.supplierDelivery ? ` · ${t.deliveryLbl} ${showDay(o.supplierDelivery)}${o.deliveryChange ? ` · ${t.dayChanged}` : ""}` : ""}{o.byWeight ? `${o.crewEstimate != null ? ` · ${t.crewEst} ≈ $${o.crewEstimate.toFixed(2)}` : ""}${o.supplierTotal != null ? ` · ${t.siteShows(`$${o.supplierTotal.toFixed(2)}`)}` : ""}`
                 : o.supplierTotal != null ? ` · ${t.supTotal} $${o.supplierTotal.toFixed(2)}${o.crewEstimate != null ? ` (${t.crewEst} $${o.crewEstimate.toFixed(2)}${Math.abs(o.supplierTotal - o.crewEstimate) >= 0.01 ? `, ${o.supplierTotal > o.crewEstimate ? "+" : "−"}$${Math.abs(o.supplierTotal - o.crewEstimate).toFixed(2)}` : ""})` : ""}` : ""}</p>}
               {!o.supplierOrderNo && o.deliveryChange && o.supplierDelivery && <p className="text-xs text-muted-foreground mt-0.5" data-testid={`text-delivery-changed-${o.id}`}>{t.deliveryLbl} {showDay(o.supplierDelivery)} · {t.dayChanged}</p>}
-              {o.error && <p className="text-xs text-destructive mt-0.5">{o.error}</p>}
+              {(n => n && <p className={`text-xs mt-0.5 ${n.live ? "text-destructive" : "text-muted-foreground"}`}>{n.text}</p>)(orderNote(o.status, o.error))}
             </button>
             {open === o.id && <OrderCheckDetail storeId={storeId} order={o} lang={lang} isAdmin={isAdmin} />}
           </div>
@@ -1625,7 +1625,8 @@ function OrderCheckDetail({ storeId, order: o, lang, isAdmin }: { storeId: strin
       {o.channel === "robot" && (o.status === "in_cart" || o.status === "failed" || o.status === "cancel_failed") && <ResolveButtons storeId={storeId} order={o} lang={lang} isAdmin={isAdmin} />}
       {o.status === "sent" && o.check === "pending" && <p className="text-xs text-muted-foreground">{t.pendingHelp}</p>}
       {isAdmin && o.status === "sent" && <DeliveryDayChange storeId={storeId} order={o} t={t} />}
-      {/* no "Supplier cancelled this order" button (owner, 2026-12-03: it almost never happens and a mis-press cancels a real order); the server action and wording stay for when it is wanted again */}
+      {/* back (owner, 2026-12-06: he phoned a supplier to cancel and had no way to record it). Owner only, and it asks why first — a mis-press cancels nothing */}
+      {isAdmin && o.status === "sent" && !o.invoice && <button type="button" className={`${BTN_QUIET} gap-2 sm:max-w-sm`} onClick={() => resolveOrder(storeId, o.id, "supplier_cancelled", t, toast)} data-testid={`button-supplier-cancelled-${o.id}`}><Ban className="h-4 w-4" />{t.supCancel}</button>}
       {o.check === "no_items" && <p className="text-xs text-muted-foreground">{t.noItemsHelp}</p>}
       <div className="overflow-x-auto">
         <table className="w-full text-xs">
@@ -1687,12 +1688,13 @@ function OrderRecord({ storeId, order: o, lang, isAdmin, tint }: { storeId: stri
     catch (e: any) { toast({ title: t.saveFail, description: e?.message, variant: "destructive" }); }
   };
   const pill = "inline-flex h-9 items-center gap-1.5 rounded-full border border-[#dddddd] bg-white px-3 text-[13px] font-semibold text-[#222222]";
+  const supCancel = isAdmin && o.status === "sent" && !o.invoice; // owner only: a placed order the supplier cancelled (by phone or message)
   return (
     <div className="mb-3 space-y-2.5 pl-5" data-testid={`order-record-${o.id}`}>
       {o.deliverOn && <p className="text-[13px] font-semibold text-[#222222]" data-testid={`text-deliver-on-${o.id}`}>{t.deliverRec(dayLabel(o.deliverOn))}</p>}
       {o.note && <p className={`inline-block rounded-2xl px-3 py-1.5 text-[14px] text-[#222222] ${tint}`}>{o.note}</p>}
       {/* an order that did not go through keeps its reason and its buttons in plain sight */}
-      {(o.status === "cancel_failed" ? o.robotNote : o.error) && <p className="text-[13px] text-[#c13515]">{o.status === "cancel_failed" ? o.robotNote : o.error}</p>}
+      {(n => n && <p className={`text-[13px] ${n.live ? "text-[#c13515]" : "text-[#6a6a6a]"}`} data-testid={`text-order-note-${o.id}`}>{n.text}</p>)(o.error?.startsWith("Cancelled by supplier: ") ? null : orderNote(o.status, o.status === "cancel_failed" ? o.robotNote : o.error))}{/* the row above already says "Cancelled by supplier · why" */}
       {o.channel === "robot" && (o.status === "in_cart" || o.status === "failed" || o.status === "cancel_failed") && <ResolveButtons storeId={storeId} order={o} lang={lang} isAdmin={isAdmin} />}
       {o.check === "no_items" && <p className="text-[12px] text-[#6a6a6a]">{t.noItemsHelp}</p>}
       <ul className="space-y-1.5 text-[15px] text-[#222222]">
@@ -1711,10 +1713,11 @@ function OrderRecord({ storeId, order: o, lang, isAdmin, tint }: { storeId: stri
           <button type="button" className={`${pill} shrink-0`} onClick={() => pair(likely.id)} data-testid={`button-likely-yes-${o.id}`}>{m.yes}</button>
         </p>
       )}
-      {isAdmin && (o.robotShot || o.placedShot) && (
+      {isAdmin && (o.robotShot || o.placedShot || supCancel) && (
         <p className="flex flex-wrap gap-2">
           {o.robotShot && <a href={o.robotShot} target="_blank" rel="noreferrer" className={pill} aria-label={t.cartShot} data-testid={`link-cart-shot-${o.id}`}><ShoppingCart className="h-4 w-4" />{m.cart}</a>}
           {o.placedShot && <a href={o.placedShot} target="_blank" rel="noreferrer" className={pill} aria-label={t.proofShot} data-testid={`link-proof-shot-${o.id}`}><Receipt className="h-4 w-4" />{m.proof}</a>}
+          {supCancel && <button type="button" className={`${pill} text-[#6a6a6a]`} onClick={() => resolveOrder(storeId, o.id, "supplier_cancelled", t, toast)} data-testid={`button-supplier-cancelled-${o.id}`}><Ban className="h-4 w-4" />{t.supCancel}</button>}
         </p>
       )}
     </div>
