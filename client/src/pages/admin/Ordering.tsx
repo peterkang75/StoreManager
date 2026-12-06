@@ -92,7 +92,7 @@ const T = {
     robotPlaceBtn: "주문 확정", robotPlaceHelp: "위 물건·수량·메모를 확인하세요. 확정하면 그대로 주문이 들어갑니다. 더 묻지 않습니다. 공급처 사이트에서 따로 주문하지 마세요.",
     placingHelp: "이 주문은 지금 처리 중입니다. 공급처 사이트에서 따로 주문하지 마세요.",
     dayChanged: "사장님이 변경", dayChangeBtn: "공급처가 배달일을 바꿨어요", daySave: "저장", dayOk: "배달일을 바꿔 적었어요", dayWas: (d: string) => `주문 때 공급처 날짜 ${d}`,
-    orderNoLbl: "공급처 주문번호", deliveryLbl: "배달", proofShot: "주문 완료 화면", supTotal: "공급처 합계", siteShows: (a: string) => `공급처 사이트 표시 ${a} (최종 금액은 인보이스에)`, crewEst: "Crew 예상", supCancel: "공급처가 이 주문을 취소했어요", supCancelAsk: "공급처가 취소한 이유를 짧게 적어 주세요 (꼭 적어 주세요)",
+    orderNoLbl: "공급처 주문번호", deliveryLbl: "배달", proofShot: "주문 완료 화면", supTotal: "공급처 합계", siteShows: (a: string) => `공급처 사이트 표시 ${a} (최종 금액은 인보이스에)`, crewEst: "Crew 예상", supCancel: "공급처가 이 주문을 취소했어요", supCancelAsk: "공급처가 취소한 이유를 짧게 적어 주세요 (꼭 적어 주세요)", supNoAsk: "공급처 쪽 주문번호를 알면 적어 주세요 (몰라도 됩니다)",
     robotHelp: "아직 주문된 것이 아닙니다 — 공급처 장바구니까지만 담습니다. 담긴 뒤 사이트에서 장바구니를 확인하고 주문 버튼을 누른 다음, 여기서 '주문 완료'를 눌러 주세요.",
     flagMore: (n: number, u: string) => `지난번(${n} ${u})보다 훨씬 많음`,
     flagCheaper: (name: string, sup: string, per: string) => `같은 묶음에 더 싼 것: ${name} (${sup}) ${per}`, siteDone: "사이트에서 주문했어요", siteHelp: "공급처 사이트에서 직접 주문한 뒤 버튼을 눌러 기록하세요.",
@@ -140,7 +140,7 @@ const T = {
     robotPlaceBtn: "Confirm order", robotPlaceHelp: "Check the items, amounts and note above. Confirming places the order — it does not ask again. Do not order on the supplier's site yourself.",
     placingHelp: "This order is being processed. Do not order on the supplier's site yourself.",
     dayChanged: "changed by owner", dayChangeBtn: "Supplier changed the delivery day", daySave: "Save", dayOk: "Delivery day recorded", dayWas: (d: string) => `their site said ${d} when ordered`,
-    orderNoLbl: "Supplier order no.", deliveryLbl: "delivery", proofShot: "Order confirmation screen", supTotal: "supplier total", siteShows: (a: string) => `supplier's site shows ${a} (final price is on the invoice)`, crewEst: "Crew expected", supCancel: "Supplier cancelled this order", supCancelAsk: "Why did the supplier cancel it? (required)",
+    orderNoLbl: "Supplier order no.", deliveryLbl: "delivery", proofShot: "Order confirmation screen", supTotal: "supplier total", siteShows: (a: string) => `supplier's site shows ${a} (final price is on the invoice)`, crewEst: "Crew expected", supCancel: "Supplier cancelled this order", supCancelAsk: "Why did the supplier cancel it? (required)", supNoAsk: "The supplier's order number, if you know it (optional). An invoice for this order will then be marked in Accounts Payable.",
     robotHelp: "Not ordered yet — this only fills the cart on the supplier's site. Then press order on their site and tap 'Ordered on site' here.",
     flagMore: (n: number, u: string) => `Much more than last time (${n} ${u})`,
     flagCheaper: (name: string, sup: string, per: string) => `Cheaper in this group: ${name} (${sup}) ${per}`, siteDone: "I ordered on the site", siteHelp: "Order on the supplier's site yourself, then tap the button to record it.",
@@ -1626,7 +1626,7 @@ function OrderCheckDetail({ storeId, order: o, lang, isAdmin }: { storeId: strin
       {o.status === "sent" && o.check === "pending" && <p className="text-xs text-muted-foreground">{t.pendingHelp}</p>}
       {isAdmin && o.status === "sent" && <DeliveryDayChange storeId={storeId} order={o} t={t} />}
       {/* back (owner, 2026-12-06: he phoned a supplier to cancel and had no way to record it). Owner only, and it asks why first — a mis-press cancels nothing */}
-      {isAdmin && o.status === "sent" && !o.invoice && <button type="button" className={`${BTN_QUIET} gap-2 sm:max-w-sm`} onClick={() => resolveOrder(storeId, o.id, "supplier_cancelled", t, toast)} data-testid={`button-supplier-cancelled-${o.id}`}><Ban className="h-4 w-4" />{t.supCancel}</button>}
+      {isAdmin && o.status === "sent" && !o.invoice && <button type="button" className={`${BTN_QUIET} gap-2 sm:max-w-sm`} onClick={() => resolveOrder(storeId, o.id, "supplier_cancelled", t, toast, undefined, siteNoGuess(o))} data-testid={`button-supplier-cancelled-${o.id}`}><Ban className="h-4 w-4" />{t.supCancel}</button>}
       {o.check === "no_items" && <p className="text-xs text-muted-foreground">{t.noItemsHelp}</p>}
       <div className="overflow-x-auto">
         <table className="w-full text-xs">
@@ -1717,7 +1717,7 @@ function OrderRecord({ storeId, order: o, lang, isAdmin, tint }: { storeId: stri
         <p className="flex flex-wrap gap-2">
           {o.robotShot && <a href={o.robotShot} target="_blank" rel="noreferrer" className={pill} aria-label={t.cartShot} data-testid={`link-cart-shot-${o.id}`}><ShoppingCart className="h-4 w-4" />{m.cart}</a>}
           {o.placedShot && <a href={o.placedShot} target="_blank" rel="noreferrer" className={pill} aria-label={t.proofShot} data-testid={`link-proof-shot-${o.id}`}><Receipt className="h-4 w-4" />{m.proof}</a>}
-          {supCancel && <button type="button" className={`${pill} text-[#6a6a6a]`} onClick={() => resolveOrder(storeId, o.id, "supplier_cancelled", t, toast)} data-testid={`button-supplier-cancelled-${o.id}`}><Ban className="h-4 w-4" />{t.supCancel}</button>}
+          {supCancel && <button type="button" className={`${pill} text-[#6a6a6a]`} onClick={() => resolveOrder(storeId, o.id, "supplier_cancelled", t, toast, undefined, siteNoGuess(o))} data-testid={`button-supplier-cancelled-${o.id}`}><Ban className="h-4 w-4" />{t.supCancel}</button>}
         </p>
       )}
     </div>
@@ -1749,11 +1749,15 @@ function DeliveryDayChange({ storeId, order: o, t }: { storeId: string; order: S
   );
 }
 
-async function resolveOrder(storeId: string, id: string, action: "placed" | "retry" | "cancel" | "cleared" | "supplier_cancelled", t: (typeof T)[Lang], toast: ReturnType<typeof useToast>["toast"], deliverOn?: string | null) {
-  let reason: string | null = null;
+/** undefined = Crew already holds the supplier's order number; otherwise what to offer in the box: a number named in the order's own text, or nothing. */
+const siteNoGuess = (o: SentOrder) => (o.supplierOrderNo ? undefined : /\b[A-Z]{2,}[_-]\d{3,}\b/.exec(o.error ?? "")?.[0] ?? "");
+
+async function resolveOrder(storeId: string, id: string, action: "placed" | "retry" | "cancel" | "cleared" | "supplier_cancelled", t: (typeof T)[Lang], toast: ReturnType<typeof useToast>["toast"], deliverOn?: string | null, noGuess?: string) {
+  let reason: string | null = null, orderNo: string | undefined;
   if (action === "placed" && !window.confirm(t.placedAsk)) return; // it records the order as placed — ask once
   if (action === "cancel" || action === "supplier_cancelled") { reason = window.prompt(action === "cancel" ? t.cancelAsk : t.supCancelAsk)?.trim() || null; if (!reason) return; }
-  try { await apiRequest("PUT", `/api/ordering/${storeId}/orders/${id}/resolve`, { action, reason, deliverOn }); queryClient.invalidateQueries({ queryKey: [`/api/ordering/${storeId}/orders`] }); if (action === "placed") toast({ title: t.placedOk }); }
+  if (action === "supplier_cancelled" && noGuess !== undefined) orderNo = window.prompt(t.supNoAsk, noGuess)?.trim(); // Crew does not hold the site's number for this order
+  try { await apiRequest("PUT", `/api/ordering/${storeId}/orders/${id}/resolve`, { action, reason, deliverOn, orderNo }); queryClient.invalidateQueries({ queryKey: [`/api/ordering/${storeId}/orders`] }); if (action === "placed") toast({ title: t.placedOk }); }
   catch (e: any) { toast({ title: t.saveFail, description: e?.message, variant: "destructive" }); }
 }
 

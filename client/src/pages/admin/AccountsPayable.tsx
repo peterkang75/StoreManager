@@ -70,6 +70,7 @@ import {
   Check,
   AlertTriangle,
   Copy,
+  HelpCircle,
 } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import AddInvoiceModal from "@/components/AddInvoiceModal";
@@ -78,7 +79,8 @@ import { useToast } from "@/hooks/use-toast";
 import type { SupplierInvoice, Supplier, Store, EmailRoutingRule } from "@shared/schema";
 
 type DocStatus = "ORIGINAL" | "STATEMENT_ONLY" | "NONE";
-type EnrichedInvoice = SupplierInvoice & { supplier: Supplier | null; docStatus?: DocStatus | null; paidAt?: string | null };
+type OrderFlagInfo = { kind: "cancelled" | "no_order"; text: string };
+type EnrichedInvoice = SupplierInvoice & { supplier: Supplier | null; docStatus?: DocStatus | null; paidAt?: string | null; orderFlag?: OrderFlagInfo | null };
 // When it was marked paid: the payment record's timestamp; updatedAt only for PAID rows with no payment record.
 const paidMoment = (inv: EnrichedInvoice) => inv.paidAt ?? (inv.updatedAt as unknown as string | null) ?? null;
 
@@ -1830,6 +1832,8 @@ export function AdminAccountsPayable() {
                             <span className="text-[10px] sm:text-xs text-muted-foreground shrink-0">
                               {group.invoices.length}건
                             </span>
+                            {/* the supplier's rows are folded by default: the badge must show here too, or it is never seen */}
+                            <OrderFlag flag={group.invoices.find(i => i.orderFlag?.kind === "cancelled")?.orderFlag ?? group.invoices.find(i => i.orderFlag)?.orderFlag} id={`group-${group.supplierId}`} />
                           </div>
 
                           {/* CENTRE — total + selected */}
@@ -1972,7 +1976,9 @@ export function AdminAccountsPayable() {
                                           {displayInvNumber(inv.invoiceNumber)}
                                         </span>
                                         <DocBadge status={inv.docStatus} />
+                                        <OrderFlag flag={inv.orderFlag} id={inv.id} />
                                       </div>
+                                      <OrderFlagLine flag={inv.orderFlag} />
 
                                       {/* Bottom row: store select + actions */}
                                       <div className="flex items-center gap-1.5 mt-2">
@@ -2156,6 +2162,8 @@ export function AdminAccountsPayable() {
                                       </td>
                                       <td className="py-2.5 px-3 font-mono text-xs text-muted-foreground">
                                         {displayInvNumber(inv.invoiceNumber)} <DocBadge status={inv.docStatus} />
+                                        <OrderFlag flag={inv.orderFlag} id={inv.id} />
+                                        <OrderFlagLine flag={inv.orderFlag} />
                                       </td>
                                       <td className="py-2.5 px-3 text-xs whitespace-nowrap">
                                         {/* Always a select so the owner can correct
@@ -2719,7 +2727,7 @@ export function AdminAccountsPayable() {
                                                 );
                                               })()}
                                             </td>
-                                            <td className="py-2.5 px-4 font-mono text-xs text-muted-foreground">{displayInvNumber(inv.invoiceNumber)} <DocBadge status={inv.docStatus} /></td>
+                                            <td className="py-2.5 px-4 font-mono text-xs text-muted-foreground">{displayInvNumber(inv.invoiceNumber)} <DocBadge status={inv.docStatus} /><OrderFlag flag={inv.orderFlag} id={inv.id} /></td>
                                             <td className="py-2.5 px-4 text-xs text-muted-foreground">{store?.name ?? "—"}</td>
                                             <td className="py-2.5 px-4">
                                               {isAutoDebit ? (
@@ -3703,6 +3711,23 @@ function DocBadge({ status }: { status?: DocStatus | null }) {
     <span title="이 기록에는 보관된 서류가 없습니다." className="ml-1 inline-block rounded px-1 py-px text-[10px] font-sans font-medium bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200">서류 없음</span>
   );
   return null;
+}
+
+// Crew ordering: an invoice that should not simply be paid (owner, 2026-12-06). A badge only — it stays in the list and
+// nothing about paying changes. The rule is the server's (invoiceOrderFlags).
+function OrderFlag({ flag, id }: { flag?: OrderFlagInfo | null; id: string }) {
+  if (!flag) return null;
+  const c = flag.kind === "cancelled";
+  return (
+    <span title={flag.text} data-testid={`badge-order-flag-${id}`}
+      className={`ml-1 inline-flex items-center gap-0.5 whitespace-nowrap rounded px-1 py-px align-middle text-[10px] font-sans font-medium ${c ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200" : "bg-muted text-muted-foreground"}`}>
+      {c ? <Ban className="h-2.5 w-2.5" /> : <HelpCircle className="h-2.5 w-2.5" />}{c ? "Cancelled order" : "No order in Crew"}
+    </span>
+  );
+}
+// why, in plain sight (a phone has no hover): this list has no detail page of its own. Cancelled: which order, when it was cancelled and the reason
+function OrderFlagLine({ flag }: { flag?: OrderFlagInfo | null }) {
+  return flag ? <p className={`mt-1 whitespace-normal font-sans text-[11px] leading-snug ${flag.kind === "cancelled" ? "text-amber-800 dark:text-amber-200" : "text-muted-foreground"}`}>{flag.text}</p> : null;
 }
 
 function DocStatusSummary({ invoices }: { invoices: EnrichedInvoice[] }) {

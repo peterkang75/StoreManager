@@ -9,7 +9,7 @@ import { coverDays } from "@shared/orderQty";
 import { arrivalDay } from "@shared/orderQty";
 import { sendDayFor } from "@shared/orderAuto";
 import { buildReminders, reminderSql } from "@shared/orderReminder";
-import { orderText } from "@shared/orderText";
+import { orderText, dayLabel } from "@shared/orderText";
 import { seal, unseal } from "./gmailInbox";
 import { robotSiteFor, robotSite, robotSiteOf, ROBOT_PLACE } from "@shared/orderRobot";
 import { utcIso, cleanStop, cleanLeftOut } from "@shared/orderWatch";
@@ -512,9 +512,13 @@ export async function robotResult(id: string, r: { ok: boolean; placed?: boolean
  * The supplier cancelled an order that had gone out (any way it was sent): it stops waiting for an invoice and no longer
  * counts as "last ordered" — every such rule reads status 'sent'. The reason is kept on the order.
  */
-export async function supplierCancelled(storeId: string, id: string, reason: string) {
-  const r: any = await db.execute(sql`UPDATE purchase_orders SET status = 'cancelled', error = ${`Cancelled by supplier: ${reason}`}, last_alert_at = NULL
-    WHERE id = ${id} AND store_id = ${storeId} AND status = 'sent' AND invoice_id IS NULL RETURNING id`);
+export async function supplierCancelled(storeId: string, id: string, reason: string, orderNo = "") {
+  // the supplier's order number ties a later invoice to this cancelled order: what Crew has, else what the owner typed,
+  // else the site order named in the stop text this order was settled from ("…cannot account for (PSF_69728)")
+  const r: any = await db.execute(sql`UPDATE purchase_orders o SET status = 'cancelled', error = ${`Cancelled by supplier: ${reason}`}, last_alert_at = NULL, supplier_cancelled_at = now(),
+      supplier_order_no = coalesce(o.supplier_order_no, nullif(${orderNo}, ''),
+        (SELECT s.order_no FROM supplier_site_orders s WHERE s.site = o.robot_site AND position(s.order_no in coalesce(o.error, '')) > 0 ORDER BY s.order_date DESC LIMIT 1))
+    WHERE o.id = ${id} AND o.store_id = ${storeId} AND o.status = 'sent' AND o.invoice_id IS NULL RETURNING o.id`);
   return (r.rows ?? r).length > 0;
 }
 
@@ -612,7 +616,12 @@ export async function alertRobotOrders(send: (to: string, text: string, ref: str
  * up to a week after, not already another order's; most of the order's lines on it and the amount near
  * what Crew expects. Far-off amount → only suggested, for a person to confirm.
  */
-async function invoiceChoice(storeId: string, o: { id: string; supplier_id: string; day: string }) {
+// The supplier's site itself says which invoice an order became (supplier_site_orders.invoice_no). Rows `s` that name invoice `i`;
+// the site is known from the supplier's own robot orders, so two suppliers' numbers never meet.
+const siteTie = sql`SELECT 1 FROM supplier_site_orders s WHERE s.invoice_no IS NOT NULL AND upper(s.invoice_no) = upper(i.invoice_number)
+  AND s.site IN (SELECT r.robot_site FROM purchase_orders r WHERE r.supplier_id = i.supplier_id AND r.robot_site IS NOT NULL)`;
+
+async function invoiceChoice(storeId: string, o: { id: string; supplier_id: string; day: string; supplier_order_no?: string | null }) {
   // what Crew expects the order to cost (same basis as an invoice amount: latest invoice prices); unknown if a line has no price or is sold by weight
   const [t] = ((await db.execute(sql`
     SELECT count(*) AS lines, CASE WHEN bool_and(p.price IS NOT NULL AND NOT coalesce(sp.weighed, false)) THEN sum(l.qty * p.price) END AS estimate
@@ -627,15 +636,25 @@ async function invoiceChoice(storeId: string, o: { id: string; supplier_id: stri
     WHERE i.supplier_id = ${o.supplier_id} AND i.store_id = ${storeId} AND i.status <> 'DELETED'
       AND i.invoice_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
       AND i.invoice_date::date BETWEEN ${o.day}::date AND ${o.day}::date + ${MATCH_AFTER_DAYS}::int
-      AND NOT EXISTS (SELECT 1 FROM purchase_orders x WHERE x.invoice_id = i.id AND x.id <> ${o.id})`)) as any).rows
+      AND NOT EXISTS (SELECT 1 FROM purchase_orders x WHERE x.invoice_id = i.id AND x.id <> ${o.id})
+      AND NOT EXISTS (${siteTie} AND s.order_no IS DISTINCT FROM ${o.supplier_order_no ?? null})`)) as any).rows
     .map((r: any) => ({ id: r.id, gap: Number(r.gap), overlap: Number(r.overlap), hasItems: !!r.has_items, amount: r.amount == null || isNaN(Number(r.amount)) ? null : Number(r.amount) }));
   return pickInvoice({ lines: Number(t?.lines ?? 0), estimate: t?.estimate == null ? null : Number(t.estimate) }, cands);
 }
 
 /** Pair each sent order that is not yet paired and not set by hand. One invoice serves one order; a pairing made by hand is never touched. */
 async function autoMatch(storeId: string) {
+  // The site's own tie wins over the guess. A guessed pair it contradicts is let go (never one made by hand)…
+  await db.execute(sql`UPDATE purchase_orders o SET invoice_id = NULL, match_mode = NULL FROM supplier_invoices i
+    WHERE o.store_id = ${storeId} AND o.match_mode = 'auto' AND i.id = o.invoice_id AND EXISTS (${siteTie} AND s.order_no IS DISTINCT FROM o.supplier_order_no)`);
+  // …and an order whose number the site ties to an invoice gets that invoice
+  await db.execute(sql`UPDATE purchase_orders o SET invoice_id = i.id, match_mode = 'auto' FROM supplier_site_orders s, supplier_invoices i
+    WHERE o.store_id = ${storeId} AND o.status = 'sent' AND o.invoice_id IS NULL AND o.match_mode IS NULL
+      AND s.site = o.robot_site AND s.order_no = o.supplier_order_no AND s.invoice_no IS NOT NULL
+      AND i.supplier_id = o.supplier_id AND i.store_id = o.store_id AND i.status <> 'DELETED' AND upper(i.invoice_number) = upper(s.invoice_no)
+      AND NOT EXISTS (SELECT 1 FROM purchase_orders x WHERE x.invoice_id = i.id)`);
   const open: any[] = ((await db.execute(sql`
-    SELECT o.id, o.supplier_id, (o.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Australia/Sydney')::date::text AS day
+    SELECT o.id, o.supplier_id, o.supplier_order_no, (o.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Australia/Sydney')::date::text AS day
     FROM purchase_orders o
     WHERE o.store_id = ${storeId} AND o.status = 'sent' AND o.invoice_id IS NULL AND o.match_mode IS NULL
       AND o.created_at > now() - interval '60 days'
@@ -644,6 +663,36 @@ async function autoMatch(storeId: string) {
     const { auto } = await invoiceChoice(storeId, o);
     if (auto) await db.execute(sql`UPDATE purchase_orders SET invoice_id = ${auto}, match_mode = 'auto' WHERE id = ${o.id} AND invoice_id IS NULL`);
   }
+}
+
+/**
+ * Invoices that should not simply be paid — a badge in Accounts Payable, nothing else (owner, 2026-12-06).
+ * cancelled: the supplier's site ties the invoice to an order the owner marked "cancelled by supplier".
+ * no_order: the supplier is ordered through Crew, the invoice is dated from its first Crew order on, the week an order
+ *           could still claim it is over, and no Crew order has it. A supplier never ordered through Crew gets none.
+ */
+export async function invoiceOrderFlags(): Promise<Map<string, { kind: "cancelled" | "no_order"; text: string }>> {
+  const day = (d: string | null) => (d ? dayLabel(d) : "");
+  const rows: any[] = ((await db.execute(sql`
+    SELECT i.id, 'cancelled' AS kind, o.supplier_order_no AS no, (o.created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Australia/Sydney')::date::text AS day,
+           (o.supplier_cancelled_at AT TIME ZONE 'Australia/Sydney')::date::text AS at, substr(o.error, 24) AS why
+    FROM purchase_orders o JOIN supplier_site_orders s ON s.site = o.robot_site AND s.order_no = o.supplier_order_no AND s.invoice_no IS NOT NULL
+    JOIN supplier_invoices i ON i.supplier_id = o.supplier_id AND upper(i.invoice_number) = upper(s.invoice_no) AND i.status <> 'DELETED'
+    WHERE o.status = 'cancelled' AND o.error LIKE 'Cancelled by supplier: %'
+    UNION ALL
+    SELECT i.id, 'no_order', NULL, NULL, NULL, NULL
+    FROM supplier_invoices i
+    JOIN (SELECT supplier_id, store_id, min((created_at AT TIME ZONE 'UTC' AT TIME ZONE 'Australia/Sydney')::date) AS d FROM purchase_orders WHERE status = 'sent' GROUP BY 1, 2) f
+      ON f.supplier_id = i.supplier_id AND f.store_id = i.store_id
+    WHERE i.status <> 'DELETED' AND i.invoice_date ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND i.invoice_date::date >= f.d
+      AND i.invoice_date::date + ${MATCH_AFTER_DAYS}::int < (now() AT TIME ZONE 'Australia/Sydney')::date
+      AND NOT EXISTS (SELECT 1 FROM purchase_orders x WHERE x.invoice_id = i.id)
+      AND NOT EXISTS (${siteTie})`)) as any).rows; // tied by the site to some order: cancelled (above) or simply not paired yet — not "no order"
+  const out = new Map<string, { kind: "cancelled" | "no_order"; text: string }>();
+  for (const r of rows) if (!out.has(r.id) || r.kind === "cancelled") out.set(r.id, r.kind === "cancelled"
+    ? { kind: "cancelled", text: `This invoice is for order ${r.no} (${day(r.day)}), which the supplier cancelled${r.at ? ` on ${day(r.at)}` : ""}: ${r.why}. Check with the supplier before paying.` }
+    : { kind: "no_order", text: "No order in Crew accounts for this invoice. Check that it was ordered before paying." });
+  return out;
 }
 
 export type OrderCheck = "pending" | "match" | "diff" | "no_items" | "unmatched";

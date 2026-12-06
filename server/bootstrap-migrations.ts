@@ -512,6 +512,8 @@ const STATEMENTS: string[] = [
   // the supplier's order button: pressed once per order (place_pressed_at), and the proof it went through
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS place_pressed_at timestamptz`,
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS press_note text`,
+  `ALTER TABLE supplier_site_orders ADD COLUMN IF NOT EXISTS invoice_no text`, // the site's own tie between an order and its invoice (Pearl: "PSF_69195 /- INV-84281")
+  `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS supplier_cancelled_at timestamptz`, // when the owner recorded that the supplier cancelled it
   `ALTER TABLE supplier_site_orders ADD COLUMN IF NOT EXISTS first_seen_at timestamptz NOT NULL DEFAULT now()`, // when Crew first read the order on their list: one read before a press is not that press
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS delivery_change jsonb`, // the owner recorded that the supplier moved the delivery day: { was (the day their site gave, or null), by, at }; supplier_delivery then holds the new day
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS second_look jsonb`, // server/secondLook.ts: { state: running|done|unknown, reason, who, confidence, sentence, model, was, at } — once per order

@@ -24,7 +24,7 @@ import { fetchLinkedPdfs, backfillLinkedPdfs } from "./linkedPdf";
 import { gmailConfigured, gmailAuthUrl, gmailCallback, gmailDisconnect, gmailStatus, pollGmail, startGmailPoll, backfillGmail, claimMessageId } from "./gmailInbox";
 import { registerRobotWatch, claimCheck, siteLocked, siteOfOrder, cartNotes, resumeLogin } from "./robotWatch";
 import { robotSiteOf } from "@shared/orderRobot";
-import { orderingSheet, recentInvoices, orderingPerms, pinItem, setPhoto, queueRobotOrder, previewOrderSms, sendOrderSms, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, supplierCancelled, setDeliveryDay, setAutoPlace, setRobotStaff, setDeliveryRule, setAutoRule, setStanding, openBasket, setBasket, basketSent, canSendOrders, senderList, setSender, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, setOrderMin, setOrderIdent, retryOrder, orderReminder, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
+import { orderingSheet, recentInvoices, orderingPerms, pinItem, setPhoto, queueRobotOrder, previewOrderSms, sendOrderSms, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, supplierCancelled, invoiceOrderFlags, setDeliveryDay, setAutoPlace, setRobotStaff, setDeliveryRule, setAutoRule, setStanding, openBasket, setBasket, basketSent, canSendOrders, senderList, setSender, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, setOrderMin, setOrderIdent, retryOrder, orderReminder, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
 import { sendPlainEmail } from "./mailer";
 import { orderAutoTick, autoJustSent } from "./orderAuto";
 import { whatsappLink } from "@shared/orderText";
@@ -3480,11 +3480,14 @@ export async function registerRoutes(
         const { pdfBase64, _statementPdfBase64, ...rest } = raw;
         return pdfBase64 ? { ...rest, pdfBase64: true } : rest;
       };
+      // a badge only: the payment list must load even if this fails
+      const orderFlags = await invoiceOrderFlags().catch(err => { console.warn("[invoices] order flags failed:", err?.message ?? err); return new Map(); });
       const enriched = invoices.map(inv => ({
         ...inv,
         rawExtractedData: slim(inv.rawExtractedData),
         supplier: supplierMap.get(inv.supplierId) ?? null,
         docStatus: getDocStatus(inv.id) ?? null,
+        orderFlag: orderFlags.get(inv.id) ?? null,
         paidAt: paidAtByInvoice.get(inv.id) ?? null,
       }));
 
@@ -4770,7 +4773,7 @@ export async function registerRoutes(
       && req.body.deliverOn >= new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney" }).format(new Date()) ? req.body.deliverOn as string
       : action === "retry" && req.body?.deliverOn === null ? null : undefined; // null = send again with no day ("No particular day"); absent = keep the order's day
     if (!["placed", "retry", "cancel", "cleared", "supplier_cancelled"].includes(action) || (["cancel", "supplier_cancelled"].includes(action) && !reason)) return res.status(400).json({ error: "action placed|retry|cancel|cleared|supplier_cancelled (cancelling needs a reason)" });
-    try { (action === "supplier_cancelled" ? await supplierCancelled(req.params.storeId, req.params.orderId, reason) : await resolveRobotOrder(req.params.storeId, req.params.orderId, action, reason || null, day)) ? res.json({ ok: true }) : res.status(409).json({ error: "This order can't be changed now" }); }
+    try { (action === "supplier_cancelled" ? await supplierCancelled(req.params.storeId, req.params.orderId, reason, typeof req.body?.orderNo === "string" ? req.body.orderNo.trim().slice(0, 60) : "") : await resolveRobotOrder(req.params.storeId, req.params.orderId, action, reason || null, day)) ? res.json({ ok: true }) : res.status(409).json({ error: "This order can't be changed now" }); }
     catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
   // the owner records that the supplier moved a placed order's delivery day — Crew's record only

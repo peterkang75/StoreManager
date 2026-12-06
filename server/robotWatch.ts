@@ -101,10 +101,11 @@ export async function checkResult(id: string, r: { ok: boolean; message: string 
   for (const o of orders) {
     const lines = Array.isArray(o.lines) ? JSON.stringify(o.lines.filter((l: any) => typeof l?.code === "string" && l.code && isFinite(Number(l.qty)))
       .slice(0, 200).map((l: any) => ({ code: String(l.code).trim().slice(0, 60), qty: Number(l.qty) }))) : null;
-    await db.execute(sql`INSERT INTO supplier_site_orders (site, order_no, order_date, total, status, delivery, lines)
-      VALUES (${c.site}, ${o.no.trim()}, ${o.date}, ${numOrNull(o.total)}, ${typeof o.status === "string" ? o.status.slice(0, 60) : null}, ${typeof o.delivery === "string" ? o.delivery.slice(0, 60) : null}, ${lines}::jsonb)
+    await db.execute(sql`INSERT INTO supplier_site_orders (site, order_no, order_date, total, status, delivery, lines, invoice_no)
+      VALUES (${c.site}, ${o.no.trim()}, ${o.date}, ${numOrNull(o.total)}, ${typeof o.status === "string" ? o.status.slice(0, 60) : null}, ${typeof o.delivery === "string" ? o.delivery.slice(0, 60) : null}, ${lines}::jsonb,
+        ${typeof (o as any).invoice === "string" && (o as any).invoice.trim() ? (o as any).invoice.trim().slice(0, 60) : null})
       ON CONFLICT (site, order_no) DO UPDATE SET order_date = excluded.order_date, total = coalesce(excluded.total, supplier_site_orders.total), status = coalesce(excluded.status, supplier_site_orders.status),
-        delivery = coalesce(excluded.delivery, supplier_site_orders.delivery), lines = coalesce(excluded.lines, supplier_site_orders.lines), seen_at = now()`);
+        delivery = coalesce(excluded.delivery, supplier_site_orders.delivery), lines = coalesce(excluded.lines, supplier_site_orders.lines), invoice_no = coalesce(excluded.invoice_no, supplier_site_orders.invoice_no), seen_at = now()`);
   }
   if (r.ok) await settle(c.site);
   else await unsure(sql`robot_site = ${c.site}`, `: their order list could not be read (${r.message?.slice(0, 200) ?? "no reason given"})`);
