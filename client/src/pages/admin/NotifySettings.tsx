@@ -28,7 +28,9 @@ const Q = ({ children }: { children: React.ReactNode }) => <p className="mb-2 mt
 
 export function AdminNotifySettings() {
   const { toast } = useToast();
-  const { data: stores = [] } = useQuery<Array<{ id: string; name: string }>>({ queryKey: ["/api/stores"] });
+  const { data: all = [] } = useQuery<Array<{ id: string; name: string; active?: boolean }>>({ queryKey: ["/api/stores"] });
+  // the two shops only, Sushi first — the same list as the Ordering page (the other store rows are not shops); nothing is deleted, only not offered
+  const stores = ["Sushi", "Sandwich"].map(n => all.find(s => s.active && s.name === n)).filter((s): s is { id: string; name: string; active?: boolean } => !!s);
   const [picked, setPicked] = useState("");
   const storeId = picked || stores[0]?.id || "";
   const key = [`/api/notify/rules/${storeId}`];
