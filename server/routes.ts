@@ -27,7 +27,7 @@ import { robotSiteOf } from "@shared/orderRobot";
 import { orderingSheet, recentInvoices, orderingPerms, pinItem, setPhoto, queueRobotOrder, previewOrderSms, sendOrderSms, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, supplierCancelled, invoiceOrderFlags, setDeliveryDay, setAutoPlace, setRobotStaff, setDeliveryRule, setAutoRule, setStanding, openBasket, setBasket, basketSent, canSendOrders, senderList, setSender, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, setOrderMin, setOrderIdent, retryOrder, orderReminder, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
 import { sendPlainEmail } from "./mailer";
 import { orderAutoTick, autoJustSent } from "./orderAuto";
-import { inbox, markRead, subscribe, unsubscribe, testPush } from "./notify";
+import { inbox, markRead, subscribe, unsubscribe, testPush, storeRules, saveRule, testRule, whatsappLive, outboxWaiting, outboxPosted, sendDueTexts, deps as notifyDeps } from "./notify";
 import { whatsappLink } from "@shared/orderText";
 import {
   insertStoreSchema,
@@ -4718,6 +4718,22 @@ export async function registerRoutes(
     if (!req.user) return res.status(401).json({ error: "AUTH_REQUIRED" });
     try { res.json(await testPush(req.user.id, String(req.body?.endpoint ?? ""))); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
+  // ── notification settings (owner only — /api/notify is open to every signed-in person, so each of these checks) ──
+  app.get("/api/notify/rules/:storeId", async (req: Request, res: Response) => {
+    if (req.user?.role !== "ADMIN") return res.status(403).json({ error: "FORBIDDEN_ADMIN_ONLY" });
+    try { res.json({ ...(await storeRules(req.params.storeId)), whatsappLive: await whatsappLive() }); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
+  });
+  // one situation's rule, or kind "_store" for the quiet hours and the daily cap. Only what the situation allows is saved.
+  app.put("/api/notify/rules/:storeId/:kind", async (req: Request, res: Response) => {
+    if (req.user?.role !== "ADMIN") return res.status(403).json({ error: "FORBIDDEN_ADMIN_ONLY" });
+    try { (await saveRule(req.params.storeId, req.params.kind, req.body)) ? res.json({ ok: true }) : res.status(400).json({ error: "This choice is not allowed for this notification" }); }
+    catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
+  });
+  // "Send me a test": to the owner's own phones / mobile only
+  app.post("/api/notify/rules-test", async (req: Request, res: Response) => {
+    if (req.user?.role !== "ADMIN") return res.status(403).json({ error: "FORBIDDEN_ADMIN_ONLY" });
+    try { res.json(await testRule(req.user.id, req.body?.how)); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
+  });
   app.get("/api/ordering/:storeId/senders", async (req: Request, res: Response) => {
     if (req.user?.role !== "ADMIN") return res.status(403).json({ error: "FORBIDDEN_ADMIN_ONLY" });
     try { res.json(await senderList(req.params.storeId)); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
@@ -4840,13 +4856,13 @@ export async function registerRoutes(
   setInterval(() => {
     if (autoBusy || process.env.ORDER_AUTO === "off") return;
     autoBusy = true;
-    orderAutoTick({ notify: (to, text, ref) => sendSms(to, text, "order-auto", ref), orderSms: (to, text, ref) => sendSms(to, text, "order", ref), orderMail: sendPlainEmail })
+    orderAutoTick({ orderSms: (to, text, ref) => sendSms(to, text, "order", ref), orderMail: sendPlainEmail })
       .catch(e => console.error("order auto failed", e)).finally(() => { autoBusy = false; });
   }, 60_000).unref();
-  setInterval(() => {
-    if (!smsConfigured()) return;
-    alertRobotOrders((to, text, ref) => sendSms(to, text, "robot-alert", ref), quietHours()).catch(e => console.error("robot alerts failed", e));
-  }, 5 * 60_000).unref();
+  // notifications: every text to our own people leaves through here (Crew's own sender), when its notice says it is due
+  notifyDeps.text = (to, text, ref) => sendSms(to, text, "notify", ref);
+  setInterval(() => { sendDueTexts().catch(e => console.error("notify texts failed", e)); }, 60_000).unref();
+  setInterval(() => { alertRobotOrders().catch(e => console.error("robot alerts failed", e)); }, 5 * 60_000).unref();
   // owner: is the Guni key accepted, and how many texts today (no text is sent)
   app.get("/api/sms/status", async (req: Request, res: Response) => {
     if (req.user?.role !== "ADMIN") return res.status(403).json({ error: "FORBIDDEN_ADMIN_ONLY" });
@@ -4878,6 +4894,18 @@ export async function registerRoutes(
     if (!robotOk(req)) return res.status(401).json({ error: "Bad robot token" });
     try { res.json(await orderReminder(typeof req.query.date === "string" ? req.query.date : undefined, typeof req.query.store === "string" ? req.query.store : undefined)); }
     catch (err: any) { res.status(/YYYY-MM-DD/.test(err?.message ?? "") ? 400 : 500).json({ error: err?.message ?? "Failed" }); }
+  });
+  // the team's WhatsApp group: this server never posts. Messages wait here; the poster (on the Mac) reads them and marks each one posted.
+  // GET → { messages: [{ id, storeId, store, kind, text, createdAt }] } — not yet posted, at most 12 hours old, oldest first. Asking is the poster's
+  // sign of life: ask at least every 15 minutes, or WhatsApp rules fall back to phone notifications.
+  app.get("/api/robot/whatsapp-outbox", async (req: Request, res: Response) => {
+    if (!robotOk(req)) return res.status(401).json({ error: "Bad robot token" });
+    try { res.json({ messages: await outboxWaiting() }); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
+  });
+  // POST after the message is in the group → { ok: true }; 404 when it is unknown or was already marked
+  app.post("/api/robot/whatsapp-outbox/:id/posted", async (req: Request, res: Response) => {
+    if (!robotOk(req)) return res.status(401).json({ error: "Bad robot token" });
+    try { (await outboxPosted(req.params.id)) ? res.json({ ok: true }) : res.status(404).json({ error: "No such waiting message" }); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
   app.post("/api/robot/next", async (req: Request, res: Response) => {
     if (!robotOk(req)) return res.status(401).json({ error: "Bad robot token" });

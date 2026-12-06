@@ -36,6 +36,7 @@ import { AdminTriageInbox } from "@/pages/admin/TriageInbox";
 import { AdminShiftPresets } from "@/pages/admin/ShiftPresets";
 import { AdminStoreConfig } from "@/pages/admin/StoreConfig";
 import { AdminAutomations } from "@/pages/admin/Automations";
+import { AdminNotifySettings } from "@/pages/admin/NotifySettings";
 import StorageInventory from "@/pages/admin/StorageInventory";
 
 import { MobileInterview } from "@/pages/mobile/Interview";
@@ -95,6 +96,7 @@ function Router() {
       <Route path="/admin/settings/shift-presets"><Admin allowed={["ADMIN"]}><AdminShiftPresets /></Admin></Route>
       <Route path="/admin/settings/store-config"><Admin allowed={["ADMIN"]}><AdminStoreConfig /></Admin></Route>
       <Route path="/admin/automations"><Admin allowed={["ADMIN"]}><AdminAutomations /></Admin></Route>
+      <Route path="/admin/settings/notifications"><Admin allowed={["ADMIN"]}><AdminNotifySettings /></Admin></Route>
       <Route path="/admin/storage"><Admin><StorageInventory /></Admin></Route>
 
       <Route path="/m/interview" component={MobileInterview} />

@@ -1,0 +1,117 @@
+// Notifications, stage 2 (owner, 2026-12-06): the situations are fixed in code; per store the owner chooses who is told,
+// how, what happens if nobody opens it, and how often. No database in here — the server reads a rule and obeys it,
+// the settings page shows the same choices, and shared/notifyRules.check.ts tries them offline.
+
+export type Who = "senders" | "owner" | "managers" | "staff" | "person";
+export type How = "app" | "push" | "sms" | "whatsapp";
+/**
+ * after — only with how = "push": minutes until a text goes to anyone who has not opened it; 0 = a text at once as well;
+ * negative = that many minutes before the supplier's cut-off, if it is still not sorted; null = leave it.
+ */
+export type Rule = { on: boolean; who: Who[]; how: How; after: number | null; again: boolean };
+export type Kind = {
+  key: string; group: string; title: string; desc: string;
+  /** built and obeyed today; the others are listed greyed */ live: boolean;
+  /** about one person's own pay / shift / timesheet: that person only, never a group — closed here, not by the page */ personal?: boolean;
+  /** breaks through the daily text cap */ urgent?: boolean;
+  who: Who[]; how: How[]; after: number[]; again: boolean; def: Rule;
+  /** how often it happens, for the one-line summary of a group message */ every?: string;
+  /** the summary line of a situation not built yet */ soon?: string;
+};
+export type StoreRule = { quietFrom: number; quietTo: number; cap: number };
+export const STORE_DEF: StoreRule = { quietFrom: 22, quietTo: 7, cap: 6 };
+export const STORE_KEY = "_store";
+
+const EVERYONE: Who[] = ["senders", "owner", "managers", "staff"], ANY: How[] = ["app", "push", "sms", "whatsapp"];
+const soon = (key: string, group: string, title: string, line: string, personal = false): Kind => ({
+  key, group, title, desc: "", live: false, personal, soon: line, who: personal ? ["person"] : ["owner", "managers", "staff"], how: personal ? ["app", "push", "sms"] : ANY,
+  after: [1440], again: false, def: { on: false, who: personal ? ["person"] : ["owner"], how: "push", after: null, again: false },
+});
+
+export const KINDS: Kind[] = [
+  { key: "order_remind", group: "Ordering", title: "Basket is ready to check", desc: "A supplier's basket is ready, at its reminder time.", live: true, every: "once a day",
+    who: EVERYONE, how: ANY, after: [15, 60], again: false, def: { on: true, who: ["senders"], how: "whatsapp", after: null, again: false } },
+  { key: "order_stopped", group: "Ordering", title: "Order stopped or did not go", desc: "An order failed, was held, or needs a person.", live: true, urgent: true,
+    who: EVERYONE, how: ANY, after: [15, 60], again: true, def: { on: true, who: ["senders", "owner"], how: "push", after: 15, again: false } },
+  { key: "order_must_send", group: "Ordering", title: "A later order must be sent today", desc: "A basket kept for a later delivery day has reached its sending day.", live: true, urgent: true,
+    who: EVERYONE, how: ANY, after: [-120], again: false, def: { on: true, who: ["senders"], how: "push", after: -120, again: false } },
+  { key: "order_offline", group: "Ordering", title: "Ordering computer is offline", desc: "An order is waiting because the ordering computer is not answering.", live: true, urgent: true,
+    who: ["owner", "senders", "managers"], how: ["app", "push", "sms"], after: [0, 15, 60], again: true, def: { on: true, who: ["owner"], how: "push", after: 0, again: false } },
+  { key: "order_sent", group: "Ordering", title: "Order sent", desc: "An order went to the supplier, with anything left out.", live: true, every: "each order",
+    who: EVERYONE, how: ANY, after: [15, 60], again: false, def: { on: false, who: ["senders"], how: "whatsapp", after: null, again: false } },
+
+  soon("roster_out", "Roster and attendance", "Next week's roster is out", "Each person · phone · once"),
+  soon("shift_changed", "Roster and attendance", "My shift was changed", "That person · phone · at once", true),
+  soon("shift_tomorrow", "Roster and attendance", "Tomorrow's shift", "That person · phone · the evening before", true),
+  soon("not_clocked_in", "Roster and attendance", "Not clocked in", "That person, then manager · phone"),
+  soon("not_clocked_out", "Roster and attendance", "Not clocked out", "That person, then manager · phone"),
+  soon("timesheets_waiting", "Pay, timesheets, notices", "Timesheets waiting for approval", "Managers · phone · once a day"),
+  soon("timesheet_changed", "Pay, timesheets, notices", "My timesheet was changed or rejected", "That person · phone · at once", true),
+  soon("payslip_ready", "Pay, timesheets, notices", "Payslip is ready", "Each person · phone · once", true),
+  soon("notice_new", "Pay, timesheets, notices", "New notice", "All staff · phone · once"),
+  soon("close_not_done", "Money", "Daily close not done", "Managers, owner · phone"),
+  soon("cash_difference", "Money", "Cash difference", "Owner · phone · at once"),
+  soon("invoices_due", "Money", "Invoices due soon", "Owner · phone · once a week"),
+  soon("review_inbox", "Owner", "Review inbox waiting", "Owner · phone · once a day"),
+  soon("candidate_new", "Owner", "New candidate", "Owner · phone · at once"),
+  soon("interview_tomorrow", "Owner", "Interview tomorrow", "Owner · phone · the evening before"),
+  soon("morning_summary", "Owner", "Owner's morning summary", "Owner · phone · every morning"),
+];
+export const KIND: Record<string, Kind> = Object.fromEntries(KINDS.map(k => [k.key, k]));
+
+/** Is this a rule the situation allows? The server refuses anything else, whoever posts it. */
+export function ruleOk(k: Kind | undefined, r: any): r is Rule {
+  if (!k || !r || typeof r.on !== "boolean" || typeof r.again !== "boolean" || !Array.isArray(r.who) || !r.who.length) return false;
+  if (new Set(r.who).size !== r.who.length || !r.who.every((w: any) => k.who.includes(w)) || !k.how.includes(r.how)) return false;
+  if (k.personal && (r.who.length !== 1 || r.who[0] !== "person" || r.how === "whatsapp")) return false; // pay, own shift, own timesheet: that person only, never a group
+  if (r.after !== null && (r.how !== "push" || !k.after.includes(r.after))) return false;
+  return !r.again || k.again;
+}
+export function storeRuleOk(s: any): s is StoreRule {
+  const hour = (h: any) => Number.isInteger(h) && h >= 0 && h <= 23;
+  return !!s && hour(s.quietFrom) && hour(s.quietTo) && Number.isInteger(s.cap) && s.cap >= 1 && s.cap <= 50;
+}
+/** The rule in force: what the owner saved if it is still allowed, else the approved default. */
+export const ruleOf = (kind: string, saved: unknown): Rule => (ruleOk(KIND[kind], saved) ? { on: saved.on, who: saved.who, how: saved.how, after: saved.after, again: saved.again } : KIND[kind].def);
+
+/** Is this hour of the day (0–23) inside the quiet hours? They may run over midnight (22 → 7). */
+export const inQuiet = (hour: number, from: number, to: number) => (from === to ? false : from < to ? hour >= from && hour < to : hour >= from || hour < to);
+
+export const WHO_LABEL: Record<Who, string> = { senders: "People who can send", owner: "Owner", managers: "Managers", staff: "All staff", person: "That person only" };
+export const HOW_LABEL: Record<How, string> = { app: "In the app only", push: "Phone notification", sms: "Text", whatsapp: "WhatsApp group" };
+const span = (m: number) => (m >= 1440 ? `${m / 1440} day${m === 1440 ? "" : "s"}` : m >= 60 ? `${m / 60} h` : `${m} min`);
+const spanLong = (m: number) => (m >= 1440 ? `${m / 1440} day${m === 1440 ? "" : "s"}` : m >= 60 ? `${m / 60} hour${m === 60 ? "" : "s"}` : `${m} minutes`);
+export const afterLabel = (a: number | null) => (a === null ? "Leave it" : a === 0 ? "Text at once as well" : a < 0 ? `Text ${span(-a)} before cut-off` : `Text after ${span(a)}`);
+export const AGAIN_LABEL = { once: "Once", again: "Again every hour until sorted" };
+
+const WHO_SHORT: Record<Who, string> = { senders: "senders", owner: "owner", managers: "managers", staff: "all staff", person: "that person" };
+const WHO_SAY: Record<Who, string> = { senders: "senders", owner: "the owner", managers: "managers", staff: "all staff", person: "that person" };
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+const list = (a: string[]) => (a.length < 2 ? a.join("") : `${a.slice(0, -1).join(", ")} and ${a[a.length - 1]}`);
+
+/** The line under a situation's name: "Senders, owner · phone, then text after 15 min". */
+export function ruleLine(k: Kind, r: Rule): string {
+  if (!k.live) return k.soon ?? "";
+  const tail = r.again ? " · every hour until sorted" : "";
+  if (r.how === "whatsapp") return `Team group · WhatsApp${k.every ? ` · ${k.every}` : ""}`;
+  const who = cap(r.who.map(w => WHO_SHORT[w]).join(", "));
+  if (r.how === "app") return `${who} · in the app only`;
+  if (r.how === "sms") return `${who} · text${tail}`;
+  const then = r.after === null ? "" : r.after === 0 ? " and text at once" : r.after < 0 ? `, then text ${span(-r.after)} before cut-off` : `, then text after ${span(r.after)}`;
+  return `${who} · phone${then}${tail}`;
+}
+
+/** The read-back of what was chosen, in one or two sentences: `who` is shown in bold, `rest` follows it. */
+export function ruleSay(k: Kind, r: Rule, whatsappLive = true): { who: string; rest: string } {
+  const kept = " Always kept in the app.", names = cap(list(r.who.map(w => WHO_SAY[w])));
+  const one = r.who.length === 1 && (r.who[0] === "owner" || r.who[0] === "person"), get = one ? "gets" : "get";
+  if (!r.on) return { who: "Off.", rest: " Nobody is told — it is only kept in the app." };
+  const again = r.again ? " Repeats every hour until it is sorted." : "";
+  if (r.how === "whatsapp")
+    return { who: "The team group", rest: ` gets a WhatsApp message${k.every ? `, ${k.every}` : ""}.${whatsappLive ? "" : ` Until the group is connected, ${list(r.who.map(w => WHO_SAY[w]))} ${get} a phone notification instead.`}${kept}` };
+  if (r.how === "app") return { who: names, rest: ` ${one ? "sees" : "see"} it in the app only — no phone notification, no text.` };
+  if (r.how === "sms") return { who: names, rest: ` ${get} a text at once.${again}${kept}` };
+  const a = r.after;
+  const then = a === null ? "" : a === 0 ? "" : a < 0 ? ` If it is still not sent ${spanLong(-a)} before the cut-off, anyone who has not opened it gets a text.` : ` Anyone who has not opened it after ${spanLong(a)} gets a text.`;
+  return { who: names, rest: ` ${get} a phone notification${a === 0 ? " and a text" : ""} at once.${then} A person with no phone notifications on gets the text straight away.${again}${kept}` };
+}

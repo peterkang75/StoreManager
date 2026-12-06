@@ -6,14 +6,12 @@
 // It works per basket (store + supplier + day), so dated baskets can be added later without changing this.
 import { sql } from "drizzle-orm";
 import { db } from "./db";
-import { orderingSheet, queueRobotOrder, sendOrderSms, sendOrder, basketSent, orderPeople, prepareBaskets } from "./orderingStore";
-import { notify as tellPerson } from "./notify";
-import { noticeOf } from "@shared/notify";
+import { orderingSheet, queueRobotOrder, sendOrderSms, sendOrder, basketSent, prepareBaskets } from "./orderingStore";
+import { notify } from "./notify";
 import { autoAction, byHandText, dueAt, farText, holdText, mustSendText, remindText, resultText, sydney, type BasketLine } from "@shared/orderAuto";
 
 type Sent = { ok: true } | { ok: false; error: string };
 export type AutoDeps = {
-  /** a text to our own people (Crew's own sender) */ notify: (to: string, text: string, ref: string) => Promise<unknown>;
   /** the order itself, by text / by email — the same senders a person's send uses */
   orderSms: (to: string, text: string, ref: string) => Promise<Sent>; orderMail: (m: { to: string; subject: string; text: string }) => Promise<void>;
 };
@@ -24,22 +22,12 @@ const rows = async (q: any) => ((await db.execute(q)) as any).rows as any[];
 const claim = async (storeId: string, supplierId: string, day: string, kind: "remind" | "send" | "result", person = "") =>
   (await rows(sql`INSERT INTO order_auto_log (store_id, supplier_id, day, kind, person) VALUES (${storeId}, ${supplierId}, ${day}::date, ${kind}, ${person}) ON CONFLICT DO NOTHING RETURNING 1`)).length > 0;
 
-/** Who is told: the store's senders once the owner has made the list, and the owner (always for results; for a reminder only while there is no list). Only people with a mobile number in Crew. */
-async function people(storeId: string, withOwner: boolean) {
-  const all = await orderPeople(storeId);
-  const set = all.some(p => p.listSet);
-  const seen = new Set<string>();
-  // the text goes once per mobile number, as before; a person without one is still told in the app (phone: null)
-  return all.filter(p => (p.role === "ADMIN" ? withOwner || !set : set && p.on))
-    .map(p => ({ id: p.id, role: p.role, phone: p.phone && !seen.has(p.phone) && seen.add(p.phone) ? p.phone : null }));
-}
-/** One person: the same text as before (to their mobile, if Crew has one), and now also their inbox and any phone with notifications on. */
-const say = (d: AutoDeps, p: { id: string; role: string; phone: string | null }, storeId: string, kind: string, urgent: boolean, text: string, ref: string) =>
-  tellPerson([{ id: p.id, sms: p.phone ? () => d.notify(p.phone!, text, ref) : null }],
-    { storeId, kind, urgent, link: p.role === "ADMIN" ? "/admin/ordering" : "/m/portal?dest=order", ...noticeOf(text) });
-/** One result text per person per supplier per day. */
-async function tell(d: AutoDeps, storeId: string, supplierId: string, day: string, text: string, urgent = true) {
-  for (const p of await people(storeId, true)) if (await claim(storeId, supplierId, day, "result", p.id)) await say(d, p, storeId, "order_result", urgent, text, `auto:${storeId}:${supplierId}`);
+/** Who is told, and how, is the store's rule for the situation (Settings → Notifications; server/notify.ts). */
+const say = (storeId: string, supplierId: string, kind: string, text: string, cutoff: string | null) =>
+  notify(storeId, kind, { text, ref: `${storeId}:${supplierId}`, cutoff, link: role => (role === "ADMIN" ? "/admin/ordering" : "/m/portal?dest=order") });
+/** One result per supplier per day. */
+async function tell(storeId: string, b: { supplierId: string; cutoff?: string | null }, day: string, text: string, kind = "order_stopped") {
+  if (await claim(storeId, b.supplierId, day, "result")) await say(storeId, b.supplierId, kind, text, b.cutoff ?? null);
 }
 
 export async function orderAutoTick(d: AutoDeps, now = new Date()) {
@@ -65,23 +53,22 @@ export async function orderAutoTick(d: AutoDeps, now = new Date()) {
       const lines = (b?.items ?? []).filter((i: any) => i.basket).map((i: any) => ({ productId: i.productId as string, name: i.name as string, qty: i.basket.qty as number, last: (i.basket.standing ? null : i.prevQty) as number | null })); // an untouched standing amount is never "unusual"
       if (!b || !lines.length) continue;
       const name = b.shortName || b.supplierName;
-      if (remind && await claim(r.store_id, r.supplier_id, today, "remind"))
-        for (const p of await people(r.store_id, false)) {
-          const must = !!b.heldDay && !(b.autoOn && b.canAuto);
-          await say(d, p, r.store_id, must ? "order_must_send" : "order_remind", must, must ? mustSendText(name, b.heldDay!) : remindText(name, b.autoOn && b.canAuto ? b.autoAt : null, lines), `remind:${r.store_id}:${r.supplier_id}`);
-        }
+      if (remind && await claim(r.store_id, r.supplier_id, today, "remind")) {
+        const must = !!b.heldDay && !(b.autoOn && b.canAuto);
+        await say(r.store_id, r.supplier_id, must ? "order_must_send" : "order_remind", must ? mustSendText(name, b.heldDay!) : remindText(name, b.autoOn && b.canAuto ? b.autoAt : null, lines), b.cutoff ?? null);
+      }
       if (send && await claim(r.store_id, r.supplier_id, today, "send")) await autoSend(d, r.store_id, b, lines, name, today);
     } catch (e) { console.error("order auto:", r.store_id, r.supplier_id, e); }
   }
-  await results(d, today);
+  await results(today);
 }
 
 /** The basket goes out exactly as a sender's send would: the same functions the send routes call. */
-async function autoSend(d: AutoDeps, storeId: string, b: { supplierId: string; orderMethod: string | null; canAuto: boolean; noCancel: boolean; nextOnly: boolean; heldDay: string | null }, lines: Array<BasketLine & { productId: string }>, name: string, today: string) {
+async function autoSend(d: AutoDeps, storeId: string, b: { supplierId: string; cutoff?: string | null; orderMethod: string | null; canAuto: boolean; noCancel: boolean; nextOnly: boolean; heldDay: string | null }, lines: Array<BasketLine & { productId: string }>, name: string, today: string) {
   // a person sent this supplier's order this very minute: theirs stands (their send also refuses for two minutes after ours — routes "left")
   if ((await rows(sql`SELECT 1 FROM purchase_orders WHERE store_id = ${storeId} AND supplier_id = ${b.supplierId} AND created_at > now() - interval '2 minutes' LIMIT 1`)).length) return;
-  if (!b.canAuto) return tell(d, storeId, b.supplierId, today, byHandText(name));
-  if (autoAction({ noCancel: b.noCancel, lines }) === "hold") return tell(d, storeId, b.supplierId, today, holdText(name, lines));
+  if (!b.canAuto) return tell(storeId, b, today, byHandText(name));
+  if (autoAction({ noCancel: b.noCancel, lines }) === "hold") return tell(storeId, b, today, holdText(name, lines));
   const input = lines.map(l => ({ productId: l.productId, qty: l.qty, stock: null }));
   const on = b.nextOnly ? null : b.heldDay; // a held basket's order is for its delivery day; a next-delivery-only supplier is never asked for a day
   try {
@@ -90,13 +77,14 @@ async function autoSend(d: AutoDeps, storeId: string, b: { supplierId: string; o
       : await queueRobotOrder(storeId, b.supplierId, input, null, null, false, on);
     await db.execute(sql`UPDATE purchase_orders SET auto = true, auto_note = ${farText(lines) || null} WHERE id = ${r.id}`);
     await basketSent(storeId, b.supplierId, r.id, input, null);
-  } catch (e: any) { await tell(d, storeId, b.supplierId, today, resultText(name, "stopped", String(e?.message ?? e), null)); } // no order was made: the basket is untouched
+  } catch (e: any) { await tell(storeId, b, today, resultText(name, "stopped", String(e?.message ?? e), null)); } // no order was made: the basket is untouched
 }
 
 /** What became of an automatic order — told once: placed, stopped with its reason, or still waiting for the ordering computer. */
-async function results(d: AutoDeps, today: string) {
+async function results(today: string) {
   const os = await rows(sql`
     SELECT o.id, o.store_id, o.supplier_id, o.status, o.error, o.auto_note, coalesce(nullif(s.short_name, ''), s.name) AS name,
+           (SELECT x.cutoff FROM ordering_supplier_settings x WHERE x.store_id = o.store_id AND x.supplier_id = o.supplier_id) AS cutoff,
            (o.status IN ('queued', 'working') AND o.created_at < now() - interval '5 minutes'
              AND coalesce((SELECT seen_at FROM order_robot_heartbeat WHERE id = 'mac'), 'epoch') < now() - interval '5 minutes') AS offline
     FROM purchase_orders o JOIN suppliers s ON s.id = o.supplier_id
@@ -107,7 +95,7 @@ async function results(d: AutoDeps, today: string) {
       : o.offline ? "waiting" as const : null;
     if (!kind) continue;
     if (!(await rows(sql`UPDATE purchase_orders SET auto_result = ${kind} WHERE id = ${o.id} AND auto_result IS NULL RETURNING 1`)).length) continue;
-    await tell(d, o.store_id, o.supplier_id, today, resultText(o.name, kind, o.error, o.auto_note), kind !== "placed").catch(e => console.error("order auto result:", e));
+    await tell(o.store_id, { supplierId: o.supplier_id, cutoff: o.cutoff }, today, resultText(o.name, kind, o.error, o.auto_note), kind === "placed" ? "order_sent" : kind === "waiting" ? "order_offline" : "order_stopped").catch(e => console.error("order auto result:", e));
   }
 }
 

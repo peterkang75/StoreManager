@@ -2,6 +2,7 @@
 // DSMall: never change the account's default sender or webhooks from here, and keep sending small (daily cap).
 import { sql } from "drizzle-orm";
 import { db } from "./db";
+import { STORE_DEF, inQuiet } from "@shared/notifyRules";
 
 type SmsResult = { ok: true; id?: string } | { ok: false; error: string };
 
@@ -80,8 +81,7 @@ export async function sendSms(to: string, body: string, kind = "other", ref: str
   }
 }
 
-/** Sydney 10 pm – 6 am: alerts wait for the morning. */
-export function quietHours(now = new Date()) {
-  const h = Number(new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Sydney", hour: "numeric", hourCycle: "h23" }).format(now));
-  return h >= 22 || h < 6;
+/** Quiet hours (Sydney; 10 pm – 7 am unless the store's notification settings say otherwise): texts wait for the morning. */
+export function quietHours(now = new Date(), from = STORE_DEF.quietFrom, to = STORE_DEF.quietTo) {
+  return inQuiet(Number(new Intl.DateTimeFormat("en-AU", { timeZone: "Australia/Sydney", hour: "numeric", hourCycle: "h23" }).format(now)), from, to);
 }

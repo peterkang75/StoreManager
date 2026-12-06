@@ -1,13 +1,18 @@
-// Notifications, stage 1 (owner, 2026-12-06): the app is the ledger — every notice is a row in the person's inbox;
+// Notifications (owner, 2026-12-06): the app is the ledger — every notice is a row in the person's inbox;
 // a push on their phone, a text, a WhatsApp message are only the knock on the door.
 //
-// notify() is the one door. In this stage a notice's text (SMS) goes out exactly as it did before: the caller hands
-// over the same send it always made, and notify records the notice and knocks on every phone that turned notifications on.
+// notify() is the one door. Stage 2: it reads the store's rule for the situation (shared/notifyRules.ts) — who is told,
+// how, what happens if nobody opens it. A text is never sent from here directly: a notice carries the time its text is
+// due, and one sweep (sendDueTexts) sends what is due, unopened, outside quiet hours and under the daily cap.
+import crypto from "crypto";
 import webpush from "web-push";
 import { sql } from "drizzle-orm";
 import { db } from "./db";
 import { seal, unseal } from "./gmailInbox";
-import { pushEndpointOk } from "@shared/notify";
+import { noticeOf, pushEndpointOk } from "@shared/notify";
+import { KIND, STORE_DEF, STORE_KEY, ruleOf, ruleOk, storeRuleOk, type How, type Rule, type StoreRule, type Who } from "@shared/notifyRules";
+import { orderPeople } from "./orderingStore";
+import { quietHours } from "./sms";
 
 const rows = async (q: any) => ((await db.execute(q)) as any).rows as any[];
 // who is asking, for the push services (they require a contact; the app's own address, never a person's)
@@ -38,23 +43,153 @@ async function pushOne(s: { endpoint: string; p256dh: string; auth: string }, m:
   }
 }
 
-export type Notice = { storeId?: string | null; kind: string; title: string; body: string; link?: string | null; urgent?: boolean };
+/** The two ways out of this server, replaceable so a test sends nothing: a phone's push, and a text (set by routes: Crew's own sender). */
+export const deps = {
+  push: pushOne,
+  text: null as null | ((to: string, text: string, ref: string | null) => Promise<{ ok: boolean }>),
+};
+
+/** A store's rules: every situation's rule in force (saved, else the approved default) and the store-wide quiet hours and daily cap. */
+export async function storeRules(storeId: string) {
+  const saved = new Map((await rows(sql`SELECT kind, rule FROM notify_rules WHERE store_id = ${storeId}`)).map(r => [r.kind as string, r.rule]));
+  const rules: Record<string, Rule> = Object.fromEntries(Object.keys(KIND).map(k => [k, ruleOf(k, saved.get(k))]));
+  const s = saved.get(STORE_KEY);
+  return { rules, store: (storeRuleOk(s) ? { quietFrom: s.quietFrom, quietTo: s.quietTo, cap: s.cap } : STORE_DEF) as StoreRule };
+}
+/** Only what the situation allows is saved — a personal one (pay, own shift, own timesheet) can never be pointed at a group, whoever posts it. */
+export async function saveRule(storeId: string, kind: string, rule: unknown) {
+  const ok = kind === STORE_KEY ? storeRuleOk(rule) : !!KIND[kind]?.live && ruleOk(KIND[kind], rule);
+  if (!ok) return false;
+  const r: any = rule, clean = kind === STORE_KEY ? { quietFrom: r.quietFrom, quietTo: r.quietTo, cap: r.cap } : ruleOf(kind, rule);
+  await db.execute(sql`INSERT INTO notify_rules (store_id, kind, rule) VALUES (${storeId}, ${kind}, ${JSON.stringify(clean)}::jsonb)
+    ON CONFLICT (store_id, kind) DO UPDATE SET rule = excluded.rule, updated_at = now()`);
+  return true;
+}
+
 /**
- * Tell people something. For each person: the text this notice already sends today (sms, if any — first, and exactly as
- * before: nothing here can stop it), then their phones, then the row in their inbox with the channels it went out on.
- * shortcut: rows are kept forever (a few a day); prune by age when the table matters.
+ * Is somebody posting the group messages? Only once a poster has marked a message as posted, and while it still asks for
+ * work (it asked within the last 15 minutes). Otherwise a rule set to the WhatsApp group falls back to phone notifications.
  */
-export async function notify(people: Array<{ id: string; sms?: (() => Promise<unknown>) | null }>, n: Notice) {
-  for (const p of people) {
-    const channels: string[] = [];
-    if (p.sms) { const r: any = await p.sms(); if (r?.ok !== false) channels.push("sms"); }
+export const whatsappLive = async () => (await rows(sql`SELECT (EXISTS (SELECT 1 FROM whatsapp_outbox WHERE posted_at IS NOT NULL)
+  AND coalesce((SELECT seen_at FROM order_robot_heartbeat WHERE id = 'whatsapp'), 'epoch') > now() - interval '15 minutes') AS live`))[0].live as boolean;
+/** The poster's read: messages waiting (not older than 12 hours — a stale one is not worth posting). Asking is its sign of life. */
+export async function outboxWaiting() {
+  await db.execute(sql`INSERT INTO order_robot_heartbeat (id, seen_at) VALUES ('whatsapp', now()) ON CONFLICT (id) DO UPDATE SET seen_at = now()`);
+  return rows(sql`SELECT o.id, o.store_id AS "storeId", s.name AS store, o.kind, o.text, o.created_at AS "createdAt" FROM whatsapp_outbox o LEFT JOIN stores s ON s.id = o.store_id
+    WHERE o.posted_at IS NULL AND o.created_at > now() - interval '12 hours' ORDER BY o.created_at`);
+}
+export const outboxPosted = async (id: string) => (await rows(sql`UPDATE whatsapp_outbox SET posted_at = now() WHERE id = ${id} AND posted_at IS NULL RETURNING 1`)).length > 0;
+
+type Person = { id: string; role: string };
+/** Who a rule's "who" means at this store. No sender list yet: the owner stands in for the senders, as before. */
+async function audience(storeId: string, who: Who[], person?: string): Promise<Person[]> {
+  const all = await orderPeople(storeId), set = all.some(p => p.listSet), out = new Map<string, Person>();
+  let owners: Person[] = all.filter(p => p.role === "ADMIN");
+  if (!owners.length) owners = (await rows(sql`SELECT id FROM employees WHERE upper(role) = 'ADMIN' AND status = 'ACTIVE'`)).map(r => ({ id: r.id as string, role: "ADMIN" }));
+  const pick: Record<Who, () => Person[]> = {
+    senders: () => (set ? all.filter(p => p.role !== "ADMIN" && p.on) : owners), owner: () => owners,
+    managers: () => all.filter(p => p.role === "MANAGER"), staff: () => all, person: () => (person ? [{ id: person, role: all.find(p => p.id === person)?.role ?? "EMPLOYEE" }] : []),
+  };
+  for (const w of who) for (const p of pick[w]()) out.set(p.id, { id: p.id, role: p.role });
+  return Array.from(out.values());
+}
+
+export type Notice = {
+  /** the text as a text message would carry it ("[Order] Pearl basket is ready to check. Sends at 8 pm.") — the inbox entry and the group message are made from it */ text: string;
+  /** what it is about, for the text log and for "is it still not sorted" (order id, or store:supplier) */ ref?: string | null;
+  /** the supplier's cut-off (HH:MM, Sydney), where the situation has one */ cutoff?: string | null;
+  /** the one person a personal notice is about */ person?: string;
+  link?: (role: string) => string;
+};
+/**
+ * Tell people something, the way the store's rule for this situation says. Always: a row in each person's inbox.
+ * Then by the rule — nothing more (off / app only), their phones, a text, or one message for the team's WhatsApp group.
+ * A person with no phone that takes notifications gets the text straight away; with one, the text only if the notice is
+ * still unopened when the rule says. shortcut: rows are kept forever (a few a day); prune by age when the table matters.
+ */
+export async function notify(storeId: string, kind: string, n: Notice) {
+  const k = KIND[kind];
+  if (!k) throw new Error(`unknown notification: ${kind}`);
+  const { rules } = await storeRules(storeId), r = rules[kind], { title, body } = noticeOf(n.text);
+  let how: How = r.on ? r.how : "app", group = false;
+  if (how === "whatsapp") {
+    await db.execute(sql`INSERT INTO whatsapp_outbox (store_id, kind, text) VALUES (${storeId}, ${kind}, ${n.text})`);
+    group = await whatsappLive(); how = group ? "app" : "push"; // nobody posting yet: the same people hear it on their phones, so nothing goes silent
+  }
+  const hm = n.cutoff && /^\d\d:\d\d/.test(n.cutoff) ? n.cutoff.slice(0, 5) : null;
+  // the next time the cut-off comes round (Sydney)
+  const today = sql`(((now() AT TIME ZONE 'Australia/Sydney')::date + ${hm}::time) AT TIME ZONE 'Australia/Sydney')`;
+  const cut = hm ? sql`(CASE WHEN ${today} > now() THEN ${today} ELSE ${today} + interval '1 day' END)` : sql`NULL::timestamptz`;
+  for (const p of await audience(storeId, r.who, n.person)) {
     try {
-      const subs = await rows(sql`SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE employee_id = ${p.id}`);
-      if ((await Promise.all(subs.map(s => pushOne(s, n)))).some(r => r.ok)) channels.push("push");
-      await db.execute(sql`INSERT INTO notifications (employee_id, store_id, kind, title, body, link, urgent, channels)
-        VALUES (${p.id}, ${n.storeId ?? null}, ${n.kind}, ${n.title.slice(0, 200)}, ${n.body.slice(0, 500)}, ${n.link ?? null}, ${!!n.urgent}, ${`{${channels.join(",")}}`}::text[])`);
+      const id = crypto.randomUUID(), link = n.link?.(p.role) ?? null, channels: string[] = group ? ["whatsapp"] : [];
+      let pushed = false;
+      if (how === "push") {
+        const subs = await rows(sql`SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE employee_id = ${p.id}`);
+        // the phone's link carries the notice, so opening it there counts as opened
+        pushed = (await Promise.all(subs.map(s => deps.push(s, { title, body, urgent: k.urgent, link: link && `${link}${link.includes("?") ? "&" : "?"}n=${id}` })))).some(x => x.ok);
+        if (pushed) channels.push("push");
+      }
+      const a = r.after;
+      const due = how === "sms" || (how === "push" && (!pushed || a === 0)) ? sql`now()`
+        : how === "push" && a !== null ? (a > 0 ? sql`now() + make_interval(mins => ${a})` : hm ? sql`GREATEST(now(), ${cut} - make_interval(mins => ${-a}))` : sql`now() + make_interval(mins => ${-a})`)
+        : sql`NULL::timestamptz`;
+      await db.execute(sql`INSERT INTO notifications (id, employee_id, store_id, kind, title, body, link, urgent, channels, ref, sms_text, sms_due_at, sms_until)
+        VALUES (${id}, ${p.id}, ${storeId}, ${kind}, ${title.slice(0, 200)}, ${body.slice(0, 500)}, ${link}, ${!!k.urgent}, ${`{${channels.join(",")}}`}::text[], ${n.ref ?? null}, ${n.text}, ${due},
+          ${kind === "order_stopped" ? cut : sql`NULL::timestamptz`})`); // an order stopped before its cut-off is the one text that may break the quiet hours
     } catch (e: any) { console.error("[notify] not recorded:", e?.message ?? e); }
   }
+  await sendDueTexts().catch(e => console.error("[notify] texts:", e?.message ?? e));
+}
+
+/**
+ * Every minute, and right after each notice: the texts that are due. A text goes only if the notice is still unopened;
+ * not in the store's quiet hours (it waits for the morning — except an order stopped before its cut-off); not past the
+ * person's daily cap (urgent ones pass); once per mobile number per message. One that waited 12 hours is dropped.
+ */
+export async function sendDueTexts(now = new Date()) {
+  if (!deps.text) return;
+  const due = await rows(sql`SELECT n.id, n.employee_id, n.store_id, n.kind, n.ref, n.sms_text, nullif(trim(e.phone), '') AS phone, (n.sms_until IS NOT NULL AND now() < n.sms_until) AS loud,
+      (SELECT count(*)::int FROM notifications x WHERE x.employee_id = n.employee_id AND x.sms_at IS NOT NULL
+        AND (x.sms_at AT TIME ZONE 'Australia/Sydney')::date = (now() AT TIME ZONE 'Australia/Sydney')::date) AS today
+    FROM notifications n LEFT JOIN employees e ON e.id = n.employee_id
+    WHERE n.sms_due_at <= now() AND n.sms_due_at > now() - interval '12 hours' AND n.sms_at IS NULL AND n.read_at IS NULL ORDER BY n.sms_due_at`);
+  const stores = new Map<string, StoreRule>(), told = new Set<string>(), count = new Map<string, number>();
+  for (const d of due) {
+    if (!stores.has(d.store_id)) stores.set(d.store_id, (await storeRules(d.store_id)).store);
+    const s = stores.get(d.store_id)!, sentToday = count.get(d.employee_id) ?? d.today;
+    if (quietHours(now, s.quietFrom, s.quietTo) && !d.loud) continue;
+    if (sentToday >= s.cap && !KIND[d.kind]?.urgent) continue;
+    const drop = () => db.execute(sql`UPDATE notifications SET sms_due_at = NULL WHERE id = ${d.id}`);
+    if (!d.phone) { await drop(); continue; }
+    // "a later order must be sent today": the text is for a basket still not sent
+    if (d.kind === "order_must_send" && d.ref && !(await rows(sql`SELECT 1 FROM order_basket WHERE store_id = ${d.store_id} AND supplier_id = ${String(d.ref).split(":")[1] ?? ""} AND day = '' LIMIT 1`)).length) { await drop(); continue; }
+    if (!(await rows(sql`UPDATE notifications SET sms_at = now() WHERE id = ${d.id} AND sms_at IS NULL RETURNING 1`)).length) continue; // another look got there first
+    const key = `${d.phone}|${d.sms_text}`;
+    if (told.has(key)) continue; // two people on one mobile number: one text
+    told.add(key); count.set(d.employee_id, sentToday + 1);
+    if ((await deps.text(d.phone, d.sms_text, d.ref ?? null)).ok) await db.execute(sql`UPDATE notifications SET channels = array_append(channels, 'sms') WHERE id = ${d.id}`);
+  }
+}
+
+/** "Send me a test" on the settings page: to the owner's own phones / mobile only, by the way just chosen. Never to the WhatsApp group. */
+export async function testRule(employeeId: string, how: unknown): Promise<{ ok: boolean; note?: string; error?: string }> {
+  if (how === "whatsapp") return { ok: true, note: "A test is never posted to the WhatsApp group. Nothing was sent." };
+  if (how === "app") {
+    await db.execute(sql`INSERT INTO notifications (employee_id, kind, title, body) VALUES (${employeeId}, 'test', 'Test notice', 'This is how a notice kept in the app only looks.')`);
+    return { ok: true, note: "It is in your notifications (the bell)." };
+  }
+  if (how === "sms") {
+    const [me] = await rows(sql`SELECT nullif(trim(phone), '') AS phone FROM employees WHERE id = ${employeeId}`);
+    if (!me?.phone) return { ok: false, error: "There is no mobile number on your own record." };
+    if (!deps.text) return { ok: false, error: "Texts are not set up on the server." };
+    return (await deps.text(me.phone, "[Order] Test text from your notification settings. This number cannot receive replies.", "test")).ok ? { ok: true, note: "A text is on its way to your mobile." } : { ok: false, error: "The text could not be sent." };
+  }
+  if (how !== "push") return { ok: false, error: "Choose how first." };
+  const subs = await rows(sql`SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE employee_id = ${employeeId}`);
+  if (!subs.length) return { ok: false, error: "None of your phones has notifications on. Open the bell and turn them on first." };
+  return (await Promise.all(subs.map(s => deps.push(s, { title: "Test notice", body: "This is how a phone notification from your settings looks.", link: null })))).some(x => x.ok)
+    ? { ok: true, note: "It should appear on your phone in a moment." } : { ok: false, error: "The notification could not be sent." };
 }
 
 export async function inbox(employeeId: string) {

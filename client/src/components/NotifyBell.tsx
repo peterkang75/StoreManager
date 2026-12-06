@@ -50,6 +50,12 @@ export function NotifyBell({ className = "", style }: { className?: string; styl
     })();
   }, []);
 
+  // arrived from a phone notification (its link carries the notice): that counts as opened, so no text follows
+  useEffect(() => {
+    const n = new URLSearchParams(window.location.search).get("n");
+    if (n) apiRequest("POST", "/api/notify/read", { id: n }).then(refresh).catch(() => {});
+  }, []);
+
   const fail = (e: any) => toast({ title: "That did not work", description: e?.message, variant: "destructive" });
   // from a tap only: the phone's own question comes up now, never on page load
   const turnOn = async () => {

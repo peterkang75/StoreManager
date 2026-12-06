@@ -10,7 +10,7 @@ import { arrivalDay } from "@shared/orderQty";
 import { sendDayFor } from "@shared/orderAuto";
 import { buildReminders, reminderSql } from "@shared/orderReminder";
 import { orderText, dayLabel } from "@shared/orderText";
-import { pushOnIds } from "./notify";
+import { pushOnIds, notify, storeRules } from "./notify";
 import { seal, unseal } from "./gmailInbox";
 import { robotSiteFor, robotSite, robotSiteOf, ROBOT_PLACE } from "@shared/orderRobot";
 import { utcIso, cleanStop, cleanLeftOut } from "@shared/orderWatch";
@@ -430,7 +430,7 @@ const ROBOT_STALE_MIN = 20;  // a job "working" longer than this went wrong; saf
 const ROBOT_TRIES = 3;        // script tries before it needs a person
 const ROBOT_RETRY_MIN = 3;
 const ROBOT_DOWN_MIN = 10;    // no "alive" signal this long while orders wait → tell people
-const ALERT_EVERY_MIN = 30;
+const ALERT_EVERY_MIN = 60; // "again every hour until sorted", where the owner chose it (Settings → Notifications)
 
 /** Staff hand a website order to the robot. Every line needs the supplier's code, so it never guesses by name. */
 export async function queueRobotOrder(storeId: string, supplierId: string, lines: OrderLineInput[], note: string | null, senderId: string | null, owner = false, deliverOn: string | null = null) {
@@ -575,15 +575,15 @@ export async function setRobotStaff(storeId: string, supplierId: string, on: boo
 
 /**
  * Every few minutes: robot orders a person must act on (failed, waiting in the cart, cancelled but still in the cart,
- * or the robot is off) get a text to whoever sent it and the owner, again every 30 minutes until someone closes it.
- * Quiet 10 pm – 6 am (Sydney): those wait for the morning.
+ * or the ordering computer is off). People are told once, the way the store's notification rule says ("Order stopped or
+ * did not go" / "Ordering computer is offline") — again every hour until sorted only where the owner chose that.
+ * Quiet hours and the daily cap are the notification rules' own (server/notify.ts).
  */
-export async function alertRobotOrders(send: (to: string, text: string, ref: string) => Promise<{ ok: boolean }>, quiet: boolean) {
-  if (quiet) return 0;
+export async function alertRobotOrders() {
   const rows: any[] = ((await db.execute(sql`
-    SELECT o.id, o.status, s.name AS supplier, st.name AS store, e.phone AS sender_phone
+    SELECT o.id, o.status, o.store_id, o.supplier_id, o.last_alert_at, coalesce(nullif(s.short_name, ''), s.name) AS supplier, st.name AS store,
+           (SELECT x.cutoff FROM ordering_supplier_settings x WHERE x.store_id = o.store_id AND x.supplier_id = o.supplier_id) AS cutoff
     FROM purchase_orders o JOIN suppliers s ON s.id = o.supplier_id JOIN stores st ON st.id = o.store_id
-    LEFT JOIN employees e ON e.id = o.sent_by
     WHERE o.channel = 'robot' AND o.created_at > now() - interval '7 days'
       AND (o.last_alert_at IS NULL OR o.last_alert_at < now() - make_interval(mins => ${ALERT_EVERY_MIN}))
       AND (o.status IN ('failed', 'cancel_failed')
@@ -591,21 +591,21 @@ export async function alertRobotOrders(send: (to: string, text: string, ref: str
         OR (o.status = 'placing' AND o.error IS NOT NULL) -- an unclear press the order-list reads could not settle (robotWatch settle())
         OR (o.status IN ('queued', 'working', 'cancelling', 'clearing') AND o.created_at < now() - make_interval(mins => ${ROBOT_DOWN_MIN})
             AND coalesce((SELECT seen_at FROM order_robot_heartbeat WHERE id = 'mac'), 'epoch') < now() - make_interval(mins => ${ROBOT_DOWN_MIN}))))`)) as any).rows;
-  if (!rows.length) return 0;
-  const owners = ((await db.execute(sql`SELECT phone FROM employees WHERE role = 'ADMIN' AND phone IS NOT NULL`)) as any).rows.map((r: any) => r.phone as string);
+  const rules = new Map<string, Awaited<ReturnType<typeof storeRules>>["rules"]>();
   for (const o of rows) {
-    // one short text (fits one SMS): what is wrong + where to fix it
-    const what = o.status === "cancel_failed" ? "cancelled, but still in their cart — remove it on their site"
-      : o.status === "cancelling" || o.status === "clearing" ? "cancelled, but the order robot is off — still in their cart"
-      : o.status === "in_cart" ? "in their cart, order button not pressed yet"
-      : o.status === "placing" ? "the order button was pressed but it is not clear if it went through — check their order list"
-      : o.status === "failed" ? "the robot could not add it — order by hand"
-      : "the order robot is off — not added, order by hand";
-    const text = `[Crew] ${o.store} ${o.supplier} order: ${what}. Crew > Order. Repeats every ${ALERT_EVERY_MIN} min until sorted.`;
-    const to = Array.from(new Set([o.sender_phone, ...owners].filter((x): x is string => !!x)));
-    let sent = false;
-    for (const p of to) if ((await send(p, text, o.id)).ok) sent = true;
-    if (sent) await db.execute(sql`UPDATE purchase_orders SET last_alert_at = now() WHERE id = ${o.id}`);
+    const offline = ["queued", "working", "cancelling", "clearing"].includes(o.status), kind = offline ? "order_offline" : "order_stopped";
+    if (!rules.has(o.store_id)) rules.set(o.store_id, (await storeRules(o.store_id)).rules);
+    if (o.last_alert_at && !rules.get(o.store_id)![kind].again) continue; // told once
+    // one short text (fits one SMS): what is wrong + where to fix it. Staff read it, and it may go to the team's group: no "robot", no "Crew".
+    const what = o.status === "cancel_failed" ? "was cancelled but is still in their cart: remove it on their site"
+      : o.status === "cancelling" || o.status === "clearing" ? "was cancelled, but the ordering computer is offline: it is still in their cart"
+      : o.status === "in_cart" ? "is in their cart, but the order button has not been pressed"
+      : o.status === "placing" ? "may not have gone through: the order button was pressed but it is not clear. Check their order list"
+      : o.status === "failed" ? "did NOT go through: it could not be added. Order by hand"
+      : "has NOT gone yet: the ordering computer is offline. Order by hand";
+    await notify(o.store_id, kind, { text: `[Order] ${o.store} ${o.supplier} order ${what}. Open the Order screen.`, ref: o.id, cutoff: o.cutoff,
+      link: role => (role === "ADMIN" ? "/admin/ordering" : "/m/portal?dest=order") });
+    await db.execute(sql`UPDATE purchase_orders SET last_alert_at = now() WHERE id = ${o.id}`);
   }
   return rows.length;
 }
