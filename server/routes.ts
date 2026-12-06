@@ -3,6 +3,7 @@ import type { Express, Request, Response, NextFunction } from "express";
 import { createServer, type Server } from "http";
 import { storage, generateSecureToken } from "./storage";
 import { db } from "./db";
+import * as tell from "./notifyMore";
 import { CURRENT_POLL, leaders, pollClosed } from "@shared/polls";
 import { sql } from "drizzle-orm";
 import { supplierInvoices } from "@shared/schema";
@@ -1177,6 +1178,8 @@ export async function registerRoutes(
       }
 
       const roster = await storage.upsertRoster(storeId, employeeId, date, { startTime, endTime, notes: notes ?? null });
+      const was = existing.find(r => r.storeId === storeId);
+      tell.shiftChanged(storeId, employeeId, date, was ? { start: was.startTime, end: was.endTime } : null, { start: startTime, end: endTime }, req.user?.id);
       res.json(roster);
     } catch (error) {
       console.error("Error upserting roster:", error);
@@ -1187,8 +1190,10 @@ export async function registerRoutes(
   app.delete("/api/rosters/:id", async (req: Request, res: Response) => {
     try {
       const { id } = req.params;
+      const gone = await storage.getRoster(id);
       const deleted = await storage.deleteRoster(id);
       if (!deleted) return res.status(404).json({ error: "Roster not found" });
+      if (gone) tell.shiftChanged(gone.storeId, gone.employeeId, gone.date, { start: gone.startTime, end: gone.endTime }, null, req.user?.id);
       res.status(204).send();
     } catch (error) {
       console.error("Error deleting roster:", error);
@@ -1241,6 +1246,7 @@ export async function registerRoutes(
         }
       }
       const published = await storage.toggleRosterWeekPublished(storeId, weekStart);
+      if (published) tell.rosterPublished(storeId, weekStart);
       res.json({ published });
     } catch (error) {
       console.error("Error toggling roster publish status:", error);
@@ -4862,6 +4868,9 @@ export async function registerRoutes(
   // notifications: every text to our own people leaves through here (Crew's own sender), when its notice says it is due
   notifyDeps.text = (to, text, ref) => sendSms(to, text, "notify", ref);
   setInterval(() => { sendDueTexts().catch(e => console.error("notify texts failed", e)); }, 60_000).unref();
+  // the daily looks of the situations beyond ordering (tomorrow's shift, …): once-only by their own claims
+  let moreBusy = false;
+  setInterval(() => { if (moreBusy) return; moreBusy = true; tell.notifyTick().catch(e => console.error("notify looks failed", e)).finally(() => { moreBusy = false; }); }, 60_000).unref();
   setInterval(() => { alertRobotOrders().catch(e => console.error("robot alerts failed", e)); }, 5 * 60_000).unref();
   // owner: is the Guni key accepted, and how many texts today (no text is sent)
   app.get("/api/sms/status", async (req: Request, res: Response) => {

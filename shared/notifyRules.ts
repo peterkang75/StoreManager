@@ -14,6 +14,8 @@ export type Kind = {
   /** built and obeyed today; the others are listed greyed */ live: boolean;
   /** about one person's own pay / shift / timesheet: that person only, never a group — closed here, not by the page */ personal?: boolean;
   /** breaks through the daily text cap */ urgent?: boolean;
+  /** routine news: a person with no phone notifications on is NOT texted instead — a text goes only where the rule says "text" */ noText?: boolean;
+  /** why a greyed line is still greyed */ why?: string;
   who: Who[]; how: How[]; after: number[]; again: boolean; def: Rule;
   /** how often it happens, for the one-line summary of a group message */ every?: string;
   /** the summary line of a situation not built yet */ soon?: string;
@@ -23,10 +25,18 @@ export const STORE_DEF: StoreRule = { quietFrom: 22, quietTo: 7, cap: 6 };
 export const STORE_KEY = "_store";
 
 const EVERYONE: Who[] = ["senders", "owner", "managers", "staff"], ANY: How[] = ["app", "push", "sms", "whatsapp"];
-const soon = (key: string, group: string, title: string, line: string, personal = false): Kind => ({
-  key, group, title, desc: "", live: false, personal, soon: line, who: personal ? ["person"] : ["owner", "managers", "staff"], how: personal ? ["app", "push", "sms"] : ANY,
+const soon = (key: string, group: string, title: string, line: string, why: string, personal = false): Kind => ({
+  key, group, title, desc: "", live: false, personal, soon: line, why, who: personal ? ["person"] : ["owner", "managers", "staff"], how: personal ? ["app", "push", "sms"] : ANY,
   after: [1440], again: false, def: { on: false, who: personal ? ["person"] : ["owner"], how: "push", after: null, again: false },
 });
+const OFFICE: Who[] = ["owner", "managers"], QUIET: How[] = ["app", "push", "sms"];
+/** A situation that is built: who may be chosen, the approved default (on, a phone notification, once). */
+const live = (key: string, group: string, title: string, desc: string, who: Who[], defWho: Who[], extra: Partial<Kind> = {}): Kind => ({
+  key, group, title, desc, live: true, who, how: who.includes("staff") ? ANY : QUIET, after: [15, 60], again: false,
+  def: { on: true, who: defWho, how: "push", after: null, again: false }, ...extra,
+});
+const mine = (key: string, group: string, title: string, desc: string, extra: Partial<Kind> = {}): Kind =>
+  live(key, group, title, desc, ["person"], ["person"], { personal: true, ...extra });
 
 export const KINDS: Kind[] = [
   { key: "order_remind", group: "Ordering", title: "Basket is ready to check", desc: "A supplier's basket is ready, at its reminder time.", live: true, every: "once a day",
@@ -40,22 +50,22 @@ export const KINDS: Kind[] = [
   { key: "order_sent", group: "Ordering", title: "Order sent", desc: "An order went to the supplier, with anything left out.", live: true, every: "each order",
     who: EVERYONE, how: ANY, after: [15, 60], again: false, def: { on: false, who: ["senders"], how: "whatsapp", after: null, again: false } },
 
-  soon("roster_out", "Roster and attendance", "Next week's roster is out", "Each person · phone · once"),
-  soon("shift_changed", "Roster and attendance", "My shift was changed", "That person · phone · at once", true),
-  soon("shift_tomorrow", "Roster and attendance", "Tomorrow's shift", "That person · phone · the evening before", true),
-  soon("not_clocked_in", "Roster and attendance", "Not clocked in", "That person, then manager · phone"),
-  soon("not_clocked_out", "Roster and attendance", "Not clocked out", "That person, then manager · phone"),
-  soon("timesheets_waiting", "Pay, timesheets, notices", "Timesheets waiting for approval", "Managers · phone · once a day"),
-  soon("timesheet_changed", "Pay, timesheets, notices", "My timesheet was changed or rejected", "That person · phone · at once", true),
-  soon("payslip_ready", "Pay, timesheets, notices", "Payslip is ready", "Each person · phone · once", true),
-  soon("notice_new", "Pay, timesheets, notices", "New notice", "All staff · phone · once"),
-  soon("close_not_done", "Money", "Daily close not done", "Managers, owner · phone"),
-  soon("cash_difference", "Money", "Cash difference", "Owner · phone · at once"),
-  soon("invoices_due", "Money", "Invoices due soon", "Owner · phone · once a week"),
-  soon("review_inbox", "Owner", "Review inbox waiting", "Owner · phone · once a day"),
-  soon("candidate_new", "Owner", "New candidate", "Owner · phone · at once"),
-  soon("interview_tomorrow", "Owner", "Interview tomorrow", "Owner · phone · the evening before"),
-  soon("morning_summary", "Owner", "Owner's morning summary", "Owner · phone · every morning"),
+  live("roster_out", "Roster and attendance", "Next week's roster is out", "A week's roster was published. Told to the people rostered that week.", ["staff", "managers", "owner"], ["staff"], { noText: true, every: "each roster" }),
+  mine("shift_changed", "Roster and attendance", "My shift was changed", "A shift on a published roster was added, moved or removed."),
+  mine("shift_tomorrow", "Roster and attendance", "Tomorrow's shift", "At 6 pm, to each person who works tomorrow.", { noText: true }),
+  soon("not_clocked_in", "Roster and attendance", "Not clocked in", "That person, then manager · phone", "waits for clocking in to be used"),
+  soon("not_clocked_out", "Roster and attendance", "Not clocked out", "That person, then manager · phone", "waits for clocking in to be used"),
+  soon("timesheets_waiting", "Pay, timesheets, notices", "Timesheets waiting for approval", "Managers · phone · once a day", "not built yet"),
+  soon("timesheet_changed", "Pay, timesheets, notices", "My timesheet was changed or rejected", "That person · phone · at once", "not built yet", true),
+  soon("payslip_ready", "Pay, timesheets, notices", "Payslip is ready", "Each person · phone · once", "not built yet", true),
+  soon("notice_new", "Pay, timesheets, notices", "New notice", "All staff · phone · once", "not built yet"),
+  soon("close_not_done", "Money", "Daily close not done", "Managers, owner · phone", "not built yet"),
+  soon("cash_difference", "Money", "Cash difference", "Owner · phone · at once", "not built yet"),
+  soon("invoices_due", "Money", "Invoices due soon", "Owner · phone · once a week", "not built yet"),
+  soon("review_inbox", "Owner", "Review inbox waiting", "Owner · phone · once a day", "not built yet"),
+  soon("candidate_new", "Owner", "New candidate", "Owner · phone · at once", "not built yet"),
+  soon("interview_tomorrow", "Owner", "Interview tomorrow", "Owner · phone · the evening before", "not built yet"),
+  soon("morning_summary", "Owner", "Owner's morning summary", "Owner · phone · every morning", "not built yet"),
 ];
 export const KIND: Record<string, Kind> = Object.fromEntries(KINDS.map(k => [k.key, k]));
 
@@ -91,7 +101,7 @@ const list = (a: string[]) => (a.length < 2 ? a.join("") : `${a.slice(0, -1).joi
 
 /** The line under a situation's name: "Senders, owner · phone, then text after 15 min". */
 export function ruleLine(k: Kind, r: Rule): string {
-  if (!k.live) return k.soon ?? "";
+  if (!k.live) return `${k.soon ?? ""} · ${k.why ?? "not built yet"}`;
   const tail = r.again ? " · every hour until sorted" : "";
   if (r.how === "whatsapp") return `Team group · WhatsApp${k.every ? ` · ${k.every}` : ""}`;
   const who = cap(r.who.map(w => WHO_SHORT[w]).join(", "));
@@ -113,5 +123,6 @@ export function ruleSay(k: Kind, r: Rule, whatsappLive = true): { who: string; r
   if (r.how === "sms") return { who: names, rest: ` ${get} a text at once.${again}${kept}` };
   const a = r.after;
   const then = a === null ? "" : a === 0 ? "" : a < 0 ? ` If it is still not sent ${spanLong(-a)} before the cut-off, anyone who has not opened it gets a text.` : ` Anyone who has not opened it after ${spanLong(a)} gets a text.`;
-  return { who: names, rest: ` ${get} a phone notification${a === 0 ? " and a text" : ""} at once.${then} A person with no phone notifications on gets the text straight away.${again}${kept}` };
+  const none = k.noText && a === null ? " A person with no phone notifications on sees it in the app only." : " A person with no phone notifications on gets the text straight away.";
+  return { who: names, rest: ` ${get} a phone notification${a === 0 ? " and a text" : ""} at once.${then}${none}${again}${kept}` };
 }

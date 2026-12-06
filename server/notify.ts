@@ -100,6 +100,8 @@ export type Notice = {
   /** the supplier's cut-off (HH:MM, Sydney), where the situation has one */ cutoff?: string | null;
   /** the one person a personal notice is about */ person?: string;
   link?: (role: string) => string;
+  /** of the staff the rule names, only these (the people on that week's roster); owners and managers the rule names are told anyway */ only?: string[];
+  /** one piece of news told through several stores: the people already told — they are skipped, and whoever is told here is added */ told?: Set<string>;
 };
 /**
  * Tell people something, the way the store's rule for this situation says. Always: a row in each person's inbox.
@@ -121,6 +123,8 @@ export async function notify(storeId: string, kind: string, n: Notice) {
   const today = sql`(((now() AT TIME ZONE 'Australia/Sydney')::date + ${hm}::time) AT TIME ZONE 'Australia/Sydney')`;
   const cut = hm ? sql`(CASE WHEN ${today} > now() THEN ${today} ELSE ${today} + interval '1 day' END)` : sql`NULL::timestamptz`;
   for (const p of await audience(storeId, r.who, n.person)) {
+    if ((n.only && !n.only.includes(p.id) && p.role !== "ADMIN" && p.role !== "MANAGER") || n.told?.has(p.id)) continue;
+    n.told?.add(p.id);
     try {
       const id = crypto.randomUUID(), link = n.link?.(p.role) ?? null, channels: string[] = group ? ["whatsapp"] : [];
       let pushed = false;
@@ -131,7 +135,8 @@ export async function notify(storeId: string, kind: string, n: Notice) {
         if (pushed) channels.push("push");
       }
       const a = r.after;
-      const due = how === "sms" || (how === "push" && (!pushed || a === 0)) ? sql`now()`
+      // routine news (noText): with no phone on it stays in the app, unless the rule itself asks for a text
+      const due = how === "sms" || (how === "push" && (a === 0 || (!pushed && !(k.noText && a === null)))) ? sql`now()`
         : how === "push" && a !== null ? (a > 0 ? sql`now() + make_interval(mins => ${a})` : hm ? sql`GREATEST(now(), ${cut} - make_interval(mins => ${-a}))` : sql`now() + make_interval(mins => ${-a})`)
         : sql`NULL::timestamptz`;
       await db.execute(sql`INSERT INTO notifications (id, employee_id, store_id, kind, title, body, link, urgent, channels, ref, sms_text, sms_due_at, sms_until)

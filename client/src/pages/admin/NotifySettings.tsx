@@ -73,7 +73,7 @@ export function AdminNotifySettings() {
               if (!x.live) return (
                 <div key={x.key} className="border-b border-[#eeeeee] py-3" data-testid={`row-soon-${x.key}`}>
                   <p className="text-[15.5px] font-semibold text-[#b0b0b0]">{x.title}</p>
-                  <p className="mt-0.5 text-[13px] text-[#b8b8b8]">{x.soon} · not built yet</p>
+                  <p className="mt-0.5 text-[13px] text-[#b8b8b8]">{ruleLine(x, rule)}</p>
                 </div>
               );
               return (

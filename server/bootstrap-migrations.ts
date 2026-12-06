@@ -523,6 +523,7 @@ const STATEMENTS: string[] = [
   `CREATE TABLE IF NOT EXISTS notify_rules (store_id varchar NOT NULL, kind text NOT NULL, rule jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (store_id, kind))`,
   `ALTER TABLE notifications ADD COLUMN IF NOT EXISTS ref text, ADD COLUMN IF NOT EXISTS sms_text text, ADD COLUMN IF NOT EXISTS sms_due_at timestamptz, ADD COLUMN IF NOT EXISTS sms_at timestamptz, ADD COLUMN IF NOT EXISTS sms_until timestamptz`,
   `CREATE INDEX IF NOT EXISTS notifications_sms_due ON notifications (sms_due_at) WHERE sms_due_at IS NOT NULL AND sms_at IS NULL`,
+  `CREATE TABLE IF NOT EXISTS notify_claims (key text PRIMARY KEY, at timestamptz NOT NULL DEFAULT now())`, // told once: "roster_out:<store>:<week>", "shift_tomorrow:<person>:<day>" …
   `CREATE TABLE IF NOT EXISTS whatsapp_outbox (id varchar PRIMARY KEY DEFAULT gen_random_uuid(), store_id varchar NOT NULL, kind text NOT NULL, text text NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), posted_at timestamptz)`,
   `ALTER TABLE supplier_site_orders ADD COLUMN IF NOT EXISTS invoice_no text`, // the site's own tie between an order and its invoice (Pearl: "PSF_69195 /- INV-84281")
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS supplier_cancelled_at timestamptz`, // when the owner recorded that the supplier cancelled it

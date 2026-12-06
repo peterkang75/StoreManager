@@ -14,7 +14,12 @@ assert.equal(line("order_must_send"), "Senders · phone, then text 2 h before cu
 assert.equal(line("order_offline"), "Owner · phone and text at once");
 assert.equal(line("order_sent"), "Team group · WhatsApp · each order");
 assert.equal(KIND.order_sent.def.on, false);
-assert.equal(line("payslip_ready"), "Each person · phone · once");
+assert.equal(line("payslip_ready"), "Each person · phone · once · not built yet");
+// stage 3 of the plan: the roster ones
+assert.equal(line("roster_out"), "All staff · phone"); assert.equal(line("shift_changed"), "That person · phone");
+assert.ok(ruleSay(KIND.roster_out, KIND.roster_out.def).rest.includes("sees it in the app only"));
+assert.ok(ruleSay(KIND.shift_changed, KIND.shift_changed.def).rest.includes("gets the text straight away"));
+assert.ok(!KIND.not_clocked_in.live && KIND.not_clocked_in.why);
 const say = ruleSay(KIND.order_stopped, KIND.order_stopped.def);
 assert.equal(say.who, "Senders and the owner");
 assert.ok(say.rest.startsWith(" get a phone notification at once. Anyone who has not opened it after 15 minutes gets a text."));
