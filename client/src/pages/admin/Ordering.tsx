@@ -21,7 +21,7 @@ import { sendDayFor, sydney } from "@shared/orderAuto";
 import { arrivalDay, clockLabel, deliveryChoices, minOrderCheck, onOrderList, pickNote, suggestQty, muchMore, cheaperMate, type MinOrder } from "@shared/orderQty";
 
 type Item = {
-  productId: string; /** send ahead: this item's amount in the baskets held for later delivery days, by day */ later?: Record<string, NonNullable<Item["basket"]>> | null; /** the store's shared basket: the amount, what it was before, who set it and when */ basket: { qty: number; was: number | null; by: string | null; at: string; /** from the standing order, untouched */ standing?: boolean } | null; /** the standing order: the amount per delivery weekday, {"1": 4, "4": 6} (0 = Sunday) */ standing?: Record<string, number> | null; photoUrl: string | null; price: number | null; orderUnit: string | null; staffPer: number | null; prevQty: number | null; name: string; officialName: string | null; unit: string | null; groupName: string | null; lastDate: string | null; lastOrdered: string | null; pinnedOn: string | null; exRatio: number | null; gstRate: number | null; pack: Pack | null; pickedOther: { name: string; supplier: string; price: number | null; pack: Pack | null } | null;
+  productId: string; /** a quiet line for the kitchen, text only: "1 fish = 2 fillets" */ note?: string | null; /** send ahead: this item's amount in the baskets held for later delivery days, by day */ later?: Record<string, NonNullable<Item["basket"]>> | null; /** the store's shared basket: the amount, what it was before, who set it and when */ basket: { qty: number; was: number | null; by: string | null; at: string; /** from the standing order, untouched */ standing?: boolean } | null; /** the standing order: the amount per delivery weekday, {"1": 4, "4": 6} (0 = Sunday) */ standing?: Record<string, number> | null; photoUrl: string | null; price: number | null; orderUnit: string | null; staffPer: number | null; prevQty: number | null; name: string; officialName: string | null; unit: string | null; groupName: string | null; lastDate: string | null; lastOrdered: string | null; pinnedOn: string | null; exRatio: number | null; gstRate: number | null; pack: Pack | null; pickedOther: { name: string; supplier: string; price: number | null; pack: Pack | null } | null;
   termWeekly: number | null; holidayWeekly: number | null; hintTerm: number | null; hintHoliday: number | null;
   stock: number | null; stockAt: string | null; stockBy: string | null;
 };
@@ -50,7 +50,7 @@ const itemUnit = (it: { unit: string | null; staffPer: number | null; officialNa
 const effQty = (it: { staffPer: number | null }, q: string | number) => { const n = Number(q); return it.staffPer && n > 0 ? Math.ceil(n / it.staffPer - 1e-9) * it.staffPer : n; };
 const toSupplier = (it: { unit: string | null; staffPer: number | null; orderUnit: string | null }, q: string) => {
   const n = Number(q);
-  if (!it.staffPer || !(n > 0)) return "";
+  if (!it.staffPer || it.staffPer === 1 || !(n > 0)) return "";
   const k = Math.ceil(n / it.staffPer - 1e-9);
   return k * it.staffPer !== n ? `→ ${k * it.staffPer} ${it.unit ?? ""} = ${k} ${it.orderUnit ?? ""}` : `= ${k} ${it.orderUnit ?? ""}`;
 };
@@ -574,7 +574,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
                       {it.officialName && <p className="text-[11px] leading-snug text-muted-foreground">{it.officialName}</p>}
                       {it.pickedOther && <p className="text-[11px] leading-snug text-amber-700 dark:text-amber-300" data-testid={`text-picked-other-${it.productId}`}>⚠ {pickNote(it, t.each, t.pickedOther)}</p>}
                       <p className="text-[11px] text-muted-foreground">
-                        {itemUnit(it).toUpperCase()}{it.pack ? ` · ${formatPack(it.pack)}` : ""}{it.staffPer ? ` · ${it.staffPer} = 1 ${it.orderUnit ?? ""}` : ""}
+                        {itemUnit(it).toUpperCase()}{it.pack ? ` · ${formatPack(it.pack)}` : ""}{it.staffPer && it.staffPer !== 1 ? ` · ${it.staffPer} = 1 ${it.orderUnit ?? ""}` : ""}{it.note ? ` · ${it.note}` : ""}
                         {mode === "order" && it.price != null && ` · ${it.staffPer ? "≈" : ""}${money(it.price)}/${itemUnit(it)}`}
                         {mode === "order" && unitPriceLabel(it.price, it.pack, t.each) && <b className="font-medium text-foreground"> · {unitPriceLabel(it.price, it.pack, t.each)}</b>}
                       </p>
@@ -762,7 +762,8 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
                     {!ld && <button type="button" className="-my-1.5 inline-flex items-center gap-1 py-1.5 pl-1 pr-2 text-[12px] font-medium text-[#6a6a6a] underline decoration-black/20 underline-offset-2"
                       onClick={() => setAsk({ it, b, stock: it.stock == null ? "" : String(it.stock) })} data-testid={`button-suggest-${it.productId}`}><Calculator className="h-3.5 w-3.5" />{t.suggestBtn}</button>}{/* Suggest counts today's stock: not for a later day */}
                   </p>
-                  {it.staffPer && on ? <p className="text-[12px] text-[#6a6a6a]">{toSupplier(it, q)}</p> : null}
+                  {it.staffPer && it.staffPer !== 1 && on ? <p className="text-[12px] text-[#6a6a6a]">{toSupplier(it, q)}</p> : null}
+                  {it.note ? <p className="text-[12px] text-[#6a6a6a]" data-testid={`text-item-note-${it.productId}`}>{it.note}</p> : null}
                   {on && (bk || far) ? <p className={`text-[12px] ${far ? "font-medium text-amber-700" : "text-[#6a6a6a]"}`} data-testid={`text-basket-by-${it.productId}`}>{[bk && basketBy(bk, it), far && t.lastWas(it.prevQty!)].filter(Boolean).join(" · ")}</p> : null}
                 </div>
                 <Stepper value={q} name={it.name} id={it.productId} onType={v => saveBasket(it.productId, v, ld)} />

@@ -463,6 +463,28 @@ const STATEMENTS: string[] = [
   `UPDATE order_standing o SET amounts = (SELECT jsonb_object_agg(d::text, o.qty) FROM unnest(coalesce(o.days,
        (SELECT nullif(x.order_days, '{}') FROM ordering_supplier_settings x WHERE x.store_id = o.store_id AND x.supplier_id = o.supplier_id), ARRAY[0,1,2,3,4,5,6])) d)
    WHERE o.amounts IS NULL AND o.qty IS NOT NULL`,
+  // a quiet line for the kitchen under an item on the order sheet ("1 fish = 2 fillets") — text only, never in the numbers
+  `ALTER TABLE supplier_products ADD COLUMN IF NOT EXISTS order_hint text`,
+  // Pearl salmon is counted in FISH, not fillets (owner, 2026-12-06 "마리로 바꿔": staff type fish on the supplier's site and on invoices; an odd fillet
+  // number is half a fish). ONE block = one transaction, and it runs once (only while the product still says Fillet × 2): every amount saved in fillets
+  // is halved — the basket (current and held), what it was before, the standing order, weekly usage, stock — and the product's own unit becomes Fish × 1.
+  // Fish × 1 and not "no unit": invoices for it are in kg, and the unit keeps "last order", the price and the weekly average in fish (without it they
+  // would read in kg). What goes to Pearl does not change: 4 fillets was 2 fish, and 2 is 2 fish. An odd fillet amount in a basket or the standing
+  // order stops the whole block (nothing is rounded, nothing half-converted). order_basket_log is history and is left as written (fillets before this day).
+  `DO $$
+   DECLARE pid varchar := '733ba3a8-629a-44bd-a524-93b0078ec6ef';
+   BEGIN
+     IF NOT EXISTS (SELECT 1 FROM supplier_products WHERE id = pid AND staff_per = 2 AND staff_unit = 'Fillet') THEN RETURN; END IF;
+     IF EXISTS (SELECT 1 FROM order_basket WHERE product_id = pid AND mod(qty, 2) <> 0)
+        OR EXISTS (SELECT 1 FROM order_standing s, jsonb_each_text(s.amounts) a WHERE s.product_id = pid AND mod(a.value::numeric, 2) <> 0)
+        OR EXISTS (SELECT 1 FROM purchase_orders WHERE basket::text LIKE '%' || pid || '%')
+     THEN RAISE EXCEPTION 'salmon to fish: an odd fillet amount (or an order that may put fillets back) is saved - nothing converted'; END IF;
+     UPDATE order_basket SET qty = trim_scale(qty / 2), prev_qty = trim_scale(prev_qty / 2) WHERE product_id = pid;
+     UPDATE order_standing SET amounts = (SELECT jsonb_object_agg(a.key, (a.value::numeric / 2)::float8) FROM jsonb_each_text(amounts) a) WHERE product_id = pid AND amounts IS NOT NULL;
+     UPDATE ordering_usage SET term_weekly = term_weekly / 2, holiday_weekly = holiday_weekly / 2 WHERE product_id = pid;
+     UPDATE ordering_stock SET qty = qty / 2 WHERE product_id = pid;
+     UPDATE supplier_products SET staff_unit = 'Fish', staff_per = 1, nickname = 'Salmon Whole', order_hint = '1 fish = 2 fillets' WHERE id = pid;
+   END $$`,
   // the standing order shows (and fills) only where it is used: a per-supplier flag, NULL / false = off. On for Pearl Seafoods at Sushi (the salmon order) —
   // set once: a value someone saved later is never overwritten
   `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS standing_on boolean`,
