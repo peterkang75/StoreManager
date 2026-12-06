@@ -90,7 +90,7 @@ export function AdminNotifySettings() {
               <p className="mt-2 text-[13px] leading-snug text-[#6a6a6a]" data-testid="text-group-not-connected">The WhatsApp group is not connected yet. Until it is, those lines reach the same people as a phone notification.</p>}
           </section>
         ))}
-        <p className="mt-5 text-center text-[13px] leading-snug text-[#6a6a6a]">Grey lines are not built yet. They switch on here as they arrive.</p>
+        <p className="mt-5 text-center text-[13px] leading-snug text-[#6a6a6a]">Grey lines wait for something else first — each says what.</p>
 
         {data && (
           <section className="mt-8" data-testid="section-notify-store">

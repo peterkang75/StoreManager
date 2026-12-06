@@ -64,8 +64,8 @@ export const KINDS: Kind[] = [
   live("cash_difference", "Money", "Cash difference", "A daily close whose cash is more than $20 short or over.", OFFICE, ["owner"]),
   live("invoices_due", "Money", "Invoices due soon", "Monday at 9 am: the store's unpaid invoices due this week, and those already overdue.", OFFICE, ["owner"], { noText: true }),
   live("review_inbox", "Owner", "Review inbox waiting", "At 9 am, when items that arrived in the last 7 days still wait in the review inbox. It belongs to no store: it stops only when it is off for every store.", OFFICE, ["owner"], { noText: true }),
-  soon("candidate_new", "Owner", "New candidate", "Owner · phone · at once", "not built yet"),
-  soon("interview_tomorrow", "Owner", "Interview tomorrow", "Owner · phone · the evening before", "not built yet"),
+  soon("candidate_new", "Owner", "New candidate", "Owner · phone · at once", "candidates are only added by you, at the interview"),
+  soon("interview_tomorrow", "Owner", "Interview tomorrow", "Owner · phone · the evening before", "no interview date is kept yet"),
   live("morning_summary", "Owner", "Owner's morning summary", "At 7 am, one line per store: yesterday's close, timesheets waiting, invoices due.", OFFICE, ["owner"], { noText: true }),
 ];
 export const KIND: Record<string, Kind> = Object.fromEntries(KINDS.map(k => [k.key, k]));
