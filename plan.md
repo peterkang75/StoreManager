@@ -447,6 +447,7 @@ All tables use `varchar` UUID primary keys (`gen_random_uuid()`).
     - [x] 고정 주문 다듬기 (12-06): Pearl Seafoods(Sushi)에만 보임(공급처별 표시), 고정 주문이 있는 품목만 + "Add an item", 배달 요일마다 숫자 하나(월~수 4 · 목~금 6). 규칙은 docs/rooms/order-screen.md 64번.
     - [x] Pearl 연어를 마리(Fish)로 센다 (12-06, 사장님 "마리로 바꿔"): 품목 단위 Fish × 1, 이름 "Salmon Whole", 안내 한 줄 "1 fish = 2 fillets", 저장된 필렛 숫자를 한 번에 반으로(바구니 4 → 2, 고정 주문 4·4·4·6·6 → 2·2·2·3·3). 규칙은 docs/rooms/order-screen.md 65번.
     - [x] 나중 배송일 바구니 화면 다듬기 (12-06, 사장님 "시안대로 바꿔"): 날짜 칩("This delivery" / "Later"), 빨강 = 오늘 보내는 주문 · 파랑 = 나중 주문, 나중 날짜에도 버튼 유지(파란 "Done" + 안내), 목록에 배송일마다 한 줄. 규칙은 docs/rooms/order-screen.md 66번.
+    - [x] 날짜 고르는 곳을 하나로 (12-06, 사장님 "날짜를 하나로 합쳐"): 주문지·확인 창의 "Delivery · Usual day" 고르기 제거, 다른 날은 "Order for another day"로만. Pearl은 맨 위 "Arrives …" + 마감 한 줄. 규칙은 docs/rooms/order-screen.md 67번.
     - 문자 길이: 물품 3개 + 링크 ≈ 270자(2통 분량), 7개 ≈ 400자(3통 분량). 링크 유무로는 거의 차이 없음.
     - [ ] 매장 자체 연락처(전화·메일) 칸은 Crew에 없음 — 링크 없는 문자 글은 매장 이름만 댐. 필요하면 사장님 결정 후 칸 추가.
     - [ ] 미정(사장님 결정 대기): 거래처 답장이 어디로 갈지(지금은 보내는 메일함 `SMTP_USER`으로 감, Reply-To 안 건드림) / 문자 답장은 Crew가 아직 못 읽음 — 문자 글에도 "reply here"가 들어가므로 주의.
