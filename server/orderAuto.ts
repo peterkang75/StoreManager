@@ -6,8 +6,8 @@
 // It works per basket (store + supplier + day), so dated baskets can be added later without changing this.
 import { sql } from "drizzle-orm";
 import { db } from "./db";
-import { orderingSheet, queueRobotOrder, sendOrderSms, sendOrder, basketSent, orderPeople, fillStanding } from "./orderingStore";
-import { autoAction, byHandText, dueAt, farText, holdText, remindText, resultText, sydney, type BasketLine } from "@shared/orderAuto";
+import { orderingSheet, queueRobotOrder, sendOrderSms, sendOrder, basketSent, orderPeople, prepareBaskets } from "./orderingStore";
+import { autoAction, byHandText, dueAt, farText, holdText, mustSendText, remindText, resultText, sydney, type BasketLine } from "@shared/orderAuto";
 
 type Sent = { ok: true } | { ok: false; error: string };
 export type AutoDeps = {
@@ -15,6 +15,7 @@ export type AutoDeps = {
   /** the order itself, by text / by email — the same senders a person's send uses */
   orderSms: (to: string, text: string, ref: string) => Promise<Sent>; orderMail: (m: { to: string; subject: string; text: string }) => Promise<void>;
 };
+const HELD_REMIND = "15:00";
 const rows = async (q: any) => ((await db.execute(q)) as any).rows as any[];
 
 /** True for the one caller that gets to act. */
@@ -36,17 +37,20 @@ async function tell(d: AutoDeps, storeId: string, supplierId: string, day: strin
 export async function orderAutoTick(d: AutoDeps, now = new Date()) {
   const today = sydney(now).day;
   // stage 3: a basket that holds only the standing order is a basket with items — fill before looking
-  for (const s of await rows(sql`SELECT DISTINCT store_id FROM order_standing`)) await fillStanding(s.store_id, now).catch(e => console.error("standing order not filled:", e));
+  // stage 4: and a basket held for a later delivery day moves in on its sending day
+  for (const s of await rows(sql`SELECT store_id FROM order_standing UNION SELECT store_id FROM order_basket WHERE day <> ''`)) await prepareBaskets(s.store_id, now).catch(e => console.error("baskets not prepared:", e));
   const sched = await rows(sql`
     SELECT x.store_id, x.supplier_id, x.remind_at, x.auto_at, x.auto_on, x.sched_set_at FROM ordering_supplier_settings x
-    WHERE (x.remind_at IS NOT NULL OR (x.auto_on AND x.auto_at IS NOT NULL))
-      AND EXISTS (SELECT 1 FROM order_basket b WHERE b.store_id = x.store_id AND b.supplier_id = x.supplier_id)`);
+    WHERE (x.remind_at IS NOT NULL OR (x.auto_on AND x.auto_at IS NOT NULL)
+        OR EXISTS (SELECT 1 FROM order_auto_log p WHERE p.store_id = x.store_id AND p.supplier_id = x.supplier_id AND p.kind = 'promote' AND p.day >= ${today}::date))
+      AND EXISTS (SELECT 1 FROM order_basket b WHERE b.store_id = x.store_id AND b.supplier_id = x.supplier_id AND b.day = '')`);
   const sheets = new Map<string, Awaited<ReturnType<typeof orderingSheet>>>();
   for (const r of sched) {
     try {
       const setAt = r.sched_set_at ? new Date(r.sched_set_at) : null;
       const done = new Set((await rows(sql`SELECT kind FROM order_auto_log WHERE store_id = ${r.store_id} AND supplier_id = ${r.supplier_id} AND day = ${today}::date AND person = ''`)).map(x => x.kind as string));
-      const remind = dueAt(now, r.remind_at, setAt) && !done.has("remind"), send = !!r.auto_on && dueAt(now, r.auto_at, setAt) && !done.has("send");
+      // a held basket with no automatic send must not sit forever: on its day the reminder goes even where none is set (3 pm)
+      const remind = dueAt(now, r.remind_at ?? (r.auto_on && r.auto_at ? null : HELD_REMIND), r.remind_at ? setAt : null) && !done.has("remind"), send = !!r.auto_on && dueAt(now, r.auto_at, setAt) && !done.has("send");
       if (!remind && !send) continue;
       if (!sheets.has(r.store_id)) sheets.set(r.store_id, await orderingSheet(r.store_id));
       const b = sheets.get(r.store_id)!.suppliers.find(x => x.supplierId === r.supplier_id);
@@ -54,7 +58,7 @@ export async function orderAutoTick(d: AutoDeps, now = new Date()) {
       if (!b || !lines.length) continue;
       const name = b.shortName || b.supplierName;
       if (remind && await claim(r.store_id, r.supplier_id, today, "remind"))
-        for (const p of await people(r.store_id, false)) await d.notify(p.phone, remindText(name, b.autoOn && b.canAuto ? b.autoAt : null, lines), `remind:${r.store_id}:${r.supplier_id}`);
+        for (const p of await people(r.store_id, false)) await d.notify(p.phone, b.heldDay && !(b.autoOn && b.canAuto) ? mustSendText(name, b.heldDay) : remindText(name, b.autoOn && b.canAuto ? b.autoAt : null, lines), `remind:${r.store_id}:${r.supplier_id}`);
       if (send && await claim(r.store_id, r.supplier_id, today, "send")) await autoSend(d, r.store_id, b, lines, name, today);
     } catch (e) { console.error("order auto:", r.store_id, r.supplier_id, e); }
   }
@@ -62,16 +66,17 @@ export async function orderAutoTick(d: AutoDeps, now = new Date()) {
 }
 
 /** The basket goes out exactly as a sender's send would: the same functions the send routes call. */
-async function autoSend(d: AutoDeps, storeId: string, b: { supplierId: string; orderMethod: string | null; canAuto: boolean; noCancel: boolean }, lines: Array<BasketLine & { productId: string }>, name: string, today: string) {
+async function autoSend(d: AutoDeps, storeId: string, b: { supplierId: string; orderMethod: string | null; canAuto: boolean; noCancel: boolean; nextOnly: boolean; heldDay: string | null }, lines: Array<BasketLine & { productId: string }>, name: string, today: string) {
   // a person sent this supplier's order this very minute: theirs stands (their send also refuses for two minutes after ours — routes "left")
   if ((await rows(sql`SELECT 1 FROM purchase_orders WHERE store_id = ${storeId} AND supplier_id = ${b.supplierId} AND created_at > now() - interval '2 minutes' LIMIT 1`)).length) return;
   if (!b.canAuto) return tell(d, storeId, b.supplierId, today, byHandText(name));
   if (autoAction({ noCancel: b.noCancel, lines }) === "hold") return tell(d, storeId, b.supplierId, today, holdText(name, lines));
   const input = lines.map(l => ({ productId: l.productId, qty: l.qty, stock: null }));
+  const on = b.nextOnly ? null : b.heldDay; // a held basket's order is for its delivery day; a next-delivery-only supplier is never asked for a day
   try {
-    const r = b.orderMethod === "sms" ? await sendOrderSms(storeId, b.supplierId, input, null, null, d.orderSms)
-      : b.orderMethod === "email" ? await sendOrder(storeId, b.supplierId, input, null, null, d.orderMail)
-      : await queueRobotOrder(storeId, b.supplierId, input, null, null, false, null);
+    const r = b.orderMethod === "sms" ? await sendOrderSms(storeId, b.supplierId, input, null, null, d.orderSms, on)
+      : b.orderMethod === "email" ? await sendOrder(storeId, b.supplierId, input, null, null, d.orderMail, on)
+      : await queueRobotOrder(storeId, b.supplierId, input, null, null, false, on);
     await db.execute(sql`UPDATE purchase_orders SET auto = true, auto_note = ${farText(lines) || null} WHERE id = ${r.id}`);
     await basketSent(storeId, b.supplierId, r.id, input, null);
   } catch (e: any) { await tell(d, storeId, b.supplierId, today, resultText(name, "stopped", String(e?.message ?? e), null)); } // no order was made: the basket is untouched

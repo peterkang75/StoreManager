@@ -7,6 +7,7 @@ import { parsePack } from "@shared/packSize";
 import { INCLUSIVE_FAMILIES } from "./lineItemParser";
 import { coverDays } from "@shared/orderQty";
 import { arrivalDay } from "@shared/orderQty";
+import { sendDayFor } from "@shared/orderAuto";
 import { buildReminders, reminderSql } from "@shared/orderReminder";
 import { orderText } from "@shared/orderText";
 import { seal, unseal } from "./gmailInbox";
@@ -30,14 +31,22 @@ export async function orderingSheet(storeId: string) {
   const thisWeek = monday(sydneyToday());
   const season: Season = classifyWeekSeason(thisWeek, holidays);
 
-  await fillStanding(storeId).catch(e => console.error("standing order not filled:", e)); // never stops the sheet
+  await prepareBaskets(storeId).catch(e => console.error("baskets not prepared:", e)); // never stops the sheet
   const standing = new Map<string, { qty: number; days: number[] | null }>((((await db.execute(sql`SELECT product_id, qty, days FROM order_standing WHERE store_id = ${storeId}`).catch(() => ({ rows: [] }))) as any).rows as any[])
     .map(r => [r.product_id, { qty: Number(r.qty), days: r.days ? (r.days as any[]).map(Number) : null }]));
   // the shared basket: one number per item, who set it and when, and what it was before
-  const basket = new Map<string, { qty: number; was: number | null; by: string | null; at: string; standing: boolean }>((((await db.execute(sql`
-    SELECT b.product_id, b.qty, b.prev_qty, b.set_at, b.standing, coalesce(nullif(e.nickname, ''), e.first_name) AS by_name
-    FROM order_basket b LEFT JOIN employees e ON e.id = b.set_by WHERE b.store_id = ${storeId}`).catch(e => { console.error("basket not read:", e); return { rows: [] }; })) as any).rows as any[]) // a basket fault must not stop the order sheet
-    .map(r => [r.product_id, { qty: Number(r.qty), was: r.prev_qty == null ? null : Number(r.prev_qty), by: r.by_name ?? null, standing: !!r.standing, at: new Date(r.set_at).toISOString() }]));
+  type InBasket = { qty: number; was: number | null; by: string | null; at: string; standing: boolean };
+  const basket = new Map<string, InBasket>(), later = new Map<string, Record<string, InBasket>>(), laterBy = new Map<string, Map<string, number>>(); // later: held for a later delivery day, by product then day
+  for (const r of ((await db.execute(sql`
+    SELECT b.product_id, b.supplier_id, b.day, b.qty, b.prev_qty, b.set_at, b.standing, coalesce(nullif(e.nickname, ''), e.first_name) AS by_name
+    FROM order_basket b LEFT JOIN employees e ON e.id = b.set_by WHERE b.store_id = ${storeId}`).catch(e => { console.error("basket not read:", e); return { rows: [] }; })) as any).rows as any[]) { // a basket fault must not stop the order sheet
+    const v = { qty: Number(r.qty), was: r.prev_qty == null ? null : Number(r.prev_qty), by: r.by_name ?? null, standing: !!r.standing, at: new Date(r.set_at).toISOString() };
+    if (!r.day) { basket.set(r.product_id, v); continue; }
+    later.set(r.product_id, { ...(later.get(r.product_id) ?? {}), [r.day]: v });
+    const m = laterBy.get(r.supplier_id) ?? new Map<string, number>(); m.set(r.day, (m.get(r.day) ?? 0) + 1); laterBy.set(r.supplier_id, m);
+  }
+  // a held basket whose day has come is the current basket now: the delivery day it is for (the default day of its order)
+  const held = new Map<string, string>((((await db.execute(sql`SELECT supplier_id, min(day)::text AS day FROM order_auto_log WHERE store_id = ${storeId} AND kind = 'promote' AND day >= ${sydneyToday()}::date GROUP BY 1`).catch(() => ({ rows: [] }))) as any).rows as any[]).map(r => [r.supplier_id, r.day]));
   // goods this store has bought, plus any it has usage set for
   const rows: any[] = ((await db.execute(sql`
     SELECT p.id, p.supplier_id, s.name AS supplier_name, s.short_name, s.tagline, s.order_email, p.name, p.nickname, p.unit, p.raw_description, p.pack_qty, p.pack_unit, p.photo_url,
@@ -193,7 +202,7 @@ export async function orderingSheet(storeId: string) {
     const prev = prevOf(r.supplier_id), pq = prev?.qty.get(r.id);
     const hintIn = (v: number | null) => (v == null || !staff ? v : (x => x == null ? null : Math.round(x * 10) / 10)(invoiceToStaff(v, conv, true)));
     sup.items.push({
-      productId: r.id, basket: basket.get(r.id) ?? null, standing: standing.get(r.id) ?? null, photoUrl: r.photo_url, price: r.last_price == null ? null : priceToStaff(Number(r.last_price), conv), lastOrdered: r.last_ordered, pinnedOn: r.pinned_on, exRatio: r.ex_ratio == null ? null : Number(r.ex_ratio), gstRate: r.gst_rate == null ? null : Number(r.gst_rate),
+      productId: r.id, basket: basket.get(r.id) ?? null, later: later.get(r.id) ?? null, standing: standing.get(r.id) ?? null, photoUrl: r.photo_url, price: r.last_price == null ? null : priceToStaff(Number(r.last_price), conv), lastOrdered: r.last_ordered, pinnedOn: r.pinned_on, exRatio: r.ex_ratio == null ? null : Number(r.ex_ratio), gstRate: r.gst_rate == null ? null : Number(r.gst_rate),
       prevQty: pq == null ? null : prev!.fromCrew ? orderToStaff(pq, conv) : invoiceToStaff(pq, conv), name: r.nickname || r.name, officialName: r.nickname ? r.name : null, unit, groupName: r.group_name, lastDate: r.last_date,
       orderUnit: staff ? conv.orderUnit : null, staffPer: staff ? conv.staffPer : null,
       pack: staff ? null : r.pack_qty > 0 && r.pack_unit ? { qty: Number(r.pack_qty), unit: r.pack_unit } : parsePack(r.raw_description ?? r.name, unit),
@@ -208,7 +217,8 @@ export async function orderingSheet(storeId: string) {
   }
   const [hb] = ((await db.execute(sql`SELECT seen_at FROM order_robot_heartbeat WHERE id = 'mac'`)) as any).rows;
   const [me] = ((await db.execute(sql`SELECT order_name FROM stores WHERE id = ${storeId}`)) as any).rows;
-  return { season, weekStart: thisWeek, today: sydneyToday(), orderName: (me?.order_name as string | null) ?? null, suppliers: Array.from(suppliers.values()), robotSeenAt: hb?.seen_at ?? null, senders: await senderNames(storeId).catch(() => null) };
+  return { season, weekStart: thisWeek, today: sydneyToday(), orderName: (me?.order_name as string | null) ?? null, suppliers: Array.from(suppliers.values()).map(b => ({ ...b, heldDay: held.get(b.supplierId) ?? null,
+      laterDays: Array.from(laterBy.get(b.supplierId) ?? []).sort().map(([day, items]) => ({ day, items, sendOn: sendDayFor(day, b) })) })), robotSeenAt: hb?.seen_at ?? null, senders: await senderNames(storeId).catch(() => null) };
 }
 
 export async function setPhoto(productId: string, url: string) {
@@ -767,23 +777,25 @@ export async function setOrderInvoice(storeId: string, orderId: string, invoiceI
 // same number (never summed); the last write wins, and every change is kept in order_basket_log.
 
 /** Set one item's amount in the store's basket; 0 / null takes it out. The same amount again changes nothing. */
-export async function setBasket(storeId: string, productId: string, qty: number | null, by: string | null) {
+export async function setBasket(storeId: string, productId: string, qty: number | null, by: string | null, day = "") {
   const [p] = ((await db.execute(sql`SELECT supplier_id FROM supplier_products WHERE id = ${productId}`)) as any).rows;
   if (!p) throw new Error("Unknown product");
-  const [old] = ((await db.execute(sql`SELECT qty FROM order_basket WHERE store_id = ${storeId} AND product_id = ${productId}`)) as any).rows;
+  if (day) await openBasket(storeId, p.supplier_id, day); // checks the day, and the standing order is in it before the first change
+  const [old] = ((await db.execute(sql`SELECT qty FROM order_basket WHERE store_id = ${storeId} AND product_id = ${productId} AND day = ${day}`)) as any).rows;
   const was = old ? Number(old.qty) : null, now = qty != null && qty > 0 ? qty : null;
   if (was === now) return { ok: true };
-  if (now == null) await db.execute(sql`DELETE FROM order_basket WHERE store_id = ${storeId} AND product_id = ${productId}`);
+  if (now == null) await db.execute(sql`DELETE FROM order_basket WHERE store_id = ${storeId} AND product_id = ${productId} AND day = ${day}`);
   else await db.execute(sql`
-    INSERT INTO order_basket (store_id, product_id, supplier_id, qty, prev_qty, set_by) VALUES (${storeId}, ${productId}, ${p.supplier_id}, ${now}, NULL, ${by})
-    ON CONFLICT (store_id, product_id) DO UPDATE SET qty = EXCLUDED.qty, prev_qty = order_basket.qty, set_by = EXCLUDED.set_by, set_at = now(), standing = false`);
-  await db.execute(sql`INSERT INTO order_basket_log (store_id, supplier_id, product_id, qty, prev_qty, set_by) VALUES (${storeId}, ${p.supplier_id}, ${productId}, ${now}, ${was}, ${by})`);
+    INSERT INTO order_basket (store_id, product_id, supplier_id, qty, prev_qty, set_by, day) VALUES (${storeId}, ${productId}, ${p.supplier_id}, ${now}, NULL, ${by}, ${day})
+    ON CONFLICT (store_id, product_id, day) DO UPDATE SET qty = EXCLUDED.qty, prev_qty = order_basket.qty, set_by = EXCLUDED.set_by, set_at = now(), standing = false`);
+  await db.execute(sql`INSERT INTO order_basket_log (store_id, supplier_id, product_id, qty, prev_qty, set_by, day) VALUES (${storeId}, ${p.supplier_id}, ${productId}, ${now}, ${was}, ${by}, ${day || null})`);
   return { ok: true };
 }
 /** An order was made from the basket: the supplier's basket empties, and the order remembers what went (see basketBack). */
 export async function basketSent(storeId: string, supplierId: string, orderId: string, lines: OrderLineInput[], by: string | null) {
   await db.execute(sql`UPDATE purchase_orders SET basket = ${JSON.stringify(lines.filter(l => l.qty > 0).map(l => ({ productId: l.productId, qty: l.qty })))}::jsonb WHERE id = ${orderId}`);
-  await db.execute(sql`DELETE FROM order_basket WHERE store_id = ${storeId} AND supplier_id = ${supplierId}`);
+  await db.execute(sql`DELETE FROM order_basket WHERE store_id = ${storeId} AND supplier_id = ${supplierId} AND day = ''`);
+  await db.execute(sql`DELETE FROM order_auto_log WHERE store_id = ${storeId} AND supplier_id = ${supplierId} AND kind = 'promote'`); // the held basket has gone: what is added now is an ordinary next order
   await db.execute(sql`INSERT INTO order_basket_log (store_id, supplier_id, set_by, order_id) VALUES (${storeId}, ${supplierId}, ${by}, ${orderId})`);
 }
 /** An order cancelled before it was placed: its amounts go back into the basket (an amount someone has set since is kept). */
@@ -791,7 +803,7 @@ async function basketBack(orderId: string) {
   await db.execute(sql`
     INSERT INTO order_basket (store_id, product_id, supplier_id, qty, set_by)
     SELECT o.store_id, x->>'productId', o.supplier_id, (x->>'qty')::numeric, o.sent_by FROM purchase_orders o, jsonb_array_elements(o.basket) x WHERE o.id = ${orderId}
-    ON CONFLICT (store_id, product_id) DO NOTHING`);
+    ON CONFLICT (store_id, product_id, day) DO NOTHING`);
 }
 
 // ── Standing order (stage 3) ───────────────────────────────────────────────
@@ -819,13 +831,62 @@ export async function fillStanding(storeId: string, now = new Date()) {
     SELECT s.product_id, s.supplier_id, s.qty, s.days, x.next_only, x.cutoff, x.order_days
     FROM order_standing s LEFT JOIN ordering_supplier_settings x ON x.store_id = s.store_id AND x.supplier_id = s.supplier_id WHERE s.store_id = ${storeId}`)) as any).rows;
   for (const supplierId of Array.from(new Set(st.map(r => r.supplier_id as string)))) {
-    const mine = st.filter(r => r.supplier_id === supplierId), day = basketDayOf(mine[0], now), dow = new Date(`${day}T00:00:00Z`).getUTCDay();
-    const todays = mine.filter(r => !r.days || (r.days as any[]).map(Number).includes(dow));
-    if (!todays.length) continue;
-    const got = ((await db.execute(sql`INSERT INTO order_auto_log (store_id, supplier_id, day, kind) VALUES (${storeId}, ${supplierId}, ${day}::date, 'fill') ON CONFLICT DO NOTHING RETURNING 1`)) as any).rows.length > 0;
-    if (!got) continue;
-    for (const r of todays) await db.execute(sql`INSERT INTO order_basket (store_id, product_id, supplier_id, qty, standing) VALUES (${storeId}, ${r.product_id}, ${supplierId}, ${r.qty}, true) ON CONFLICT (store_id, product_id) DO NOTHING`);
+    const mine = st.filter(r => r.supplier_id === supplierId);
+    await fillDay(storeId, supplierId, basketDayOf(mine[0], now), mine, "");
   }
+}
+/** The standing amounts that apply on delivery day `day`, into the basket `into` ('' = the current one, or the held basket of that day) — once per store + supplier + day. */
+async function fillDay(storeId: string, supplierId: string, day: string, standing: any[], into: string) {
+  const dow = new Date(`${day}T00:00:00Z`).getUTCDay();
+  const todays = standing.filter(r => !r.days || (r.days as any[]).map(Number).includes(dow));
+  if (!todays.length) return;
+  const got = ((await db.execute(sql`INSERT INTO order_auto_log (store_id, supplier_id, day, kind) VALUES (${storeId}, ${supplierId}, ${day}::date, 'fill') ON CONFLICT DO NOTHING RETURNING 1`)) as any).rows.length > 0;
+  if (!got) return;
+  for (const r of todays) await db.execute(sql`INSERT INTO order_basket (store_id, product_id, supplier_id, qty, standing, day) VALUES (${storeId}, ${r.product_id}, ${supplierId}, ${r.qty}, true, ${into}) ON CONFLICT (store_id, product_id, day) DO NOTHING`);
+}
+
+// ── Send ahead (stage 4): a basket held for a later delivery day ───────────
+const supplierHow = async (storeId: string, supplierId: string) =>
+  ((await db.execute(sql`SELECT next_only, cutoff, order_days, place_days FROM ordering_supplier_settings WHERE store_id = ${storeId} AND supplier_id = ${supplierId}`)) as any).rows[0] as any | undefined;
+/**
+ * Open the basket of a later delivery day: a real day after the current basket's, at most 60 days on, and one the supplier delivers on.
+ * The standing order goes into it (once). A day already on its sending day is not "later" any more — it is the current basket.
+ */
+export async function openBasket(storeId: string, supplierId: string, day: string, now = new Date()) {
+  const how = await supplierHow(storeId, supplierId), days = (how?.order_days ?? []).map(Number);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day)) || day <= basketDayOf(how, now) || day > addDays(sydneyToday(), 60)
+    || (days.length && !days.includes(new Date(`${day}T00:00:00Z`).getUTCDay()))) throw new Error("Not a later delivery day for this supplier");
+  if (sydneyToday() >= sendDayFor(day, { nextOnly: !!how?.next_only, placeDays: (how?.place_days ?? []).map(Number) })) throw new Error("That day's order goes today — use the main basket");
+  const st: any[] = ((await db.execute(sql`SELECT product_id, qty, days FROM order_standing WHERE store_id = ${storeId} AND supplier_id = ${supplierId}`)) as any).rows;
+  await fillDay(storeId, supplierId, day, st, day);
+  return { ok: true };
+}
+/**
+ * A held basket whose sending day has come becomes the current basket (before the standing fill, so its amounts stand):
+ * the reminder, the automatic send and a person's send then treat it like any basket. Once per store + supplier + day
+ * ('promote' in order_auto_log — which also remembers the delivery day the order is for).
+ */
+async function promoteBaskets(storeId: string) {
+  const today = sydneyToday();
+  const held: any[] = ((await db.execute(sql`
+    SELECT DISTINCT b.supplier_id, b.day, x.next_only, x.cutoff, x.order_days, x.place_days FROM order_basket b
+    LEFT JOIN ordering_supplier_settings x ON x.store_id = b.store_id AND x.supplier_id = b.supplier_id WHERE b.store_id = ${storeId} AND b.day <> '' ORDER BY b.day`)) as any).rows;
+  for (const h of held) {
+    if (today < sendDayFor(h.day, { nextOnly: !!h.next_only, placeDays: (h.place_days ?? []).map(Number) })) continue;
+    if (h.next_only && basketDayOf(h) < h.day) continue; // next delivery only: not while an order sent now would still arrive a day earlier (before that day's cut-off)
+    await db.execute(sql`INSERT INTO order_auto_log (store_id, supplier_id, day, kind) VALUES (${storeId}, ${h.supplier_id}, ${h.day}::date, 'promote') ON CONFLICT DO NOTHING`);
+    // an untouched standing amount in the current basket gives way to the amount planned for this day; an amount a person set there stays
+    await db.execute(sql`DELETE FROM order_basket c WHERE c.store_id = ${storeId} AND c.supplier_id = ${h.supplier_id} AND c.day = '' AND c.standing
+      AND EXISTS (SELECT 1 FROM order_basket d WHERE d.store_id = c.store_id AND d.product_id = c.product_id AND d.day = ${h.day})`);
+    await db.execute(sql`UPDATE order_basket d SET day = '' WHERE d.store_id = ${storeId} AND d.supplier_id = ${h.supplier_id} AND d.day = ${h.day}
+      AND NOT EXISTS (SELECT 1 FROM order_basket c WHERE c.store_id = d.store_id AND c.product_id = d.product_id AND c.day = '')`);
+    await db.execute(sql`DELETE FROM order_basket WHERE store_id = ${storeId} AND supplier_id = ${h.supplier_id} AND day = ${h.day}`);
+  }
+}
+/** Before a basket is read or acted on: held baskets whose day has come move in, then the standing order fills. */
+export async function prepareBaskets(storeId: string, now = new Date()) {
+  await promoteBaskets(storeId);
+  await fillStanding(storeId, now);
 }
 
 // Who may send orders: ONE list per store (stores.order_senders). Until the owner sets it, everyone may, as before. The owner always may.

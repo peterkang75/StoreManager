@@ -1,6 +1,6 @@
 // npx tsx shared/orderAuto.check.ts
 import assert from "node:assert/strict";
-import { autoAction, byHandText, dueAt, farAbove, holdText, remindText, resultText, sydney } from "./orderAuto";
+import { autoAction, byHandText, dueAt, farAbove, holdText, mustSendText, remindText, resultText, sendDayFor, sydney } from "./orderAuto";
 
 const syd = (s: string) => new Date(`${s}+11:00`); // Sydney is UTC+11 in December
 assert.deepEqual(sydney(syd("2026-12-07T19:59")), { day: "2026-12-07", hm: "19:59" });
@@ -34,4 +34,11 @@ assert.equal(resultText("Green Star", "placed", null, "Avocado 9 (last order 1)"
 assert.match(resultText("Pearl Seafoods", "waiting", null, null), /NOT gone yet/);
 for (const t of [resultText("Pearl Seafoods", "stopped", "The robot could not log in", null), byHandText("Yangzi"), holdText("P", odd), remindText("P", "20:00", odd)]) assert.doesNotMatch(t, /robot|crew/i);
 assert.match(resultText("Pearl Seafoods", "stopped", "NOT ordered — the site shows delivery on Tue 8 Dec, not Mon 7 Dec", null), /did NOT go through: NOT ordered — the site shows delivery on Tue 8 Dec/);
+// stage 4: the day a basket held for a later delivery day is sent
+assert.equal(sendDayFor("2026-12-14", { nextOnly: true, placeDays: [] }), "2026-12-13");      // Pearl, Monday delivery: Sunday evening, inside the 3 am cut-off
+assert.equal(sendDayFor("2026-12-14", { nextOnly: true, placeDays: [2] }), "2026-12-13");     // ordering days do not move a next-delivery-only supplier
+assert.equal(sendDayFor("2026-12-17", { nextOnly: false, placeDays: [] }), "2026-12-16");     // no ordering days known: the day before
+assert.equal(sendDayFor("2026-12-17", { nextOnly: false, placeDays: [2] }), "2026-12-15");    // orders on Tuesdays: the Tuesday before
+assert.equal(sendDayFor("2026-12-15", { nextOnly: false, placeDays: [2] }), "2026-12-08");    // never the delivery day itself
+assert.equal(mustSendText("Pearl Seafoods", "2026-12-14"), "[Order] Pearl Seafoods basket for Mon 14 Dec must be sent today. Check it and send it on the Order screen.");
 console.log("orderAuto ok");

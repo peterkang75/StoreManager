@@ -457,6 +457,11 @@ const STATEMENTS: string[] = [
   // basket stage 3: standing order — default amounts per item, on the delivery days they apply (days NULL = every delivery day)
   `CREATE TABLE IF NOT EXISTS order_standing (store_id varchar NOT NULL, product_id varchar NOT NULL, supplier_id varchar NOT NULL, qty numeric NOT NULL, days int[], PRIMARY KEY (store_id, product_id))`,
   `ALTER TABLE order_basket ADD COLUMN IF NOT EXISTS standing boolean NOT NULL DEFAULT false`, // put there by the standing order and not touched since
+  // basket stage 4: a basket belongs to a delivery day. day '' = the current basket (as before); 'YYYY-MM-DD' = held for that later delivery day
+  `ALTER TABLE order_basket ADD COLUMN IF NOT EXISTS day text NOT NULL DEFAULT ''`,
+  `ALTER TABLE order_basket DROP CONSTRAINT IF EXISTS order_basket_pkey`,
+  `ALTER TABLE order_basket ADD PRIMARY KEY (store_id, product_id, day)`,
+  `ALTER TABLE order_basket_log ADD COLUMN IF NOT EXISTS day text`,
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS expect_day date`, // the arrival day Crew told the person (next-delivery-only suppliers); the robot stops before the order button if the site's day differs
   // the supplier's minimum order and freight rule (ex GST), per store
   `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS min_order real`,

@@ -41,7 +41,7 @@ export function arrivalDay(now: Date, cutoff: string | null, deliveryDays: numbe
 /** "03:00" → "3:00 am" */
 export const clockLabel = (hm: string) => { const [h, m] = hm.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`; };
 
-const dayShift = (d: string, n: number) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
+export const dayShift = (d: string, n: number) => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 
 /**
  * Upper (order) list or the lower one. Normally: ordered within a month of the supplier's latest

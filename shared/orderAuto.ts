@@ -1,6 +1,7 @@
 // Shared basket, stage 2: the reminder to check and the automatic send — the rules, with no database in them
 // (server/orderAuto.ts runs them every minute; shared/orderAuto.check.ts tries them offline).
-import { clockLabel, muchMore } from "./orderQty";
+import { clockLabel, dayShift, muchMore } from "./orderQty";
+import { dayLabel } from "./orderText";
 
 /** The Sydney day and time of day of an instant: { day: "2026-12-07", hm: "19:59" }. */
 export function sydney(now: Date) {
@@ -24,6 +25,20 @@ export function dueAt(now: Date, hm: string | null | undefined, setAt: Date | nu
   const s = sydney(setAt);
   return `${s.day} ${s.hm}` < `${n.day} ${hm}`;
 }
+
+// ── Stage 4: a basket for a later delivery day ─────────────────────────────
+/**
+ * The day Crew sends a basket held for delivery day `day`: the last ordering day before it. A next-delivery-only
+ * supplier: the day before (the evening before, inside its cut-off). Otherwise the supplier's last ordering
+ * day before it, or the day before when no ordering days are set. From that day the held basket IS the basket.
+ */
+export function sendDayFor(day: string, o: { nextOnly: boolean; placeDays: number[] }): string {
+  let d = dayShift(day, -1);
+  if (!o.nextOnly && o.placeDays.length) for (let k = 0; k < 7 && !o.placeDays.includes(new Date(`${d}T00:00:00Z`).getUTCDay()); k++) d = dayShift(d, -1);
+  return d;
+}
+/** A held basket whose supplier has no automatic send: a person must send it on its day. */
+export const mustSendText = (supplier: string, day: string) => `[Order] ${supplier} basket for ${dayLabel(day)} must be sent today. Check it and send it on the Order screen.`;
 
 export type BasketLine = { name: string; qty: number; last: number | null };
 /** The amber rows: far above the last order (the order sheet's own rule). */

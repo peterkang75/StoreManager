@@ -24,7 +24,7 @@ import { fetchLinkedPdfs, backfillLinkedPdfs } from "./linkedPdf";
 import { gmailConfigured, gmailAuthUrl, gmailCallback, gmailDisconnect, gmailStatus, pollGmail, startGmailPoll, backfillGmail, claimMessageId } from "./gmailInbox";
 import { registerRobotWatch, claimCheck, siteLocked, siteOfOrder, cartNotes, resumeLogin } from "./robotWatch";
 import { robotSiteOf } from "@shared/orderRobot";
-import { orderingSheet, recentInvoices, orderingPerms, pinItem, setPhoto, queueRobotOrder, previewOrderSms, sendOrderSms, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, supplierCancelled, setDeliveryDay, setAutoPlace, setRobotStaff, setDeliveryRule, setAutoRule, setStanding, setBasket, basketSent, canSendOrders, senderList, setSender, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, setOrderMin, setOrderIdent, retryOrder, orderReminder, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
+import { orderingSheet, recentInvoices, orderingPerms, pinItem, setPhoto, queueRobotOrder, previewOrderSms, sendOrderSms, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, supplierCancelled, setDeliveryDay, setAutoPlace, setRobotStaff, setDeliveryRule, setAutoRule, setStanding, openBasket, setBasket, basketSent, canSendOrders, senderList, setSender, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, setOrderMin, setOrderIdent, retryOrder, orderReminder, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
 import { sendPlainEmail } from "./mailer";
 import { orderAutoTick, autoJustSent } from "./orderAuto";
 import { whatsappLink } from "@shared/orderText";
@@ -4677,7 +4677,13 @@ export async function registerRoutes(
     const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
     const qty = optNum(req.body?.qty);
     if (typeof req.body?.productId !== "string" || (qty !== null && !(qty >= 0 && qty < 100000))) return res.status(400).json({ error: "productId and qty ≥ 0 are required" });
-    try { res.json(await setBasket(req.params.storeId, req.body.productId, qty, req.user?.id ?? null)); } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
+    try { res.json(await setBasket(req.params.storeId, req.body.productId, qty, req.user?.id ?? null, typeof req.body?.day === "string" ? req.body.day : "")); } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
+  });
+  // send ahead: open the basket of a later delivery day (the standing order goes into it)
+  app.put("/api/ordering/:storeId/basket/open", async (req: Request, res: Response) => {
+    const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
+    if (typeof req.body?.supplierId !== "string" || typeof req.body?.day !== "string") return res.status(400).json({ error: "supplierId and day are required" });
+    try { res.json(await openBasket(req.params.storeId, req.body.supplierId, req.body.day)); } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });
   // standing order: the default amount for an item and its delivery days — the owner and the store's senders
   app.put("/api/ordering/:storeId/standing", async (req: Request, res: Response) => {
