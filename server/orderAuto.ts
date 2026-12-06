@@ -7,6 +7,8 @@
 import { sql } from "drizzle-orm";
 import { db } from "./db";
 import { orderingSheet, queueRobotOrder, sendOrderSms, sendOrder, basketSent, orderPeople, prepareBaskets } from "./orderingStore";
+import { notify as tellPerson } from "./notify";
+import { noticeOf } from "@shared/notify";
 import { autoAction, byHandText, dueAt, farText, holdText, mustSendText, remindText, resultText, sydney, type BasketLine } from "@shared/orderAuto";
 
 type Sent = { ok: true } | { ok: false; error: string };
@@ -27,11 +29,17 @@ async function people(storeId: string, withOwner: boolean) {
   const all = await orderPeople(storeId);
   const set = all.some(p => p.listSet);
   const seen = new Set<string>();
-  return all.filter(p => p.phone && (p.role === "ADMIN" ? withOwner || !set : set && p.on) && !seen.has(p.phone) && seen.add(p.phone)) as Array<{ id: string; phone: string }>;
+  // the text goes once per mobile number, as before; a person without one is still told in the app (phone: null)
+  return all.filter(p => (p.role === "ADMIN" ? withOwner || !set : set && p.on))
+    .map(p => ({ id: p.id, role: p.role, phone: p.phone && !seen.has(p.phone) && seen.add(p.phone) ? p.phone : null }));
 }
+/** One person: the same text as before (to their mobile, if Crew has one), and now also their inbox and any phone with notifications on. */
+const say = (d: AutoDeps, p: { id: string; role: string; phone: string | null }, storeId: string, kind: string, urgent: boolean, text: string, ref: string) =>
+  tellPerson([{ id: p.id, sms: p.phone ? () => d.notify(p.phone!, text, ref) : null }],
+    { storeId, kind, urgent, link: p.role === "ADMIN" ? "/admin/ordering" : "/m/portal?dest=order", ...noticeOf(text) });
 /** One result text per person per supplier per day. */
-async function tell(d: AutoDeps, storeId: string, supplierId: string, day: string, text: string) {
-  for (const p of await people(storeId, true)) if (await claim(storeId, supplierId, day, "result", p.id)) await d.notify(p.phone, text, `auto:${storeId}:${supplierId}`);
+async function tell(d: AutoDeps, storeId: string, supplierId: string, day: string, text: string, urgent = true) {
+  for (const p of await people(storeId, true)) if (await claim(storeId, supplierId, day, "result", p.id)) await say(d, p, storeId, "order_result", urgent, text, `auto:${storeId}:${supplierId}`);
 }
 
 export async function orderAutoTick(d: AutoDeps, now = new Date()) {
@@ -58,7 +66,10 @@ export async function orderAutoTick(d: AutoDeps, now = new Date()) {
       if (!b || !lines.length) continue;
       const name = b.shortName || b.supplierName;
       if (remind && await claim(r.store_id, r.supplier_id, today, "remind"))
-        for (const p of await people(r.store_id, false)) await d.notify(p.phone, b.heldDay && !(b.autoOn && b.canAuto) ? mustSendText(name, b.heldDay) : remindText(name, b.autoOn && b.canAuto ? b.autoAt : null, lines), `remind:${r.store_id}:${r.supplier_id}`);
+        for (const p of await people(r.store_id, false)) {
+          const must = !!b.heldDay && !(b.autoOn && b.canAuto);
+          await say(d, p, r.store_id, must ? "order_must_send" : "order_remind", must, must ? mustSendText(name, b.heldDay!) : remindText(name, b.autoOn && b.canAuto ? b.autoAt : null, lines), `remind:${r.store_id}:${r.supplier_id}`);
+        }
       if (send && await claim(r.store_id, r.supplier_id, today, "send")) await autoSend(d, r.store_id, b, lines, name, today);
     } catch (e) { console.error("order auto:", r.store_id, r.supplier_id, e); }
   }
@@ -96,7 +107,7 @@ async function results(d: AutoDeps, today: string) {
       : o.offline ? "waiting" as const : null;
     if (!kind) continue;
     if (!(await rows(sql`UPDATE purchase_orders SET auto_result = ${kind} WHERE id = ${o.id} AND auto_result IS NULL RETURNING 1`)).length) continue;
-    await tell(d, o.store_id, o.supplier_id, today, resultText(o.name, kind, o.error, o.auto_note)).catch(e => console.error("order auto result:", e));
+    await tell(d, o.store_id, o.supplier_id, today, resultText(o.name, kind, o.error, o.auto_note), kind !== "placed").catch(e => console.error("order auto result:", e));
   }
 }
 

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { NotifyBell } from "@/components/NotifyBell";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
 import { 
@@ -364,6 +365,8 @@ export function AdminLayout({ children, title }: AdminLayoutProps) {
                 {title}
               </h1>
             )}
+            {!title && <span className="flex-1" />}
+            <NotifyBell />
             <span className={`shrink-0 text-[10px] sm:text-xs font-medium px-2 py-0.5 rounded-full border ${roleColor} border-current/30 bg-current/5`}>
               {ROLE_LABELS[currentRole]}
             </span>

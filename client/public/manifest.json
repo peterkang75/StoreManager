@@ -1,7 +1,7 @@
 {
-  "name": "Staff Manager — Employee Portal",
-  "short_name": "StaffMgr",
-  "description": "Employee portal for clocking in, viewing rosters, and submitting timesheets.",
+  "name": "Crew",
+  "short_name": "Crew",
+  "description": "Crew — rosters, timesheets and ordering for the team.",
   "start_url": "/m/portal",
   "display": "standalone",
   "orientation": "portrait",

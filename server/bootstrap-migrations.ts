@@ -512,6 +512,12 @@ const STATEMENTS: string[] = [
   // the supplier's order button: pressed once per order (place_pressed_at), and the proof it went through
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS place_pressed_at timestamptz`,
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS press_note text`,
+  // notifications, stage 1: the inbox (the ledger), the phones that turned notifications on, and the server's own sealed secrets (the push key pair)
+  `CREATE TABLE IF NOT EXISTS notifications (id varchar PRIMARY KEY DEFAULT gen_random_uuid(), employee_id varchar NOT NULL, store_id varchar, kind text NOT NULL, title text NOT NULL, body text NOT NULL DEFAULT '',
+     link text, urgent boolean NOT NULL DEFAULT false, channels text[] NOT NULL DEFAULT '{}', created_at timestamptz NOT NULL DEFAULT now(), read_at timestamptz)`,
+  `CREATE INDEX IF NOT EXISTS notifications_person ON notifications (employee_id, created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS push_subscriptions (endpoint text PRIMARY KEY, employee_id varchar NOT NULL, p256dh text NOT NULL, auth text NOT NULL, ua text, created_at timestamptz NOT NULL DEFAULT now(), last_ok_at timestamptz)`,
+  `CREATE TABLE IF NOT EXISTS server_secrets (name text PRIMARY KEY, value text NOT NULL)`,
   `ALTER TABLE supplier_site_orders ADD COLUMN IF NOT EXISTS invoice_no text`, // the site's own tie between an order and its invoice (Pearl: "PSF_69195 /- INV-84281")
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS supplier_cancelled_at timestamptz`, // when the owner recorded that the supplier cancelled it
   `ALTER TABLE supplier_site_orders ADD COLUMN IF NOT EXISTS first_seen_at timestamptz NOT NULL DEFAULT now()`, // when Crew first read the order on their list: one read before a press is not that press

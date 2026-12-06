@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { NotifyBell } from "@/components/NotifyBell";
 import sushimeLogo from "../../assets/sushime_logo.png";
 import eatemLogo from "../../assets/eatem_logo.png";
 import { useLocation } from "wouter";
@@ -3322,6 +3323,7 @@ export function EmployeePortal() {
                 Dashboard
               </button>
             )}
+            {session && <NotifyBell style={{ marginLeft: showAdminDashboard ? 0 : "auto" }} />}
           </div>
         </header>
 

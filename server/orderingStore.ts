@@ -10,6 +10,7 @@ import { arrivalDay } from "@shared/orderQty";
 import { sendDayFor } from "@shared/orderAuto";
 import { buildReminders, reminderSql } from "@shared/orderReminder";
 import { orderText, dayLabel } from "@shared/orderText";
+import { pushOnIds } from "./notify";
 import { seal, unseal } from "./gmailInbox";
 import { robotSiteFor, robotSite, robotSiteOf, ROBOT_PLACE } from "@shared/orderRobot";
 import { utcIso, cleanStop, cleanLeftOut } from "@shared/orderWatch";
@@ -958,7 +959,8 @@ export async function orderPeople(storeId: string) {
   return rows.map(r => ({ id: r.id as string, name: r.name as string, role: r.role as string, on: r.role === "ADMIN" || !list || list.includes(r.id), phone: (r.phone as string | null) ?? null, listSet: !!list }));
 }
 export async function senderList(storeId: string) {
-  return (await orderPeople(storeId)).map(({ phone, ...p }) => ({ ...p, hasPhone: !!phone })); // texts go only to people with a mobile number in Crew
+  const all = await orderPeople(storeId), push = await pushOnIds(all.map(p => p.id)).catch(() => new Set<string>());
+  return all.map(({ phone, ...p }) => ({ ...p, hasPhone: !!phone, pushOn: push.has(p.id) })); // texts go only to people with a mobile number in Crew; pushOn = a phone of theirs has notifications on
 }
 /** Names of the people who send, for "Hana checks and sends it" (null while everyone may). */
 async function senderNames(storeId: string) {

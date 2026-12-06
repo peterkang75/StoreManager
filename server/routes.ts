@@ -27,6 +27,7 @@ import { robotSiteOf } from "@shared/orderRobot";
 import { orderingSheet, recentInvoices, orderingPerms, pinItem, setPhoto, queueRobotOrder, previewOrderSms, sendOrderSms, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, supplierCancelled, invoiceOrderFlags, setDeliveryDay, setAutoPlace, setRobotStaff, setDeliveryRule, setAutoRule, setStanding, openBasket, setBasket, basketSent, canSendOrders, senderList, setSender, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, setOrderMin, setOrderIdent, retryOrder, orderReminder, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
 import { sendPlainEmail } from "./mailer";
 import { orderAutoTick, autoJustSent } from "./orderAuto";
+import { inbox, markRead, subscribe, unsubscribe, testPush } from "./notify";
 import { whatsappLink } from "@shared/orderText";
 import {
   insertStoreSchema,
@@ -4695,6 +4696,28 @@ export async function registerRoutes(
     try { res.json(await setStanding(req.params.storeId, req.body.productId, req.body.amounts)); } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });
   // who can send orders at this store — the owner's list
+  // ── notifications: a person's own inbox and their own phones (the login decides whose) ──
+  app.get("/api/notify", async (req: Request, res: Response) => {
+    if (!req.user) return res.status(401).json({ error: "AUTH_REQUIRED" });
+    try { res.json(await inbox(req.user.id)); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
+  });
+  app.post("/api/notify/read", async (req: Request, res: Response) => {
+    if (!req.user) return res.status(401).json({ error: "AUTH_REQUIRED" });
+    try { await markRead(req.user.id, typeof req.body?.id === "string" ? req.body.id : undefined); res.json({ ok: true }); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
+  });
+  app.post("/api/notify/subscribe", async (req: Request, res: Response) => {
+    if (!req.user) return res.status(401).json({ error: "AUTH_REQUIRED" });
+    try { (await subscribe(req.user.id, req.body, typeof req.headers["user-agent"] === "string" ? req.headers["user-agent"] : null)) ? res.json({ ok: true }) : res.status(400).json({ error: "Not a push subscription" }); }
+    catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
+  });
+  app.post("/api/notify/unsubscribe", async (req: Request, res: Response) => {
+    if (!req.user) return res.status(401).json({ error: "AUTH_REQUIRED" });
+    try { if (typeof req.body?.endpoint === "string") await unsubscribe(req.user.id, req.body.endpoint); res.json({ ok: true }); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
+  });
+  app.post("/api/notify/test", async (req: Request, res: Response) => {
+    if (!req.user) return res.status(401).json({ error: "AUTH_REQUIRED" });
+    try { res.json(await testPush(req.user.id, String(req.body?.endpoint ?? ""))); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
+  });
   app.get("/api/ordering/:storeId/senders", async (req: Request, res: Response) => {
     if (req.user?.role !== "ADMIN") return res.status(403).json({ error: "FORBIDDEN_ADMIN_ONLY" });
     try { res.json(await senderList(req.params.storeId)); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }

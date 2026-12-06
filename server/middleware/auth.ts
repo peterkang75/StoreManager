@@ -105,6 +105,7 @@ export function apiToRouteKey(apiPath: string): string | "ADMIN_ONLY" | "EMPLOYE
   // what each role may change. Sub-routes (interview, vevo-upload, store-assignments, import*) fall to the matrix.
   if (/^\/api\/employees(\/(?!import)[^/]+)?\/?$/.test(apiPath)) return "EMPLOYEE_OK";
   if (apiPath.startsWith("/api/notices")) return "EMPLOYEE_OK";
+  if (apiPath.startsWith("/api/notify")) return "EMPLOYEE_OK"; // a person's own inbox and their own phones: the login decides whose
   if (apiPath.startsWith("/api/shifts")) return "EMPLOYEE_OK";
   if (apiPath.startsWith("/api/time-logs")) return "EMPLOYEE_OK";
   if (apiPath.startsWith("/api/shopping")) return "EMPLOYEE_OK";
