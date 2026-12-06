@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { AlertTriangle, ArrowLeft, Calculator, CalendarDays, Camera, ChevronDown, ChevronRight, Clock, Loader2, Mail, Minus, Phone, Plus, Receipt, Send, Settings as SettingsIcon, ShoppingBasket, ShoppingCart } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Calculator, CalendarDays, Camera, ChevronDown, ChevronRight, Clock, Loader2, Mail, Minus, Phone, Plus, Receipt, Send, Settings as SettingsIcon, ShoppingBasket, ShoppingCart, CalendarClock, Check } from "lucide-react";
 import { SiWhatsapp } from "react-icons/si";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
@@ -76,7 +76,7 @@ const T = {
     minShort: (short: string, min: string) => `최소 주문 금액 ${min}까지 ${short} 더 필요 (GST 제외)`, minMaybe: (min: string) => `최소 주문 금액 ${min}에 못 미칠 수 있습니다`,
     minMet: (min: string) => `✓ 최소 주문 금액 ${min} 넘음`, minNoPrice: (n: number) => `가격 없는 품목 ${n}개 — 실제 합계는 더 큽니다`, gstUnknown: (n: number) => `${n}개 품목은 GST를 알 수 없습니다`,
     freightMore: (short: string, below: string, fee: string) => `${short} 더 담으면(GST 제외) 운임 없음 — ${below} 미만은 운임 ${fee}`,
-    minBlock: (sup: string, min: string, incl: string, ex: string, short: string) => `${incl}(GST 포함)은 GST를 빼면 ${ex}입니다 — ${sup}의 최소 주문 금액 ${min}(GST 제외)에 ${short} 모자랍니다. 이대로는 공급처가 주문을 받지 않습니다. 물품을 더 담거나, 다음 주문 때 같이 주문하세요.`, coverAutoNote: "인보이스로 본 평소 간격", orderDays: "배달 요일", dows: ["일", "월", "화", "수", "목", "금", "토"], orderDaysHelp: "배달이 가능한 요일입니다. 추천 수량은 다음 배달까지 남은 날 + 주문 간격만큼 버틸 양입니다.", placeDays: "주문 요일", how: "주문 방식", methods: { "": "정하지 않음", sms: "문자", website: "웹사이트", email: "이메일", ordermentum: "Ordermentum" } as Record<string, string>, phone: "전화번호", site: "웹사이트 주소", mail: "메일 주소", login: "아이디", password: "비밀번호", pwSaved: "저장됨 · 바꾸려면 새로 입력", savedHow: "주문 방식을 저장했습니다", orderEmail: "주문 메일", noEmail: "주문 메일 없음 (사장님께 요청)", makeOrder: "확인하고 보내기", inBasket: "바구니에 저장됨", whoSends: (n: string[]) => (n.length ? `${n.join(", ")} 님이 확인하고 보냅니다.` : "사장님이 확인하고 보냅니다."), changed: (by: string, was: number, now: number, at: string) => `${by} ${was} → ${now} · ${at}`, lastWas: (n: number) => `지난 주문 ${n}`, basketN: (n: number) => `바구니에 ${n}개`, sendersTitle: "주문을 보낼 수 있는 사람", sendersHelp: "이 매장의 모든 공급처에 적용됩니다. 바구니에 담는 것은 누구나 할 수 있습니다.", willSort: (n: string[]) => (n.length ? `${n.join(", ")} 님이 처리합니다.` : "사장님이 처리합니다."), roleOwner: "사장", timesTitle: "바구니 시각", standingTitle: "고정 주문", standingHelp: "요일은 배달일입니다: 목요일 숫자는 목요일 배달 바구니(전날 저녁에 주문)에 들어갑니다. 그날 수량은 주문 화면에서 누구나 바꿀 수 있습니다.", standingAdd: "품목 추가", remindLbl: "확인 알림", remindHelp: "보낼 수 있는 사람에게 문자가 갑니다", autoSendLbl: "자동으로 보내기", autoTimeLbl: "보내는 시각", autoHelp: (cut: string | null) => (cut ? `공급처 마감은 ${cut}` : "꺼져 있으면 아무것도 저절로 나가지 않습니다"), autoNo: "이 공급처 주문은 사람이 직접 보냅니다 — 자동 발송을 쓸 수 없습니다.", noCancelLbl: "넣은 주문은 취소할 수 없음", noCancelHelp: "평소보다 훨씬 많은 수량이 있으면 자동 발송을 멈추고 문자로 알립니다.", noPhone: "휴대폰 번호 없음 — 문자를 못 받습니다", listUnset: "아직 목록이 없어 모두 보낼 수 있습니다. 그동안 문자는 사장님에게만 갑니다.", sendsAt: (time: string, tomorrow: boolean) => `${tomorrow ? "내일" : "오늘"} ${time}에 보냅니다`, nextOrder: "다음 주문에 들어갑니다", basketFor: "바구니", nextDelivery: "다음 배송", laterN: (day: string, n: number) => `${day} · ${n}개`, crewSends: (day: string, time: string) => `${day} ${time}에 Crew가 보냅니다`, personSends: (day: string) => `${day}에 사람이 보내야 합니다`, mustToday: (day: string) => `${day} 배송분 — 오늘 보내야 합니다`, heldTitle: "보관 중", heldSub: "보내는 날까지 바꾸거나 비울 수 있습니다", autoSent: "자동 발송", roleManager: "매니저", roleStaff: "직원",
+    minBlock: (sup: string, min: string, incl: string, ex: string, short: string) => `${incl}(GST 포함)은 GST를 빼면 ${ex}입니다 — ${sup}의 최소 주문 금액 ${min}(GST 제외)에 ${short} 모자랍니다. 이대로는 공급처가 주문을 받지 않습니다. 물품을 더 담거나, 다음 주문 때 같이 주문하세요.`, coverAutoNote: "인보이스로 본 평소 간격", orderDays: "배달 요일", dows: ["일", "월", "화", "수", "목", "금", "토"], orderDaysHelp: "배달이 가능한 요일입니다. 추천 수량은 다음 배달까지 남은 날 + 주문 간격만큼 버틸 양입니다.", placeDays: "주문 요일", how: "주문 방식", methods: { "": "정하지 않음", sms: "문자", website: "웹사이트", email: "이메일", ordermentum: "Ordermentum" } as Record<string, string>, phone: "전화번호", site: "웹사이트 주소", mail: "메일 주소", login: "아이디", password: "비밀번호", pwSaved: "저장됨 · 바꾸려면 새로 입력", savedHow: "주문 방식을 저장했습니다", orderEmail: "주문 메일", noEmail: "주문 메일 없음 (사장님께 요청)", makeOrder: "확인하고 보내기", inBasket: "바구니에 저장됨", whoSends: (n: string[]) => (n.length ? `${n.join(", ")} 님이 확인하고 보냅니다.` : "사장님이 확인하고 보냅니다."), changed: (by: string, was: number, now: number, at: string) => `${by} ${was} → ${now} · ${at}`, lastWas: (n: number) => `지난 주문 ${n}`, sendersTitle: "주문을 보낼 수 있는 사람", sendersHelp: "이 매장의 모든 공급처에 적용됩니다. 바구니에 담는 것은 누구나 할 수 있습니다.", willSort: (n: string[]) => (n.length ? `${n.join(", ")} 님이 처리합니다.` : "사장님이 처리합니다."), roleOwner: "사장", timesTitle: "바구니 시각", standingTitle: "고정 주문", standingHelp: "요일은 배달일입니다: 목요일 숫자는 목요일 배달 바구니(전날 저녁에 주문)에 들어갑니다. 그날 수량은 주문 화면에서 누구나 바꿀 수 있습니다.", standingAdd: "품목 추가", remindLbl: "확인 알림", remindHelp: "보낼 수 있는 사람에게 문자가 갑니다", autoSendLbl: "자동으로 보내기", autoTimeLbl: "보내는 시각", autoHelp: (cut: string | null) => (cut ? `공급처 마감은 ${cut}` : "꺼져 있으면 아무것도 저절로 나가지 않습니다"), autoNo: "이 공급처 주문은 사람이 직접 보냅니다 — 자동 발송을 쓸 수 없습니다.", noCancelLbl: "넣은 주문은 취소할 수 없음", noCancelHelp: "평소보다 훨씬 많은 수량이 있으면 자동 발송을 멈추고 문자로 알립니다.", noPhone: "휴대폰 번호 없음 — 문자를 못 받습니다", listUnset: "아직 목록이 없어 모두 보낼 수 있습니다. 그동안 문자는 사장님에게만 갑니다.", sendsAt: (time: string, tomorrow: boolean) => `${tomorrow ? "내일" : "오늘"} ${time}에 보냅니다`, nextOrder: "다음 주문에 들어갑니다", nextDelivery: "다음 배송", otherDay: "다른 날 주문", thisDelivery: "이번 배송", later: "나중", addDay: "다른 날 추가", items: (n: number) => `${n}개`, notSent: "아직 안 보냄", sendsAtShort: (time: string) => `${time}에 보냄`, savedLater: "나중 주문으로 저장됨", laterTitle: (day: string) => `나중 주문 — ${day}`, laterKeeps: (day: string) => `이번 주문에 들어가지 않습니다. Crew가 보관하다가 ${day}에 보냅니다.`, laterAuto: (day: string, time: string) => `이번 주문에 들어가지 않습니다. Crew가 ${day} ${time}에 보냅니다.`, savedAsYouGo: "담는 대로 저장됩니다. 오늘 보낼 것은 없습니다.", done: "완료", savedFor: (day: string) => `${day} 주문으로 저장했습니다.`, youGetText: (day: string) => `${day}에 보내라는 문자가 옵니다.`, crewSendsOn: (day: string, time: string) => `Crew가 ${day} ${time}에 보냅니다.`, theySend: (n: string[], day: string) => (n.length ? `${n.join(", ")} 님이 ${day}에 보냅니다.` : `${day}에 보냅니다.`), forDay: (day: string | null) => (day ? `${day} 배송분입니다. 목록이 맞으면 보내세요.` : "목록이 맞으면 보내세요."), mustToday: (day: string) => `${day} 배송분 — 오늘 보내야 합니다`, autoSent: "자동 발송", roleManager: "매니저", roleStaff: "직원",
     savedEmail: "주문 메일 주소를 저장했습니다", saveFail: "저장하지 못했습니다", badNum: "0 이상의 숫자로 넣어 주세요", badCover: "주문 간격은 1~84일로 넣어 주세요",
     dlgTitle: (s: string) => `${s} 주문서`, dlgHelp: "추천 주문량이 채워져 있습니다. 필요하면 고치세요. 비우거나 0이면 빠집니다.", note: "메모 (선택)",
     acctLabel: "우리 고객번호", waLabel: "문의용 WhatsApp 링크", waHint: "https://chat.whatsapp.com/… 또는 https://wa.me/61…", nameLabel: "거래처에 보일 매장 이름", nameNote: "모든 거래처 공통", emailTo: (to: string) => `${to} 로 메일을 보냅니다.`, testMail: "나에게 시험 메일 보내기", testSent: (to: string) => `시험 메일을 ${to} 로 보냈습니다`, again: "다시 보내기", drop: "지우기", dropAsk: "이 실패한 주문을 목록에서 지울까요? (거래처에는 아무것도 가지 않았습니다)", againOk: "주문을 보냈습니다", to: "받는 곳", subject: "제목", noTo: "주문 메일 주소 없음 — 메일로는 못 보냅니다. 복사해서 Ordermentum이나 문자로 보내세요.",
@@ -124,7 +124,7 @@ const T = {
     minShort: (short: string, min: string) => `${short} more (ex GST) to reach the ${min} minimum`, minMaybe: (min: string) => `may be under the ${min} minimum`,
     minMet: (min: string) => `✓ over the ${min} minimum`, minNoPrice: (n: number) => `${n} without a price — the real total is higher`, gstUnknown: (n: number) => `GST not known for ${n} item${n > 1 ? "s" : ""}`,
     freightMore: (short: string, below: string, fee: string) => `${short} more (ex GST) for free delivery — ${fee} freight under ${below}`,
-    minBlock: (sup: string, min: string, incl: string, ex: string, short: string) => `${incl} incl. GST is only ${ex} ex GST — ${short} short of ${sup}'s ${min} minimum (ex GST). The supplier will not take this order. Add more items, or order these with the next order.`, coverAutoNote: "usual gap from invoices", orderDays: "Delivery days", dows: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] /* two letters fit seven buttons on a phone */, orderDaysHelp: "Days the supplier can deliver. The suggestion lasts the days to the next delivery plus the order gap.", placeDays: "Order days", how: "Order by", methods: { "": "Not set", sms: "Text", website: "Website", email: "Email", ordermentum: "Ordermentum" } as Record<string, string>, phone: "Phone number", site: "Website address", mail: "Email address", login: "Login ID", password: "Password", pwSaved: "Saved · type a new one to change", savedHow: "Order method saved", orderEmail: "Order email", noEmail: "No order email (ask the owner)", makeOrder: "Check and send", inBasket: "Saved in the basket", whoSends: (n: string[]) => (n.length ? `${new Intl.ListFormat("en", { type: "disjunction" }).format(n)} checks and sends it.` : "The owner checks and sends it."), changed: (by: string, was: number, now: number, at: string) => `${by} changed ${was} to ${now} · ${at}`, lastWas: (n: number) => `last order ${n}`, basketN: (n: number) => `${n} item${n === 1 ? "" : "s"} in basket`, sendersTitle: "Who can send orders", sendersHelp: "One list for this store, every supplier. Everyone can add to the basket.", willSort: (n: string[]) => (n.length ? `${new Intl.ListFormat("en", { type: "disjunction" }).format(n)} will sort this.` : "The owner will sort this."), roleOwner: "Owner", timesTitle: "Basket times", standingTitle: "Standing order", standingHelp: "Days are delivery days: Thursday's number goes into the basket for Thursday's delivery, which is ordered the evening before. Anyone can change a day's number on the order screen.", standingAdd: "Add an item", remindLbl: "Reminder to check", remindHelp: "A text to the people who can send", autoSendLbl: "Send automatically", autoTimeLbl: "Send time", autoHelp: (cut: string | null) => (cut ? `Supplier cut-off is ${cut}` : "Off: nothing goes out by itself"), autoNo: "Orders to this supplier are sent by a person — automatic send is not available.", noCancelLbl: "Placed orders cannot be cancelled", noCancelHelp: "Automatic send holds, and texts you, while an amount is far above the last order.", noPhone: "No mobile number — gets no texts", listUnset: "No list yet: everyone can send, and texts go to the owner only.", sendsAt: (time: string, tomorrow: boolean) => `Sends at ${time} ${tomorrow ? "tomorrow" : "today"}`, nextOrder: "Goes in the next order", basketFor: "Basket", nextDelivery: "Next delivery", laterN: (day: string, n: number) => `${day} · ${n} item${n === 1 ? "" : "s"}`, crewSends: (day: string, time: string) => `Crew sends it ${day} at ${time}`, personSends: (day: string) => `A person must send it on ${day}`, mustToday: (day: string) => `For ${day} — must be sent today`, heldTitle: "Held in Crew", heldSub: "Change it or empty it any time before then", autoSent: "sent automatically", roleManager: "Manager", roleStaff: "Staff",
+    minBlock: (sup: string, min: string, incl: string, ex: string, short: string) => `${incl} incl. GST is only ${ex} ex GST — ${short} short of ${sup}'s ${min} minimum (ex GST). The supplier will not take this order. Add more items, or order these with the next order.`, coverAutoNote: "usual gap from invoices", orderDays: "Delivery days", dows: ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] /* two letters fit seven buttons on a phone */, orderDaysHelp: "Days the supplier can deliver. The suggestion lasts the days to the next delivery plus the order gap.", placeDays: "Order days", how: "Order by", methods: { "": "Not set", sms: "Text", website: "Website", email: "Email", ordermentum: "Ordermentum" } as Record<string, string>, phone: "Phone number", site: "Website address", mail: "Email address", login: "Login ID", password: "Password", pwSaved: "Saved · type a new one to change", savedHow: "Order method saved", orderEmail: "Order email", noEmail: "No order email (ask the owner)", makeOrder: "Check and send", inBasket: "Saved in the basket", whoSends: (n: string[]) => (n.length ? `${new Intl.ListFormat("en", { type: "disjunction" }).format(n)} checks and sends it.` : "The owner checks and sends it."), changed: (by: string, was: number, now: number, at: string) => `${by} changed ${was} to ${now} · ${at}`, lastWas: (n: number) => `last order ${n}`, sendersTitle: "Who can send orders", sendersHelp: "One list for this store, every supplier. Everyone can add to the basket.", willSort: (n: string[]) => (n.length ? `${new Intl.ListFormat("en", { type: "disjunction" }).format(n)} will sort this.` : "The owner will sort this."), roleOwner: "Owner", timesTitle: "Basket times", standingTitle: "Standing order", standingHelp: "Days are delivery days: Thursday's number goes into the basket for Thursday's delivery, which is ordered the evening before. Anyone can change a day's number on the order screen.", standingAdd: "Add an item", remindLbl: "Reminder to check", remindHelp: "A text to the people who can send", autoSendLbl: "Send automatically", autoTimeLbl: "Send time", autoHelp: (cut: string | null) => (cut ? `Supplier cut-off is ${cut}` : "Off: nothing goes out by itself"), autoNo: "Orders to this supplier are sent by a person — automatic send is not available.", noCancelLbl: "Placed orders cannot be cancelled", noCancelHelp: "Automatic send holds, and texts you, while an amount is far above the last order.", noPhone: "No mobile number — gets no texts", listUnset: "No list yet: everyone can send, and texts go to the owner only.", sendsAt: (time: string, tomorrow: boolean) => `Sends at ${time} ${tomorrow ? "tomorrow" : "today"}`, nextOrder: "Goes in the next order", nextDelivery: "Next delivery", otherDay: "Order for another day", thisDelivery: "This delivery", later: "Later", addDay: "Add another day", items: (n: number) => `${n} item${n === 1 ? "" : "s"}`, notSent: "not sent yet", sendsAtShort: (time: string) => `sends ${time}`, savedLater: "saved for later", laterTitle: (day: string) => `Order for later — ${day}`, laterKeeps: (day: string) => `Not part of this week's order. Crew keeps it and it is sent on ${day}.`, laterAuto: (day: string, time: string) => `Not part of this week's order. Crew sends it on ${day} at ${time}.`, savedAsYouGo: "Saved as you go. Nothing to send today.", done: "Done", savedFor: (day: string) => `Saved for ${day}.`, youGetText: (day: string) => `You will get a text on ${day} to send it.`, crewSendsOn: (day: string, time: string) => `Crew sends it on ${day} at ${time}.`, theySend: (n: string[], day: string) => (n.length ? `${new Intl.ListFormat("en", { type: "disjunction" }).format(n)} sends it on ${day}.` : `It is sent on ${day}.`), forDay: (day: string | null) => (day ? `For ${day}. Send it when the list is right.` : "Send it when the list is right."), mustToday: (day: string) => `For ${day} — must be sent today`, autoSent: "sent automatically", roleManager: "Manager", roleStaff: "Staff",
     savedEmail: "Order email saved", saveFail: "Couldn't save", badNum: "Enter a number of 0 or more", badCover: "Order gap must be 1 to 84 days",
     dlgTitle: (s: string) => `Order: ${s}`, dlgHelp: "Suggested quantities are filled in — change them if needed. Blank or 0 is left out.", note: "Note (optional)",
     acctLabel: "Our customer no.", waLabel: "WhatsApp link for questions", waHint: "https://chat.whatsapp.com/… or https://wa.me/61…", nameLabel: "Store name shown to suppliers", nameNote: "same for every supplier", emailTo: (to: string) => `Goes by email to ${to}.`, testMail: "Send a test email to me", testSent: (to: string) => `Test email sent to ${to}`, again: "Send again", drop: "Dismiss", dropAsk: "Remove this failed order from the list? (Nothing reached the supplier.)", againOk: "Order sent", to: "To", subject: "Subject", noTo: "No order email — can't send by email. Copy it into Ordermentum or a text message.",
@@ -245,6 +245,8 @@ function DeliverLine({ b, value, onChange, t, className = "" }: { b: SupplierBlo
     </div>
   );
 }
+// an order for LATER is blue, everywhere; red stays the order that is sent today
+const LATER = "#1f4e8c", LATER_BG = "#eaf1fb";
 export const everyDaySupplier = (b: SupplierBlock) => Math.max(b.placeDays.length, b.orderDays.length) >= 6;
 export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, openAt }: { stores: Store[]; lang: Lang; isAdmin: boolean; mobile?: boolean; onSheet?: (open: boolean) => void; openAt?: { storeId: string; supplierId: string } | null }) {
   const t = T[lang], m = M[lang];
@@ -270,6 +272,8 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
   const [dayPick, setDayPick] = useState<Record<string, string | null>>({});
   // untouched, a held basket whose day has come goes out for the delivery day it was made for
   const dayOf = (b: SupplierBlock) => { if (b.nextOnly) return null; /* nothing to choose: no day is sent */ const v = dayPick[b.supplierId] === undefined ? b.heldDay : dayPick[b.supplierId]; return v && deliveryDays(b).includes(v) ? v : null; };
+  const curDay = (b: SupplierBlock) => dayOf(b) ?? b.heldDay ?? (b.nextOnly || b.orderDays.length ? arrivalDay(new Date(), b.nextOnly ? b.cutoff ?? null : null, b.orderDays) : null);
+  const autoOf = (b: SupplierBlock) => (b.autoOn && b.autoAt && b.canAuto ? b.autoAt : null); // Crew itself sends this supplier's basket at that time
   // send ahead: the later delivery day whose basket this supplier's sheet shows (none = the next delivery, as always)
   const [laterPick, setLaterPick] = useState<Record<string, string>>({});
   const laterChoices = (b: SupplierBlock) => {
@@ -728,23 +732,45 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
       const mo = minOf(b, lines);
       const choices = laterChoices(b);
       return (<>
-        {/* send ahead: folded, like the delivery-day line — changing the day is not an everyday act */}
-        {choices.length > 0 && <div className={`border-b border-black/[0.06] px-4 ${ld ? "bg-[#f7f7f7]" : ""}`} data-testid="block-basket-day">
-          <button type="button" className="flex min-h-[44px] w-full items-center justify-between gap-3 text-[14px]" aria-expanded={laterOpen} onClick={() => setLaterOpen(o => !o)} data-testid="button-basket-day">
-            <span className="flex items-center gap-1.5 text-[#6a6a6a]"><CalendarDays className="h-4 w-4" />{t.basketFor}</span>
-            <span className="flex items-center gap-1.5 font-semibold" data-testid="text-basket-day">{ld ? dayLabel(ld) : t.nextDelivery}<ChevronDown className={`h-4 w-4 text-[#6a6a6a] transition-transform motion-reduce:transition-none ${laterOpen ? "rotate-180" : ""}`} /></span>
-          </button>
-          {laterOpen && <div className="flex gap-1.5 overflow-x-auto pb-3">
-            {["", ...choices].map(d => <button key={d || "next"} type="button" aria-pressed={d === ld} onClick={() => { setLaterOpen(false); pickLater(b, d); }} data-testid={`chip-basket-day-${d || "next"}`}
-              className={`h-11 shrink-0 whitespace-nowrap rounded-full px-4 text-[14px] font-semibold ${d === ld ? "bg-[#222222] text-white" : "border border-[#dddddd] bg-white text-[#222222]"}`}>{d ? dayLabel(d) : t.nextDelivery}</button>)}
-          </div>}
-        </div>}
+        {/* send ahead. Two colours, one rule: red = the order sent today, blue (LATER) = an order for later. Folded to one line while no later basket exists */}
+        {choices.length > 0 && (() => {
+          const cur = curDay(b), curN = b.items.filter(i => i.basket).length, days = Array.from(new Set([...(b.laterDays ?? []).map(l => l.day), ...(ld ? [ld] : [])])).sort();
+          const dates = (list: string[]) => <div className="flex gap-1.5 overflow-x-auto pb-3">
+            {list.map(d => <button key={d} type="button" onClick={() => { setLaterOpen(false); pickLater(b, d); }} data-testid={`chip-basket-day-${d}`}
+              className="h-11 shrink-0 whitespace-nowrap rounded-full border border-[#dddddd] bg-white px-4 text-[14px] font-semibold text-[#222222]">{dayLabel(d)}</button>)}
+          </div>;
+          const chip = (d: string, on: boolean, top: string, sub: string) => <button key={d || "now"} type="button" aria-pressed={on} onClick={() => { setLaterOpen(false); pickLater(b, d); }} data-testid={`chip-basket-day-${d || "next"}`}
+            className={`flex h-14 shrink-0 flex-col justify-center rounded-2xl px-3.5 text-left ${on ? (d ? "text-white" : "bg-[#222222] text-white") : "border border-[#dddddd] bg-white text-[#222222]"}`} style={on && d ? { background: LATER } : undefined}>
+            <span className="whitespace-nowrap text-[14px] font-semibold leading-tight">{top}</span><span className={`whitespace-nowrap text-[12px] leading-tight ${on ? "text-white/85" : "text-[#6a6a6a]"}`}>{sub}</span></button>;
+          return (
+          <div className="border-b border-black/[0.06] px-4" data-testid="block-basket-day">
+            {!days.length ? <>
+              <button type="button" className="flex min-h-[44px] w-full items-center justify-between gap-3 text-[14px]" aria-expanded={laterOpen} onClick={() => setLaterOpen(o => !o)} data-testid="button-basket-day">
+                <span className="flex items-center gap-1.5 font-semibold" data-testid="text-basket-day"><CalendarDays className="h-4 w-4 text-[#6a6a6a]" />{cur ? dayLabel(cur) : t.nextDelivery}</span>
+                <span className="flex items-center gap-1 text-[13px] text-[#6a6a6a]">{t.otherDay}<ChevronDown className={`h-4 w-4 transition-transform motion-reduce:transition-none ${laterOpen ? "rotate-180" : ""}`} /></span>
+              </button>
+              {laterOpen && dates(choices)}
+            </> : <>
+              <div className="flex gap-1.5 overflow-x-auto py-2.5">
+                {chip("", !ld, cur ? dayLabel(cur) : t.nextDelivery, `${t.thisDelivery} · ${curN}`)}
+                {days.map(d => chip(d, d === ld, dayLabel(d), `${t.later} · ${(b.laterDays ?? []).find(l => l.day === d)?.items ?? 0}`))}
+                {choices.some(d => !days.includes(d)) && <button type="button" aria-label={t.addDay} aria-expanded={laterOpen} onClick={() => setLaterOpen(o => !o)} data-testid="button-basket-day"
+                  className="flex h-14 w-12 shrink-0 items-center justify-center rounded-2xl border border-dashed border-[#c8c8c8] text-[#222222]"><Plus className="h-4 w-4" /></button>}
+              </div>
+              {laterOpen && dates(choices.filter(d => !days.includes(d)))}
+            </>}
+            {ld && <div className="mb-3 flex gap-2.5 rounded-2xl px-3.5 py-3 text-[13px] leading-snug" style={{ background: LATER_BG, color: LATER }} data-testid="block-later-note">
+              <CalendarClock className="mt-0.5 h-4 w-4 shrink-0" />
+              <p><b className="block text-[14px] font-semibold">{t.laterTitle(dayLabel(ld))}</b>{autoOf(b) ? t.laterAuto(dayLabel(sendOn), clockLabel(autoOf(b)!)) : t.laterKeeps(dayLabel(sendOn))}</p>
+            </div>}
+          </div>);
+        })()}
         <div className="divide-y divide-black/[0.06]">
           {lines.map(({ it, q, bk }) => {
             const on = Number(q) > 0;
             const far = canSend && on && !(bk?.standing && orderQty[ld ? `${it.productId}@${ld}` : it.productId] === undefined) && muchMore(Number(q), it.prevQty); // an untouched standing amount is never unusual // far above the last order: the person who sends should look twice
             return (
-              <div key={it.productId} className={`flex items-center gap-3 px-4 py-3 transition-colors duration-200 motion-reduce:transition-none ${far ? "bg-amber-50" : on ? "bg-[#ef4444]/[0.07]" : ""}`} data-testid={`row-order-${it.productId}`}>
+              <div key={it.productId} className={`flex items-center gap-3 px-4 py-3 transition-colors duration-200 motion-reduce:transition-none ${far ? "bg-amber-50" : on ? (ld ? "bg-[#eaf1fb]" : "bg-[#ef4444]/[0.07]") : ""}`} data-testid={`row-order-${it.productId}`}>
                 <button type="button" className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#f2f2f2] text-[#6a6a6a]"
                   aria-label={it.photoUrl ? it.name : `${t.addPhoto} ${it.name}`}
                   onClick={() => it.photoUrl ? setViewPhoto(it) : pickPhoto(it)} data-testid={`button-photo-${it.productId}`}>
@@ -766,7 +792,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
                   {it.note ? <p className="text-[12px] text-[#6a6a6a]" data-testid={`text-item-note-${it.productId}`}>{it.note}</p> : null}
                   {on && (bk || far) ? <p className={`text-[12px] ${far ? "font-medium text-amber-700" : "text-[#6a6a6a]"}`} data-testid={`text-basket-by-${it.productId}`}>{[bk && basketBy(bk, it), far && t.lastWas(it.prevQty!)].filter(Boolean).join(" · ")}</p> : null}
                 </div>
-                <Stepper value={q} name={it.name} id={it.productId} onType={v => saveBasket(it.productId, v, ld)} />
+                <Stepper value={q} name={it.name} id={it.productId} onType={v => saveBasket(it.productId, v, ld)} later={!!ld} />
               </div>
             );
           })}
@@ -793,12 +819,11 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
           </div>}
         </>)}
         <div className="sticky bottom-0 z-20 mt-auto border-t border-black/[0.08] bg-white px-4 pt-2.5" style={{ paddingBottom: "calc(10px + env(safe-area-inset-bottom))" }} data-testid="text-order-total">
-          {ld ? <div className="mb-2 border-b border-black/[0.06] pb-2.5" data-testid="block-later-note">
-            <p className="flex items-center justify-between gap-3 text-[15px]"><span className="text-[#6a6a6a]">{t.arrives}</span><span className="text-[17px] font-bold" data-testid="text-later-day">{dayLabel(ld)}</span></p>
-            <p className={`mt-0.5 flex items-center justify-end gap-1.5 text-[12px] font-medium ${b.autoOn && b.autoAt && b.canAuto ? "text-[#6a6a6a]" : "text-amber-700"}`} data-testid="text-later-sends"><Clock className="h-3.5 w-3.5" />{b.autoOn && b.autoAt && b.canAuto ? t.crewSends(dayLabel(sendOn), clockLabel(b.autoAt)) : t.personSends(dayLabel(sendOn))}</p>
-          </div> : <>
+          {ld ? <p className="pb-2 text-right text-[12px] font-medium text-[#6a6a6a]" data-testid="text-later-saved">{t.savedAsYouGo}</p> : <>
           {(canSend || b.nextOnly) && <DeliverLine b={b} value={dayOf(b)} onChange={d => setDayPick(p => ({ ...p, [b.supplierId]: d }))} t={t} className="-mt-2.5 mb-2 border-b border-black/[0.06]" />}
           {sendsNote(b, priced.length > 0)}
+          {/* adding alone already saved it; sending is the separate act (said only where nothing else says when it goes) */}
+          {canSend && priced.length > 0 && !autoOf(b) && !b.heldDay && <p className="pb-2 text-right text-[12px] font-medium text-[#6a6a6a]" data-testid="text-send-when-right">{t.forDay(b.nextOnly ? null : (d => d && dayLabel(d))(curDay(b)))}</p>}
           </>}
           <MinOrderNote t={t} b={b} mo={mo} />
           <div className="flex items-center justify-between gap-3">
@@ -806,7 +831,12 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
               <p className="text-[12px] text-[#6a6a6a]">{m.items(priced.length)}{missing > 0 ? ` · ${t.noPrice(missing)}` : ""}</p>
               <p className="text-[20px] font-bold leading-tight tabular-nums">{mo.state === "none" ? money(total) : <>{money(mo.incl)} <span className="text-[11px] font-normal text-[#6a6a6a]">{t.inclGst}</span></>}</p>
             </div>
-            {ld ? <div className="min-w-0 text-right" data-testid="text-basket-held"><p className="text-[15px] font-semibold">{t.heldTitle}</p><p className="text-[12px] text-[#6a6a6a]">{t.heldSub}</p></div> /* a held basket is not sent from here: it becomes the basket on its sending day */ :
+            {ld ? /* the button never disappears: a later order is not sent from here, Done closes it and says what happens next */
+            <button type="button" data-testid="button-later-done" className="flex h-12 shrink-0 items-center gap-2 rounded-xl px-8 text-[16px] font-semibold text-white" style={{ background: LATER }}
+              onClick={() => {
+                if (priced.length) toast({ title: t.savedFor(dayLabel(ld)), description: autoOf(b) ? t.crewSendsOn(dayLabel(sendOn), clockLabel(autoOf(b)!)) : canSend && (isAdmin || sheet?.senders) ? t.youGetText(dayLabel(sendOn)) : t.theySend(sheet?.senders ?? [], dayLabel(sendOn)) });
+                setLaterPick(p => ({ ...p, [b.supplierId]: "" })); setSupplierPick(null);
+              }}><Check className="h-4 w-4" />{t.done}</button> :
             !canSend ? <div className="min-w-0 text-right" data-testid="text-basket-saved"><p className="text-[15px] font-semibold">{t.inBasket}</p><p className="text-[12px] text-[#6a6a6a]">{t.whoSends(sheet?.senders ?? [])}</p></div> :
             <button type="button" disabled={!priced.length} onClick={() => openDraft(b)} data-testid={`button-order-${b.supplierId}`}
               className={`flex h-12 shrink-0 items-center gap-2 rounded-xl px-6 text-[16px] font-semibold transition-colors duration-300 motion-reduce:transition-none ${priced.length ? "bg-[#ef4444] text-white active:bg-[#dc2626]" : "bg-[#e9e9e9] text-[#a0a0a0]"}`}>
@@ -1069,8 +1099,8 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
                       <span className="min-w-0 flex-1">
                         <span className="block text-[16px] font-semibold leading-snug">{shown(b)}</span>
                         <span className="block text-[13px] text-[#6a6a6a]">{(last => (b.about ? `${b.about} · ${last[0].toLowerCase()}${last.slice(1)}` : last))(b.lastCrewOrder ? t.lastOrder(fmtDay(b.lastCrewOrder)) : b.prevOrderDate ? m.lastInv(fmtDay(b.prevOrderDate)) : t.noOrderYet)}</span>
-                        {(n => n > 0 && <span className="mt-0.5 flex items-center gap-1 text-[13px] font-semibold text-[#ef4444]" data-testid={`text-basket-count-${b.supplierId}`}><ShoppingBasket className="h-3.5 w-3.5" />{t.basketN(n)}</span>)(b.items.filter(i => i.basket).length)}
-                        {(b.laterDays ?? []).map(l => <span key={l.day} className="mt-0.5 flex items-center gap-1 text-[13px] font-medium text-[#6a6a6a]" data-testid={`text-later-${b.supplierId}-${l.day}`}><CalendarDays className="h-3.5 w-3.5" />{t.laterN(dayLabel(l.day), l.items)}</span>)}
+                        {(n => n > 0 && <span className="mt-0.5 flex items-start gap-1 text-[13px] font-medium text-[#6a6a6a]" data-testid={`text-basket-count-${b.supplierId}`}><ShoppingBasket className="mt-[3px] h-3.5 w-3.5 shrink-0" />{[(d => d && dayLabel(d))(curDay(b)), t.items(n), autoOf(b) ? t.sendsAtShort(clockLabel(autoOf(b)!)) : t.notSent].filter(Boolean).join(" · ")}</span>)(b.items.filter(i => i.basket).length)}
+                        {(b.laterDays ?? []).map(l => <span key={l.day} className="mt-0.5 flex items-start gap-1 text-[13px] font-medium" style={{ color: LATER }} data-testid={`text-later-${b.supplierId}-${l.day}`}><CalendarClock className="mt-[3px] h-3.5 w-3.5 shrink-0" />{[dayLabel(l.day), t.items(l.items), t.savedLater].join(" · ")}</span>)}
                       </span>
                       {dueToday(b) && <span className="shrink-0 rounded-full bg-[#ef4444]/10 px-2.5 py-1 text-[12px] font-semibold text-[#ef4444]">{t.orderToday}</span>}
                       <ChevronRight className="h-5 w-5 shrink-0 text-[#b0b0b0]" />
@@ -1399,7 +1429,7 @@ function OrderDialog({ storeId, block, lang, initial, deliverOn, robotOnline, is
 }
 
 /** Phone order amount: a lone + at zero; a tap opens it to − n +. The number is a real field, so it can be typed too. */
-function Stepper({ value, name, id, onType }: { value: string; name: string; id: string; onType: (v: string) => void }) {
+function Stepper({ value, name, id, onType, later = false }: { value: string; name: string; id: string; onType: (v: string) => void; /** an amount for a later order: blue, not the red of today's order */ later?: boolean }) {
   const n = Number(value) || 0;
   const [typing, setTyping] = useState(false);
   const num = useRef<HTMLInputElement>(null);
@@ -1412,13 +1442,13 @@ function Stepper({ value, name, id, onType }: { value: string; name: string; id:
   };
   const btn = "flex h-10 w-10 shrink-0 items-center justify-center rounded-full";
   return (
-    <div className={`flex shrink-0 items-center rounded-full transition-colors duration-200 motion-reduce:transition-none ${open ? "bg-white shadow-[inset_0_0_0_1px_rgba(239,68,68,0.35)]" : ""}`}>
+    <div className={`flex shrink-0 items-center rounded-full transition-colors duration-200 motion-reduce:transition-none ${open ? `bg-white ${later ? "shadow-[inset_0_0_0_1px_rgba(31,78,140,0.35)]" : "shadow-[inset_0_0_0_1px_rgba(239,68,68,0.35)]"}` : ""}`}>
       <div className="flex items-center overflow-hidden transition-[max-width,opacity] duration-200 ease-out motion-reduce:transition-none" style={{ maxWidth: open ? 88 : 0, opacity: open ? 1 : 0 }} aria-hidden={!open}>
         <button type="button" tabIndex={open ? 0 : -1} className={`${btn} text-[#222222]`} aria-label={`minus ${name}`} onClick={() => step(-1)} data-testid={`button-qty-minus-${id}`}><Minus className="h-4 w-4" /></button>
         <input ref={num} tabIndex={open ? 0 : -1} className="w-11 bg-transparent text-center text-[17px] font-bold tabular-nums outline-none" inputMode="decimal" aria-label={name} value={value}
           onChange={e => onType(e.target.value)} onFocus={e => { setTyping(true); e.target.select(); }} onBlur={() => setTyping(false)} data-testid={`input-order-qty-${id}`} />
       </div>
-      <button type="button" className={`${btn} ${open ? "text-[#ef4444]" : "border border-[#dddddd] bg-white text-[#222222]"}`} aria-label={`plus ${name}`} onClick={() => step(1)} data-testid={`button-qty-plus-${id}`}><Plus className="h-4 w-4" /></button>
+      <button type="button" className={`${btn} ${open ? (later ? "text-[#1f4e8c]" : "text-[#ef4444]") : "border border-[#dddddd] bg-white text-[#222222]"}`} aria-label={`plus ${name}`} onClick={() => step(1)} data-testid={`button-qty-plus-${id}`}><Plus className="h-4 w-4" /></button>
     </div>
   );
 }

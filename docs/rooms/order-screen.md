@@ -362,6 +362,15 @@
     - 바구니 변경 기록(order_basket_log)은 화면에 안 쓰이는 이력이라 손대지 않았다: 12-06 이전 이 품목의 4줄은 필렛 숫자다.
     - 홀수 필렛이 바구니나 고정 주문에 있었으면 전환 전체가 멈추고 아무것도 바뀌지 않게 돼 있었다(반올림 없음).
 
+66. **나중 배송일 바구니 — 한눈에 알아보게** (12-06, 사장님 "시안대로 바꿔", 시안 data/mockups/order-later.png). 화면만 바꿨다. 보관·옮기기·보내기 동작은 63번 그대로:
+    - **날짜로 말한다.** "Next delivery" 대신 바구니의 배송일("Tue 8 Dec"). 나중 바구니가 없으면 한 줄로 접혀 있고 오른쪽에 조용히 "Order for another day". 나중 바구니가 생기면 칩으로: "Tue 8 Dec / This delivery · 3", "Tue 15 Dec / Later · 2", 그리고 다른 날을 더하는 "+".
+    - **색 두 가지, 규칙 하나: 빨강 = 오늘 보내는 주문, 파랑 = 나중 주문**(#1f4e8c, 옅은 바탕 #eaf1fb). 나중 날짜에서는 고른 칩·안내 띠·수량 줄·아래 버튼이 모두 파랗다.
+    - 안내 띠: "Order for later — Tue 15 Dec. Not part of this week's order. Crew keeps it and it is sent on Mon 14 Dec." 자동 발송이 켜진 공급처는 "…Crew sends it on Mon 14 Dec at 8:00 pm."
+    - **버튼은 사라지지 않는다.** 나중 날짜에서는 "Saved as you go. Nothing to send today." 와 파란 "Done". Done은 공급처 목록으로 돌아가며 한마디 한다: "Saved for Tue 15 Dec. You will get a text on Mon 14 Dec to send it." / 자동이면 "Crew sends it on … at 8:00 pm." / 보낼 수 없는 사람에게는 "Hana or Jay sends it on Mon 14 Dec." 담은 게 없으면 말없이 돌아간다.
+    - 평소 바구니, 보낼 수 있는 사람: 빨간 버튼 위에 "For Tue 8 Dec. Send it when the list is right." — 담는 것만으로 저장됐고 보내기는 따로라는 뜻. 언제 나가는지 이미 적힌 경우(자동 발송 "Sends at …", 오늘 보내야 하는 보관 바구니)에는 이 줄을 겹쳐 쓰지 않는다. 다음 배송만 되는 공급처는 "Arrives" 줄이 날짜를 말하므로 날짜 없이 쓴다.
+    - 공급처 목록: 배송일마다 한 줄. 평소 바구니는 회색 "Tue 8 Dec · 3 items · not sent yet"(자동이면 "· sends 8:00 pm"), 나중 바구니는 파랑에 달력-시계 아이콘 "Tue 15 Dec · 2 items · saved for later".
+    - 배송 요일을 모르는 공급처는 날짜를 지어내지 않고 "Next delivery"라고 쓴다.
+
 ## 진행 중 · 미결
 - Yangzi 문자 번호 임시 변경은 끝남 (12-03 저녁): 사장님 시험 두 번(6:09, 6:22) 뒤 원래 번호(끝 373)로 되돌렸고, 시험 주문은 사본(`data/deleted-test-orders-2026-12-03*.json`)을 뜬 뒤 지움. 지금 Sushi 최근 주문은 Nippon 537641 하나.
 - **거래처 답장이 갈 곳** — 사장님 결정 대기. 지금은 보내는 메일함으로 감(Reply-To 설정 안 함). 문자 답장은 Crew가 못 읽음.
