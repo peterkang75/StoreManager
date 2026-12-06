@@ -1754,7 +1754,8 @@ async function resolveOrder(storeId: string, id: string, action: "placed" | "ret
   let reason: string | null = null, orderNo: string | undefined;
   if (action === "placed" && !window.confirm(t.placedAsk)) return; // it records the order as placed — ask once
   if (action === "cancel" || action === "supplier_cancelled") { reason = window.prompt(action === "cancel" ? t.cancelAsk : t.supCancelAsk)?.trim() || null; if (!reason) return; }
-  if (action === "supplier_cancelled" && noGuess !== undefined) orderNo = window.prompt(t.supNoAsk, noGuess)?.trim(); // Crew does not hold the site's number for this order
+  // the site's number: asked (optional) only when Crew cannot tell it — a number named in the order's own text is used without asking (owner, 2026-12-06)
+  if (action === "supplier_cancelled" && noGuess !== undefined) orderNo = noGuess || window.prompt(t.supNoAsk)?.trim();
   try { await apiRequest("PUT", `/api/ordering/${storeId}/orders/${id}/resolve`, { action, reason, deliverOn, orderNo }); queryClient.invalidateQueries({ queryKey: [`/api/ordering/${storeId}/orders`] }); if (action === "placed") toast({ title: t.placedOk }); }
   catch (e: any) { toast({ title: t.saveFail, description: e?.message, variant: "destructive" }); }
 }
