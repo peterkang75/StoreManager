@@ -30,6 +30,8 @@ for (const line of (fs.existsSync(path.join(here, ".env")) ? fs.readFileSync(pat
 const CREW = process.env.CREW_URL ?? "https://storemanager-production-103d.up.railway.app";
 const TOKEN = process.env.ORDER_ROBOT_TOKEN ?? "";
 const log = (...a) => console.log(new Date().toLocaleTimeString("en-AU"), ...a);
+/** Seconds since a job was taken, per step, so the log of a real order shows where the time goes. */
+const stopwatch = () => { const t0 = Date.now(); return (...a) => log(`  +${((Date.now() - t0) / 1000).toFixed(1)}s`, ...a); };
 
 const ALLOWED = Object.values(SITES).flatMap(s => s.hosts);
 const allowed = url => { try { const h = new URL(url).hostname.replace(/^www\./, ""); return ALLOWED.some(a => h === a || h.endsWith(`.${a}`)); } catch { return false; } };
@@ -81,14 +83,16 @@ async function browser({ front = process.env.ROBOT_FRONT === "1", guard = true }
 }
 
 /** One job: log in if needed, make the cart equal the order, check it, maybe place it. Never throws. */
-async function runJob(ctx, job, getLogin) {
-  const site = SITES[job.site];
+async function runJob(ctx, job, getLogin, t = () => {}) {
+  const real = SITES[job.site];
+  // the same script, with each cart read timed in the log
+  const site = real && { __proto__: real, readCart: async p => { const c = await real.readCart(p); t(`cart read: ${c.map(x => `${x.code}×${x.qty}`).join(" ") || "empty"}`); return c; } };
   if (!site) { const message = `This supplier's site (${job.site}) is not set up for ordering from Crew yet`; return { ok: false, final: true, message, why: whyOf(message) }; }
   const page = await ctx.newPage();
   // with each picture, the words on the page at that moment (for the second look on the server; only sent when the order stops)
   const snap = async () => { try { job.pageText = (await page.locator("body").innerText({ timeout: 3000 }).catch(() => "")).replace(/[ \t]+/g, " ").slice(0, 12000); const b = await page.screenshot({ fullPage: true }); fs.writeFileSync(path.join(out, `${job.site}-${Date.now()}.png`), b); return b.toString("base64"); } catch { return undefined; } };
   try {
-    await site.ensureLogin(page, getLogin);
+    await site.ensureLogin(page, getLogin); t("signed in");
     if (job.kind === "clear") { // the order was cancelled in Crew: take its items back out of the cart, then check
       const mine = new Set(job.lines.map(l => l.code.toUpperCase()));
       const there = (await site.readCart(page)).filter(c => mine.has(c.code.toUpperCase())).map(c => c.code);
@@ -97,7 +101,7 @@ async function runJob(ctx, job, getLogin) {
       return left.length ? { ok: false, message: `Still in the cart: ${left.map(c => c.code).join(", ")}`, why: whyOf("Still in the cart", { items: left.map(c => ({ code: c.code, asked: 0, site: Number(c.qty) })) }), screenshot: await snap() }
         : { ok: true, message: null, screenshot: await snap() };
     }
-    const unavailable = await syncCart(site, page, job, log, snap);
+    const unavailable = await syncCart(site, page, job, t, snap); t("cart filled");
     const gone = new Set(unavailable.map(l => l.code.toUpperCase()));
     const wanted = job.lines.filter(l => !gone.has(l.code.toUpperCase())), filled = await site.readCart(page), problems = compareCart(wanted, filled);
     // every line sold out: nothing to order, and nothing is pressed (owner, 2026-12-04). Some sold out: the rest goes ahead, the left-out lines are reported.
@@ -107,10 +111,10 @@ async function runJob(ctx, job, getLogin) {
     if (job.note && site.setNote) await site.setNote(page, job.note);
     const soldOut = unavailable.length ? `Out of stock, not in the cart: ${unavailable.map(l => `${l.name} (${l.code})`).join(", ")}` : null;
     // what Crew compares with its own prices; sold-out lines are left out and the rest still goes ahead
-    const extra = { cart: await site.readCart(page).catch(() => []), unavailable: unavailable.map(l => l.code), leftOut: unavailable.map(l => ({ code: l.code, name: l.name })) };
+    const extra = { cart: site.setNote ? await site.readCart(page).catch(() => []) : filled, unavailable: unavailable.map(l => l.code), leftOut: unavailable.map(l => ({ code: l.code, name: l.name })) };
     if (job.autoPlace && site.place) {
       const cartScreenshot = await snap(); // the cart as it stood before the order button (kept next to the confirmation picture)
-      const p = await pressOrder(site, page, job, async () => (await crew(`/api/robot/orders/${job.id}/pressing`)).go === true, keepPages(page, job));
+      const p = await pressOrder(site, page, job, async () => (await crew(`/api/robot/orders/${job.id}/pressing`)).go === true, keepPages(page, job, t)); t(p.pressed ? (p.placed ? `placed ${p.orderNo}` : "pressed, no order number") : "not pressed");
       // not pressed: nothing was ordered and the cart is full — a person finishes on the supplier's site (red band "In cart")
       if (!p.pressed) return { ok: true, why: p.why, message: [`NOT ordered — ${p.message}. Nothing was sent. ${nextStep(p.why.who)}`, soldOut].filter(Boolean).join("; "), screenshot: await snap(), ...extra };
       return { ...p, message: [p.message, soldOut].filter(Boolean).join("; ") || null, screenshot: await snap(), cartScreenshot, leftOut: extra.leftOut };
@@ -123,20 +127,20 @@ async function runJob(ctx, job, getLogin) {
 }
 
 /** Every screen of the order step is kept in out/step-<site>-<n>.html/.png, so a script can be fixed from what the site really showed. */
-function keepPages(page, job) {
+function keepPages(page, job, t = () => {}) {
   let n = 0;
-  return async label => { n++; try { fs.writeFileSync(path.join(out, `step-${job.site}-${n}.html`), `<!-- ${label} -->\n` + await page.content()); await page.screenshot({ path: path.join(out, `step-${job.site}-${n}.png`) }); } catch {} };
+  return async label => { n++; t(label); try { fs.writeFileSync(path.join(out, `step-${job.site}-${n}.html`), `<!-- ${label} -->\n` + await page.content()); await page.screenshot({ path: path.join(out, `step-${job.site}-${n}.png`) }); } catch {} };
 }
 
 /** Read one supplier's order history (Crew asked for it). Read-only: it opens the history and order pages, nothing else. */
-async function runCheck(ctx, job, getLogin) {
+async function runCheck(ctx, job, getLogin, t = () => {}) {
   const site = SITES[job.site];
   if (!site?.readOrders) return { ok: false, message: `No order-history script for ${job.site} yet`, orders: [] };
   const page = await ctx.newPage();
   // pages are kept (overwritten each time) so a script can be fixed from what the site really showed
   const save = async label => { try { fs.writeFileSync(path.join(out, `orders-${job.site}-${label}.html`), await page.content()); await page.screenshot({ path: path.join(out, `orders-${job.site}-${label}.png`), fullPage: true }); } catch {} };
   try {
-    await site.ensureLogin(page, getLogin);
+    await site.ensureLogin(page, getLogin); t("signed in");
     const since = new Date(Date.now() - job.days * 86400_000).toISOString().slice(0, 10);
     const r = await site.readOrders(page, { since, known: new Set(job.known ?? []), save });
     return { ok: true, from: r.from ?? since, orders: r.orders };
@@ -276,22 +280,22 @@ if (cmd === "login") {
       if (job) {
         if (job.kind === "orders") {
           log("read orders", job.site);
-          const ctx = await browser();
+          const t = stopwatch(), ctx = await browser(); t("browser open");
           let r;
-          try { r = await runCheck(ctx, job, loginFor(`/api/robot/checks/${job.id}/login`, job.site)); } finally { await ctx.close().catch(() => {}); }
+          try { r = await runCheck(ctx, job, loginFor(`/api/robot/checks/${job.id}/login`, job.site), t); t("orders read"); } finally { await ctx.close().catch(() => {}); t("browser closed"); }
           await crew(`/api/robot/checks/${job.id}/result`, r);
           log("→", r.ok ? `${r.orders.length} orders since ${r.from}` : `failed: ${r.message}`);
           continue;
         }
         log("job", job.id, job.site, `try ${job.attempt}`, `${job.lines.length} lines`);
-        const ctx = await browser(); // only while working
+        const t = stopwatch(), ctx = await browser(); t("browser open"); // only while working
         let r;
-        try { r = await runJob(ctx, job, loginFor(`/api/robot/orders/${job.id}/login`, job.site)); } finally { await ctx.close().catch(() => {}); }
+        try { r = await runJob(ctx, job, loginFor(`/api/robot/orders/${job.id}/login`, job.site), t); } finally { await ctx.close().catch(() => {}); t("browser closed"); }
         // once the order button was pressed the order has its own way back (never the retry path)
         const back = r.pressed
           ? await crew(`/api/robot/orders/${job.id}/placed`, { placed: !!r.placed, orderNo: r.orderNo, total: r.total, delivery: r.delivery, message: r.message ?? null, why: r.why ?? null, pageText: r.placed ? null : job.pageText ?? null, leftOut: r.leftOut ?? [], screenshot: r.screenshot ?? null, cartScreenshot: r.cartScreenshot ?? null })
           : await crew(`/api/robot/orders/${job.id}/result`, { ok: r.ok, placed: false, final: !!r.final, message: r.message ?? null, why: r.why ?? null, screenshot: r.screenshot ?? null, cart: r.cart, unavailable: r.unavailable, leftOut: r.leftOut ?? [], pageText: r.ok ? null : job.pageText ?? null });
-        log("→", back.status, r.message ?? "");
+        t("told Crew"); log("→", back.status, r.message ?? "");
         continue;
       }
     } catch (e) { log("Crew unreachable:", String(e?.message ?? e).slice(0, 200)); }

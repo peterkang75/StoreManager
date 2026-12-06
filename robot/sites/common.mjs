@@ -64,7 +64,7 @@ export async function loginForm(page, getLogin) {
 export async function ensureLogin(site, page, getLogin) {
   await go(page, site.home);
   if (await site.loggedIn(page)) return;
-  await go(page, site.loginUrl);
+  if (!(site.homeIsLogin && new URL(page.url()).pathname === new URL(site.loginUrl).pathname && (await passwordShown(page)))) await go(page, site.loginUrl);
   // every typed login is reported to Crew: two refusals in a row pause that site (accounts lock after repeated failures)
   let typed = false;
   if (await passwordShown(page)) {

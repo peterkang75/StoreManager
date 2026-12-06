@@ -9,6 +9,7 @@ export default {
   hosts: ["orders.pearlseafoods.au"],
   home: `${BASE}/Main/OrderHistory`,
   loginUrl: `${BASE}/Account/Login`,
+  homeIsLogin: true, // not signed in, the home address lands on the login form itself: it is not loaded a second time
   cartUrl: `${BASE}/Main/Cart`,
   async loggedIn(page) { return !/\/Account\/Login/i.test(page.url()) && !(await page.locator('input[type="password"]').first().isVisible().catch(() => false)); },
   async ensureLogin(page, getLogin) { await ensureLogin(this, page, getLogin); await closePopups(page); },
@@ -21,8 +22,9 @@ export default {
     if (/not available/i.test((await card.locator(".stockH").innerText().catch(() => "")) ?? "")) return { unavailable: true };
     await typeQty(card.locator('input[id$="_qtyInput"]'), l.qty);
     await dbg(page, `pearl-${l.code}-qty`);
+    const had = await page.locator("#itemCount").innerText().catch(() => "");
     await card.locator('a[id$="_addToCart"]').click();
-    await page.waitForTimeout(2000);
+    await soon(page, 2000, had => { const n = document.querySelector("#itemCount")?.textContent.trim(); return !!n && n !== had && !document.querySelector(".blockUI"); }, had); // the cart number in the header has changed
     await dbg(page, `pearl-${l.code}-added`);
     await closePopups(page);
     return {};
@@ -31,7 +33,7 @@ export default {
   async readCart(page) {
     await go(page, this.cartUrl);
     await closePopups(page);
-    await page.waitForTimeout(1500);
+    await cartShown(page);
     const rows = page.locator('ul[id^="cartitem_"]');
     const out = [];
     for (let i = 0; i < (await rows.count()); i++) {
@@ -67,7 +69,7 @@ export default {
     const top = async () => /PSF_\d+/.exec(await page.locator("#tblHistory tbody tr td:nth-child(2)").first().innerText({ timeout: 30_000 }).catch(() => ""))?.[0] ?? null;
     await go(page, `${BASE}/Main/OrderHistory`); await closePopups(page);
     const before = await top(); // newest order before ours, to recognise ours afterwards
-    await go(page, this.cartUrl); await closePopups(page); await page.waitForTimeout(1500);
+    await go(page, this.cartUrl); await closePopups(page); await cartShown(page);
     const said = [];
     if (job.note?.trim()) {
       const n = pearlNote(job.note);
@@ -168,7 +170,7 @@ export default {
     const id = await page.locator(`ul[id="cartitem_${code}"] input.chk`).getAttribute("id");
     await page.locator(`label[for="${id}"]`).click();
     await page.locator("#items a.blue-border-btn", { hasText: "DELETE" }).click();
-    await page.waitForTimeout(1500);
+    await soon(page, 1500, () => [...document.querySelectorAll("button")].some(b => /^\s*(yes|ok|confirm)\s*$/i.test(b.textContent) && b.offsetParent)); // the "are you sure?" box
     await dbg(page, `pearl-remove-${code}`);
     await confirmBox(page);
   },
@@ -212,9 +214,16 @@ async function addComment(page, text) {
   await page.locator("#modalAddComment a, #modalAddComment button").filter({ hasText: /^\s*Add\s*$/i }).click();
   await page.waitForTimeout(1000);
   await page.locator("#modalComments a:visible, #modalComments button:visible").filter({ hasText: /^\s*OK\s*$/i }).click();
-  await page.waitForTimeout(1000);
+  await soon(page, 1000, text => document.querySelector("#commentHolder")?.value.includes(text), text);
   if (!(await page.locator("#commentHolder").inputValue()).includes(text)) throw Object.assign(new Error(`The delivery comment "${text}" did not go into Pearl's box — nothing ordered`), { why: { note: { limit: 30, kept: "" } } });
 }
+
+// Instead of a fixed pause: go on as soon as the thing is on the page, and never wait longer than the pause that stood here before
+// (so a page is read no earlier than something present, and no later than it used to be).
+const soon = (page, ms, fn, arg) => page.waitForFunction(fn, arg, { timeout: ms }).catch(() => {});
+// the cart has drawn: as many lines as the number in the header, each with its amount. An empty cart has no such number — it waits the full old pause.
+const cartShown = page => soon(page, 1500, () => { const n = Number(document.querySelector("#itemCount")?.textContent), rows = [...document.querySelectorAll('ul[id^="cartitem_"]')];
+  return n > 0 && rows.length === n && rows.every(r => r.querySelector("input.cartWidth")?.value) && !document.querySelector(".blockUI"); });
 
 // after login Pearl shows notices (alcohol warning, cut-off time, notice board, specials)
 async function closePopups(page) {
