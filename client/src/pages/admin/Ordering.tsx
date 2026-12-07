@@ -26,7 +26,7 @@ type Item = {
   termWeekly: number | null; holidayWeekly: number | null; hintTerm: number | null; hintHoliday: number | null;
   stock: number | null; stockAt: string | null; stockBy: string | null;
 };
-export type SupplierBlock = { /** the standing order is used with this supplier (off = no section, nothing filled) */ standingOn?: boolean; /** send ahead: baskets held for later delivery days, and the delivery day of a held basket that is now the current one */ laterDays?: Array<{ day: string; items: number; sendOn: string }>; heldDay?: string | null; supplierId: string; supplierName: string; shortName?: string | null; about?: string | null; prevFromCrew?: boolean; lastCrewOrder?: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; nextOnly?: boolean; cutoff?: string | null; /** basket stage 2: reminder / automatic send (Sydney "HH:MM"), whether Crew itself can send this supplier's order, and whether a placed order can be cancelled */ remindAt?: string | null; autoAt?: string | null; autoOn?: boolean; noCancel?: boolean; canAuto?: boolean; prevOrderDate: string | null; items: Item[] };
+export type SupplierBlock = { /** the standing order is used with this supplier (off = no section, nothing filled) */ standingOn?: boolean; /** send ahead: baskets held for later delivery days, and the delivery day of a held basket that is now the current one */ laterDays?: Array<{ day: string; items: number; sendOn: string }>; heldDay?: string | null; supplierId: string; supplierName: string; shortName?: string | null; about?: string | null; prevFromCrew?: boolean; lastCrewOrder?: string | null; /** an order to this supplier has gone today: the time, "HH:MM" */ orderedToday?: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; nextOnly?: boolean; cutoff?: string | null; /** basket stage 2: reminder / automatic send (Sydney "HH:MM"), whether Crew itself can send this supplier's order, and whether a placed order can be cancelled */ remindAt?: string | null; autoAt?: string | null; autoOn?: boolean; noCancel?: boolean; canAuto?: boolean; prevOrderDate: string | null; items: Item[] };
 type Check = "pending" | "match" | "diff" | "no_items" | "unmatched";
 type CheckLine = { name: string; nick?: string | null; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null; productId?: string; fill?: number | null };
 export type SentOrder = { byWeight?: boolean; placedAt?: string | null; deliverOn?: string | null; stop?: OrderStop | null; /** the owner recorded that the supplier moved the delivery day; was = the day their site gave */ deliveryChange?: { was: string | null; by: string; at: string } | null; id: string; supplierId: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "placing" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot" | "sms"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null; supplierOrderNo: string | null; supplierDelivery: string | null; supplierTotal?: number | null; crewEstimate?: number | null; placedShot: string | null;
@@ -60,7 +60,7 @@ const toSupplier = (it: { unit: string | null; staffPer: number | null; orderUni
 const T = {
   ko: {
     pickStore: "매장 선택", term: "학기 중", holiday: "방학", weekIs: (h: boolean) => `이번 주는 ${h ? "방학" : "학기 중"} — ${h ? "방학" : "학기"} 사용량으로 계산합니다`,
-    modes: { order: "주문", usage: "설정" } as Record<Mode, string>, stockMode: "재고", orderToday: "오늘 주문",
+    modes: { order: "주문", usage: "설정" } as Record<Mode, string>, stockMode: "재고", orderToday: "오늘 주문", ordered: (at: string) => `주문함 ${at}`,
     loading: "불러오는 중…", empty: "이 매장 인보이스에서 읽은 상품이 없습니다.", noneSet: "아직 주당 사용량을 정한 상품이 없습니다. '주당 사용량'에서 먼저 정하세요.",
     countHelp: "남은 양을 인보이스 단위(박스, 병 등)로 넣으세요. 넣는 즉시 저장됩니다.",
     counted: (when: string, who: string | null) => `${when}${who ? ` · ${who}` : ""} 셈`, notCounted: "아직 안 셈",
@@ -107,7 +107,7 @@ const T = {
     noItemsHelp: "이 공급처 인보이스는 품목을 읽지 못해 합계만 있습니다.", pendingHelp: "주문 후 7일 안에 이 공급처 인보이스가 들어오면 자동으로 짝을 짓습니다.",
   },
   en: {
-    pickStore: "Store", orderToday: "Order today", stockMode: "Stock", term: "School term", holiday: "Holidays", weekIs: (h: boolean) => `This week: ${h ? "school holidays" : "school term"}`,
+    pickStore: "Store", orderToday: "Order today", ordered: (at: string) => `Ordered ${at}`, stockMode: "Stock", term: "School term", holiday: "Holidays", weekIs: (h: boolean) => `This week: ${h ? "school holidays" : "school term"}`,
     modes: { order: "Order", usage: "Settings" } as Record<Mode, string>,
     loading: "Loading…", empty: "No items for this store yet.", noneSet: "No weekly usage set yet. Set it under 'Weekly usage' first.",
     countHelp: "Enter what's left, in the invoice unit (cartons, bottles…). Saved straight away.",
@@ -694,7 +694,9 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, openAt }:
     // ordered (or delivered) six days a week or more = an every-day supplier: always on top, no "Order today" badge
     const everyDay = everyDaySupplier;
     const dueToday = (b: SupplierBlock) => !everyDay(b) && b.placeDays.includes(today);
-    const groups: Array<[string, SupplierBlock[]]> = [[m.everyDay, blocks.filter(everyDay)], [t.orderToday, blocks.filter(dueToday)], [m.others, blocks.filter(b => !everyDay(b) && !dueToday(b))]];
+    // today's order has gone: the card stays where it was (no jumping about), below the ones still to send, with a quiet green tag
+    const doneLast = (list: SupplierBlock[]) => [...list.filter(b => !b.orderedToday), ...list.filter(b => b.orderedToday)];
+    const groups: Array<[string, SupplierBlock[]]> = [[m.everyDay, blocks.filter(everyDay)], [t.orderToday, doneLast(blocks.filter(dueToday))], [m.others, blocks.filter(b => !everyDay(b) && !dueToday(b))]];
     const season = sheet ? (holiday ? t.holiday : t.term) : "";
     const need = storeId && perms.canOrder && sheet ? <NeedsAction storeId={storeId} lang={lang} robotSeenAt={sheet.robotSeenAt} isAdmin={isAdmin} /> : null;
     const round = "flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#f2f2f2] text-[#222222] transition-transform active:scale-95 motion-reduce:transition-none";
@@ -1079,11 +1081,12 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, openAt }:
                       <SupplierMark id={b.supplierId} name={shown(b)} />
                       <span className="min-w-0 flex-1">
                         <span className="block text-[16px] font-semibold leading-snug">{shown(b)}</span>
-                        <span className="block text-[13px] text-[#6a6a6a]">{(last => (b.about ? `${b.about} · ${last[0].toLowerCase()}${last.slice(1)}` : last))(b.lastCrewOrder ? t.lastOrder(fmtDay(b.lastCrewOrder)) : b.prevOrderDate ? m.lastInv(fmtDay(b.prevOrderDate)) : t.noOrderYet)}</span>
+                        <span className="block text-[13px] text-[#6a6a6a]">{b.orderedToday ? b.about /* the tag already says when: "last order 7 Dec" beside it only squeezed the card */ : (last => (b.about ? `${b.about} · ${last[0].toLowerCase()}${last.slice(1)}` : last))(b.lastCrewOrder ? t.lastOrder(fmtDay(b.lastCrewOrder)) : b.prevOrderDate ? m.lastInv(fmtDay(b.prevOrderDate)) : t.noOrderYet)}</span>
                         {(n => n > 0 && <span className="mt-0.5 flex items-start gap-1 text-[13px] font-medium text-[#6a6a6a]" data-testid={`text-basket-count-${b.supplierId}`}><ShoppingBasket className="mt-[3px] h-3.5 w-3.5 shrink-0" />{[(d => d && dayLabel(d))(curDay(b)), t.items(n), autoOf(b) ? t.sendsAtShort(clockLabel(autoOf(b)!)) : t.notSent].filter(Boolean).join(" · ")}</span>)(b.items.filter(i => i.basket).length)}
                         {(b.laterDays ?? []).map(l => <span key={l.day} className="mt-0.5 flex items-start gap-1 text-[13px] font-medium" style={{ color: LATER }} data-testid={`text-later-${b.supplierId}-${l.day}`}><CalendarClock className="mt-[3px] h-3.5 w-3.5 shrink-0" />{[dayLabel(l.day), t.items(l.items), t.savedLater].join(" · ")}</span>)}
                       </span>
-                      {dueToday(b) && <span className="shrink-0 rounded-full bg-[#ef4444]/10 px-2.5 py-1 text-[12px] font-semibold text-[#ef4444]">{t.orderToday}</span>}
+                      {b.orderedToday ? <span className="flex shrink-0 items-center gap-1 rounded-full bg-[#15803d]/10 px-2.5 py-1 text-[12px] font-semibold text-[#15803d]" data-testid={`tag-ordered-${b.supplierId}`}><Check className="h-3.5 w-3.5" strokeWidth={2.5} />{t.ordered(clockLabel(b.orderedToday))}</span>
+                        : dueToday(b) && <span className="shrink-0 rounded-full bg-[#ef4444]/10 px-2.5 py-1 text-[12px] font-semibold text-[#ef4444]" data-testid={`tag-order-today-${b.supplierId}`}>{t.orderToday}</span>}
                       <ChevronRight className="h-5 w-5 shrink-0 text-[#b0b0b0]" />
                     </button>
                   ))}
@@ -1155,7 +1158,8 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, openAt }:
             <button key={b.supplierId} onClick={() => { setSupplierPick(b.supplierId); setMode("order"); }} data-testid={`button-ordering-supplier-${b.supplierId}`}
               className="rounded-md border px-4 py-3 text-left hover:bg-muted/40">
               <p className="flex items-center justify-between gap-2 font-medium leading-snug">{b.supplierName}
-                {b.placeDays.includes(today) && <span className="shrink-0 rounded bg-primary px-1.5 py-0.5 text-[11px] font-medium text-primary-foreground">{t.orderToday}</span>}
+                {b.orderedToday ? <span className="shrink-0 rounded bg-[#15803d]/10 px-1.5 py-0.5 text-[11px] font-medium text-[#15803d]">{t.ordered(clockLabel(b.orderedToday))}</span>
+                  : b.placeDays.includes(today) && <span className="shrink-0 rounded bg-primary px-1.5 py-0.5 text-[11px] font-medium text-primary-foreground">{t.orderToday}</span>}
               </p>
               <p className="text-xs text-muted-foreground">{b.prevOrderDate
                 ? t.lastOrder(fmtDay(b.prevOrderDate))

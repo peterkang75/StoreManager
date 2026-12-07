@@ -460,6 +460,7 @@ All tables use `varchar` UUID primary keys (`gen_random_uuid()`).
     - [x] Cash & close 새 단장(주간 목록·현금 상태 꼬리표·하루 화면) + 직원 마감 화면 한 화면 + 이름 교정 + 하루 두 번 마감 중복 합산 고침(가장 나중 것만 셈) (12-07). 규칙은 docs/rooms/order-screen.md 74번.
     - [x] 아이폰 홈 화면 앱 머리 줄 흐림(iOS 26 시스템 흐림): 맨 위 고정 띠로 고침, 사장님 아이폰 확인(12-07). 비교 화면 삭제, 종 숫자 잘림 고침, 주된 추가 버튼은 머리 줄 안으로(Products, Automation Rules). 규칙은 docs/rooms/order-screen.md 75번.
     - [x] 휴대폰은 휴대폰 앱 안에(12-07): 뒤로 가기가 컴퓨터 대시보드로 안 나감, 휴대폰용 화면만 열림(목록 shared/phonePages.ts), 아래 메뉴 모든 화면, 뒤로·밀기로 창과 안쪽 화면 닫힘. 규칙은 docs/rooms/order-screen.md 76번. 남은 것: 실제 아이폰에서 가장자리 밀기 확인, 안 되면 작은 손가락 동작 추가. 휴대폰에서 못 여는 화면(Dashboard·Suppliers·Invoices·Notices·Store settings·Payroll 등)은 휴대폰 화면을 만들면 목록에 한 줄 추가.
+    - [x] 주문 고르기: 오늘 주문한 공급처는 빨간 "Order today" 대신 초록 "Ordered 2:19 pm" (12-07). 규칙은 docs/rooms/order-screen.md 77번.
     - 문자 길이: 물품 3개 + 링크 ≈ 270자(2통 분량), 7개 ≈ 400자(3통 분량). 링크 유무로는 거의 차이 없음.
     - [ ] 매장 자체 연락처(전화·메일) 칸은 Crew에 없음 — 링크 없는 문자 글은 매장 이름만 댐. 필요하면 사장님 결정 후 칸 추가.
     - [ ] 미정(사장님 결정 대기): 거래처 답장이 어디로 갈지(지금은 보내는 메일함 `SMTP_USER`으로 감, Reply-To 안 건드림) / 문자 답장은 Crew가 아직 못 읽음 — 문자 글에도 "reply here"가 들어가므로 주의.

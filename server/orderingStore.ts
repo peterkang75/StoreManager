@@ -156,21 +156,22 @@ export async function orderingSheet(storeId: string) {
   const prevCrew: any[] = ((await db.execute(sql`
     WITH o AS (
       SELECT DISTINCT ON (supplier_id) id, supplier_id,
-             ((coalesce(sent_at, created_at) AT TIME ZONE 'UTC') AT TIME ZONE 'Australia/Sydney')::date::text AS day
+             ((coalesce(sent_at, created_at) AT TIME ZONE 'UTC') AT TIME ZONE 'Australia/Sydney')::date::text AS day,
+             to_char((coalesce(sent_at, created_at) AT TIME ZONE 'UTC') AT TIME ZONE 'Australia/Sydney', 'HH24:MI') AS hm
       FROM purchase_orders WHERE store_id = ${storeId} AND status = 'sent'
       ORDER BY supplier_id, coalesce(sent_at, created_at) DESC)
-    SELECT o.supplier_id, l.product_id, o.day, sum(l.qty) AS qty FROM o JOIN purchase_order_lines l ON l.order_id = o.id
-    WHERE l.product_id IS NOT NULL GROUP BY 1, 2, 3`)) as any).rows;
+    SELECT o.supplier_id, l.product_id, o.day, o.hm, sum(l.qty) AS qty FROM o JOIN purchase_order_lines l ON l.order_id = o.id
+    WHERE l.product_id IS NOT NULL GROUP BY 1, 2, 3, 4`)) as any).rows;
   // gap between orders: the set value, else the usual gap seen on invoices, else a week;
   // the order covers the days to the next delivery (when delivery days are set) plus that gap
   const todayDow = new Date(`${sydneyToday()}T00:00:00Z`).getUTCDay();
   const gapFor = (supplierId: string) => Math.max(1, Math.round((cover.get(supplierId) ?? autoCover.get(supplierId) ?? 1) * 7));
   const coverFor = (supplierId: string) => coverDays(todayDow, orderDays.get(supplierId) ?? [], gapFor(supplierId)) / 7;
 
-  type Prev = { day: string; qty: Map<string, number>; fromCrew?: boolean };
+  type Prev = { day: string; hm?: string; qty: Map<string, number>; fromCrew?: boolean };
   const bySupplier = (rows: any[]) => {
     const m = new Map<string, Prev>();
-    for (const r of rows) (m.get(r.supplier_id) ?? m.set(r.supplier_id, { day: r.day, qty: new Map() }).get(r.supplier_id)!).qty.set(r.product_id, Number(r.qty));
+    for (const r of rows) (m.get(r.supplier_id) ?? m.set(r.supplier_id, { day: r.day, hm: r.hm, qty: new Map() }).get(r.supplier_id)!).qty.set(r.product_id, Number(r.qty));
     return m;
   };
   const inv = bySupplier(prevInvoice), crew = bySupplier(prevCrew);
@@ -180,7 +181,7 @@ export async function orderingSheet(storeId: string) {
     return b && (!a || b.day >= a.day) ? b : a;
   };
 
-  const suppliers = new Map<string, { standingOn: boolean; supplierId: string; supplierName: string; shortName: string | null; about: string | null; prevFromCrew: boolean; lastCrewOrder: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; nextOnly: boolean; cutoff: string | null; remindAt: string | null; autoAt: string | null; autoOn: boolean; noCancel: boolean; canAuto: boolean; prevOrderDate: string | null; items: any[] }>();
+  const suppliers = new Map<string, { standingOn: boolean; supplierId: string; supplierName: string; shortName: string | null; about: string | null; prevFromCrew: boolean; lastCrewOrder: string | null; orderedToday: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; nextOnly: boolean; cutoff: string | null; remindAt: string | null; autoAt: string | null; autoOn: boolean; noCancel: boolean; canAuto: boolean; prevOrderDate: string | null; items: any[] }>();
   for (const r of rows) {
     const sup = suppliers.get(r.supplier_id) ?? suppliers.set(r.supplier_id, { supplierId: r.supplier_id, supplierName: r.supplier_name, shortName: r.short_name ?? null, about: r.tagline ?? null, orderEmail: (how.get(r.supplier_id)?.order_method === "email" && how.get(r.supplier_id)?.order_target) || r.order_email || null, coverWeeks: coverFor(r.supplier_id), gapDays: gapFor(r.supplier_id), coverAuto: !cover.has(r.supplier_id) && autoCover.has(r.supplier_id),
       orderDays: orderDays.get(r.supplier_id) ?? [], placeDays: (how.get(r.supplier_id)?.place_days ?? []).map(Number),
@@ -196,7 +197,9 @@ export async function orderingSheet(storeId: string) {
       nextOnly: !!how.get(r.supplier_id)?.next_only, cutoff: how.get(r.supplier_id)?.cutoff ?? null, // the delivery day cannot be chosen: the sheet says when the order arrives
       minOrder: numOrNull(how.get(r.supplier_id)?.min_order), freightBelow: numOrNull(how.get(r.supplier_id)?.freight_below), freightFee: numOrNull(how.get(r.supplier_id)?.freight_fee), accountNo: how.get(r.supplier_id)?.account_no ?? null, whatsappLink: how.get(r.supplier_id)?.whatsapp_link ?? null,
       // prevOrderDate is the day of the record "last N" comes from: an order sent from Crew (prevFromCrew) or else an invoice — an invoice day is not an order day
-      prevOrderDate: prevOf(r.supplier_id)?.day ?? null, prevFromCrew: !!prevOf(r.supplier_id)?.fromCrew, lastCrewOrder: crew.get(r.supplier_id)?.day ?? null, items: [] }).get(r.supplier_id)!;
+      prevOrderDate: prevOf(r.supplier_id)?.day ?? null, prevFromCrew: !!prevOf(r.supplier_id)?.fromCrew, lastCrewOrder: crew.get(r.supplier_id)?.day ?? null,
+      // an order has gone today (any way of sending; status sent — not failed, cancelled or still on its way): the time it went, Sydney "HH:MM"
+      orderedToday: crew.get(r.supplier_id)?.day === sydneyToday() ? crew.get(r.supplier_id)!.hm ?? null : null, items: [] }).get(r.supplier_id)!;
     const conv = convOf(r);
     const staff = !!conv.staffPer; // staff count in their own unit (e.g. fillets); invoices are converted to it
     const unit = staff ? conv.staffUnit : r.last_unit ?? r.unit;
