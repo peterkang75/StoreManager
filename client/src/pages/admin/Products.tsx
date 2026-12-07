@@ -1,6 +1,6 @@
 // Products (owner approved the mockup data/mockups/products.png, 2026-12-07): phone first, English.
 // List = name, supplier and price only; one product = price first, the rest folded; compare = one card per group.
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { onOrderList } from "@shared/orderQty";
 import { useQuery } from "@tanstack/react-query";
 import { Line, LineChart, YAxis } from "recharts";
@@ -20,7 +20,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { AlertCircle, ChevronDown, ChevronLeft, ChevronRight, Image as ImageIcon, Loader2, MoreHorizontal, Plus, RotateCcw, Search, SlidersHorizontal, Star, TrendingDown, TrendingUp } from "lucide-react";
+import { AlertCircle, Camera, ChevronDown, ChevronLeft, ChevronRight, Image as ImageIcon, Loader2, MoreHorizontal, Plus, RotateCcw, Search, SlidersHorizontal, Star, TrendingDown, TrendingUp } from "lucide-react";
 import type { Store, Supplier } from "@shared/schema";
 import { formatPack, type Pack } from "@shared/packSize";
 
@@ -76,6 +76,52 @@ function Change({ last, prev, long }: { last: number | null; prev: number | null
     <span className={`inline-flex items-center gap-[3px] ${up ? "text-[#b45309]" : "text-[#15803d]"}`} title={`Was ${aud(prev)}, now ${aud(last)}`} aria-label={`${up ? "up" : "down"} ${+Math.abs(p).toFixed(1)}% from ${aud(prev)}`}>
       <Icon className="h-3.5 w-3.5" aria-hidden />{+Math.abs(p).toFixed(1)}%{long ? " vs the price before" : ""}
     </span>
+  );
+}
+
+/** The phone's back button / edge swipe closes the open sheet or photo instead of leaving the page (the installed app has no other way out). */
+function useBackCloses(onClose: () => void) {
+  const close = useRef(onClose); close.current = onClose;
+  useEffect(() => {
+    const level = Number(window.history.state?.crewOverlay ?? 0) + 1; // nested: only the top one closes
+    window.history.pushState({ ...(window.history.state ?? {}), crewOverlay: level }, "");
+    let popped = false;
+    const onPop = () => { if (Number(window.history.state?.crewOverlay ?? 0) < level) { popped = true; close.current(); } };
+    window.addEventListener("popstate", onPop);
+    return () => { window.removeEventListener("popstate", onPop); if (!popped) window.history.back(); };
+  }, []);
+}
+
+// shortcut: a copy of shrinkPhoto in Ordering.tsx (not exported, and that file belongs to another room right now); move both to one lib file when it is free
+/** Phone photos are 3-5 MB: shrink to 1200 px JPEG before upload. */
+async function shrinkPhoto(file: File): Promise<Blob> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    await new Promise((ok, bad) => { img.onload = ok; img.onerror = bad; img.src = url; });
+    const k = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
+    return await new Promise<Blob>((ok, bad) => c.toBlob(b => (b ? ok(b) : bad(new Error("Could not read photo"))), "image/jpeg", 0.82));
+  } catch { return file; } // odd formats upload as-is; the server rejects what it cannot take
+  finally { URL.revokeObjectURL(url); }
+}
+
+/** The photo, big, inside the app: X, tap outside, Esc and the phone's back all close it. */
+function PhotoView({ url, name, busy, onChange, onClose }: { url: string; name: string; busy: boolean; onChange: () => void; onClose: () => void }) {
+  useBackCloses(onClose);
+  return (
+    <Dialog open onOpenChange={o => { if (!o) onClose(); }}>
+      <DialogContent className="max-w-lg" data-testid="dialog-product-photo">
+        <DialogHeader><DialogTitle>{name}</DialogTitle></DialogHeader>
+        <img src={url} alt={name} className="max-h-[60vh] w-full rounded-md object-contain" />
+        <DialogFooter className="gap-2">
+          <Button variant="outline" onClick={onClose} data-testid="button-photo-close">Close</Button>
+          <Button onClick={onChange} disabled={busy} data-testid="button-photo-replace">{busy ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Camera className="mr-1.5 h-4 w-4" />}Change photo</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -314,6 +360,24 @@ function ProductView({ row, storeId, storeName, onClose }: { row: ProductRow; st
   const [price, setPrice] = useState(""); const [date, setDate] = useState(""); const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [allHistory, setAllHistory] = useState(false);
+  useBackCloses(onClose);
+  const [viewPhoto, setViewPhoto] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const photoInput = useRef<HTMLInputElement>(null);
+  // same upload the order screen uses (POST /api/ordering/:storeId/photo)
+  const uploadPhoto = async (file: File) => {
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append("productId", id);
+      fd.append("file", await shrinkPhoto(file), "photo.jpg");
+      const r = await fetch(`/api/ordering/${storeId}/photo`, { method: "POST", body: fd, credentials: "include" });
+      if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? r.statusText);
+      await invalidateProducts(); queryClient.invalidateQueries({ predicate: q => String(q.queryKey[0]).startsWith("/api/ordering") });
+      setViewPhoto(false); toast({ title: "Photo saved" });
+    } catch (e) { fail(toast, "The photo was not saved")(e); }
+    finally { setUploading(false); }
+  };
   // staff unit ≠ supplier unit ≠ invoice unit (e.g. salmon: Fillet / Fish / kg)
   const [sku, setSku] = useState(row.sku ?? "");
   const [staffUnit, setStaffUnit] = useState(row.conv.staffUnit ?? "");
@@ -364,10 +428,18 @@ function ProductView({ row, storeId, storeName, onClose }: { row: ProductRow; st
         <div className="flex-1 px-[22px] pb-6 pt-7">
           <button type="button" onClick={onClose} className="mb-3.5 flex items-center gap-1 text-[15px] text-[#6a6a6a]" data-testid="button-product-back"><ChevronLeft className="h-[18px] w-[18px]" strokeWidth={2} />Products</button>
           <div className="flex items-center gap-3.5">
-            {row.photoUrl ? <a href={row.photoUrl} target="_blank" rel="noreferrer" aria-label="Open the photo"><Pic url={row.photoUrl} big /></a> : <Pic url={null} big />}
+            <button type="button" className="relative shrink-0" disabled={uploading} aria-label={row.photoUrl ? "Look at the photo" : "Add a photo"} onClick={() => row.photoUrl ? setViewPhoto(true) : photoInput.current?.click()} data-testid="button-product-photo">
+              <Pic url={row.photoUrl} big />
+              {uploading && <span className="absolute inset-0 grid place-items-center rounded-[18px] bg-white/70"><Loader2 className="h-5 w-5 animate-spin text-[#222222]" /></span>}
+            </button>
             <div className="min-w-0">
               <SheetTitle className="text-[20px] font-bold tracking-tight text-[#222222]">{shownName(row)}</SheetTitle>
               <SheetDescription className="mt-0.5 text-[14px] text-[#6a6a6a]">{[row.supplierShort, row.pack && `${packText(row.pack)} each`].filter(Boolean).join(" · ")}</SheetDescription>
+              <button type="button" disabled={uploading || !storeId} onClick={() => photoInput.current?.click()} className="mt-1.5 flex items-center gap-1.5 text-[13.5px] font-semibold text-[#222222] underline underline-offset-2 disabled:opacity-50" data-testid="button-product-photo-change">
+                <Camera className="h-4 w-4" aria-hidden />{uploading ? "Saving the photo…" : row.photoUrl ? "Change photo" : "Add photo"}
+              </button>
+              <input ref={photoInput} type="file" accept="image/*" className="hidden" data-testid="input-product-photo"
+                onChange={e => { const f = e.target.files?.[0]; e.target.value = ""; if (f) uploadPhoto(f); }} />
             </div>
           </div>
 
@@ -411,7 +483,7 @@ function ProductView({ row, storeId, storeName, onClose }: { row: ProductRow; st
                   </p>
                 </div>
               </div>
-              <p className="text-[12px] text-[#6a6a6a]">{[row.source === "manual" && "Added by hand.", !row.photoUrl && "No photo yet — add one on the order screen (tap the camera box beside the item)."].filter(Boolean).join(" ")}</p>
+              {row.source === "manual" && <p className="text-[12px] text-[#6a6a6a]">Added by hand.</p>}
             </Fold>
 
             <Fold value="staff" title="How staff order it" summary={row.conv.staffPer ? `In ${row.conv.staffUnit || "staff units"} · 1 ${supplierUnit} = ${row.conv.staffPer} ${row.conv.staffUnit ?? ""}`.trim() : "Same unit as the invoice"}>
@@ -481,6 +553,7 @@ function ProductView({ row, storeId, storeName, onClose }: { row: ProductRow; st
             : <button type="button" disabled={busy} onClick={onClose} className="h-[52px] w-full rounded-full bg-[#f1f1f1] text-[16.5px] font-semibold text-[#222222]" data-testid="button-product-done">Done</button>}
         </div>
       </SheetContent>
+      {viewPhoto && row.photoUrl && <PhotoView url={row.photoUrl} name={shownName(row)} busy={uploading} onChange={() => photoInput.current?.click()} onClose={() => setViewPhoto(false)} />}
     </Sheet>
   );
 }
