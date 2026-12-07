@@ -24,7 +24,7 @@ assert.ok(ruleSay(KIND.roster_out, KIND.roster_out.def).rest.includes("sees it i
 assert.ok(ruleSay(KIND.shift_changed, KIND.shift_changed.def).rest.includes("gets the text straight away"));
 assert.ok(!KIND.not_clocked_in.live && KIND.not_clocked_in.why);
 // what is still grey says why, and nothing grey can be saved or fire
-assert.deepEqual(KINDS.filter(k => !k.live).map(k => k.key), ["not_clocked_in", "not_clocked_out", "payslip_ready", "candidate_new", "interview_tomorrow"]);
+assert.deepEqual(KINDS.filter(k => !k.live).map(k => k.key), ["not_clocked_in", "not_clocked_out", "payslip_ready", "interview_tomorrow"]);
 for (const k of KINDS.filter(k => !k.live)) assert.ok(k.why && k.why !== "not built yet" && !k.def.on, k.key);
 const say = ruleSay(KIND.order_stopped, KIND.order_stopped.def);
 assert.equal(say.who, "Senders and the owner");

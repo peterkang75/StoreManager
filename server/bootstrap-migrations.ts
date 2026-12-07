@@ -19,6 +19,9 @@ const STATEMENTS: string[] = [
   `ALTER TABLE candidates ADD COLUMN IF NOT EXISTS availability_commitment text`,
   `ALTER TABLE candidates ADD COLUMN IF NOT EXISTS visa_expiry_month text`,
   `ALTER TABLE employees ADD COLUMN IF NOT EXISTS candidate_id varchar REFERENCES candidates(id)`,
+  // hiring (2026-12-07): when "Hire" was pressed and for which store — read by server/hiring.ts only, not in the drizzle schema
+  `ALTER TABLE candidates ADD COLUMN IF NOT EXISTS hired_at timestamptz`,
+  `ALTER TABLE candidates ADD COLUMN IF NOT EXISTS hire_store_id varchar`,
 
   // Per-day per-store sales ledger (POSnet imports + future integrations)
   `CREATE TABLE IF NOT EXISTS daily_sales (

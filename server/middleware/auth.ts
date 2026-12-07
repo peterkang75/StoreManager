@@ -140,7 +140,7 @@ export function apiToRouteKey(apiPath: string): string | "ADMIN_ONLY" | "EMPLOYE
 
   // Operations & people
   if (apiPath.startsWith("/api/employees") || apiPath.startsWith("/api/employee-store-assignments")) return "/admin/employees";
-  if (apiPath.startsWith("/api/candidates")) return "/admin/candidates";
+  if (apiPath.startsWith("/api/candidates") || apiPath.startsWith("/api/hiring")) return "/admin/candidates"; // hiring: whoever may open Candidates; the welcome-text settings check for the owner themselves
   if (apiPath.startsWith("/api/rosters") || apiPath.startsWith("/api/roster-periods") || apiPath.startsWith("/api/shift-presets") || apiPath.startsWith("/api/preset-buttons") || apiPath.startsWith("/api/shifts")) return "/admin/rosters";
   if (apiPath.startsWith("/api/timesheets") || apiPath.startsWith("/api/time-logs") || apiPath.startsWith("/api/attendance")) return "/admin/timesheets";
   if (apiPath.startsWith("/api/admin/approvals")) return "/admin/approvals";

@@ -68,6 +68,7 @@ function clampGstRate(value: number): number {
 import multer from "multer";
 import crypto from "crypto";
 import { sendSms, smsConfigured, checkSmsKey, quietHours, CREW_SMS_NUMBER } from "./sms";
+import { registerHiring, hireStore, formFilled, officeFor } from "./hiring";
 import path from "path";
 import fs from "fs";
 import bcrypt from "bcryptjs";
@@ -390,6 +391,8 @@ export async function registerRoutes(
     }
   });
 
+  registerHiring(app); // /api/hiring/*: the candidates list with where each one is, hire + text, welcome text, delete (server/hiring.ts)
+
   app.get("/api/candidates", async (req: Request, res: Response) => {
     try {
       const candidates = await storage.getCandidates();
@@ -542,8 +545,10 @@ export async function registerRoutes(
       }
 
       const stores = await storage.getStores();
-
-      res.json({ candidate, stores });
+      // Only what the interview and the joining form share travels to the form. What was noted at the interview for
+      // the owner (experience, availability, pay talked about, memo) is never sent to the new starter's phone.
+      const { name, phone, dob, birthYear, gender, nationality, visaType, visaExpiry, visaExpiryMonth } = candidate;
+      res.json({ candidate: { name, phone, dob, birthYear, gender, nationality, visaType, visaExpiry, visaExpiryMonth }, stores, store: await hireStore(candidate.id), office: await officeFor(req, candidate) });
     } catch (error) {
       console.error("Error fetching onboarding data:", error);
       res.status(500).json({ error: "Failed to fetch onboarding data" });
@@ -599,6 +604,7 @@ export async function registerRoutes(
         storeId: req.body.storeId || null,
         fixedAmount: req.body.fixedAmount || null,
         tfn: req.body.tfn || null,
+        accountName: req.body.accountName || null, // was posted by the form and never saved
         bsb: req.body.bsb || null,
         accountNo: req.body.accountNo || null,
         superCompany: req.body.superCompany || null,
@@ -636,6 +642,9 @@ export async function registerRoutes(
       }
 
       await storage.markOnboardingTokenUsed(token, employee.id);
+      // tell the owner (and whoever the store's rule names); the store is the one they were hired for, else the one they chose
+      const told = (await hireStore(onboardingToken.candidateId))?.id ?? employee.storeId;
+      if (told) void formFilled(told, onboardingToken.candidateId);
 
       res.status(201).json(employee);
     } catch (error) {
