@@ -1,910 +1,218 @@
-import { useState, useRef } from "react";
-import { useQuery, useMutation } from "@tanstack/react-query";
+// The joining form a new starter fills in from the link in their hire text (owner, 2026-12-07; mockup
+// data/mockups/join-form.png). One page, no steps: every field the old form had, packed — the label inside the field,
+// two or three short fields a row, chips that jump to a section and say how many are still to fill there, and a bottom
+// bar that goes to the next empty required field. What is required is the admin's own setting (Employees → required
+// fields), plus first and last name. What the interview already knows about the person arrives filled in; what was
+// said about pay or noted about them at the interview is never sent to this page (server/routes.ts).
+import { useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useRoute } from "wouter";
-import { MobileLayout } from "@/components/layouts/MobileLayout";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  CheckCircle2,
-  Loader2,
-  AlertCircle,
-  Camera,
-  FileText,
-  PenTool,
-  X,
-  Upload,
-  Smartphone,
-  Clock,
-  Megaphone,
-  DollarSign
-} from "lucide-react";
+import { Camera, Check, ChevronDown, CircleAlert, CircleCheck, Clock, FileText, Loader2, PenLine, Smartphone, type LucideIcon } from "lucide-react";
+import { AppHeader } from "@/components/AppHeader";
+import { PickBox, TextBox } from "@/components/BoxField";
 import { useToast } from "@/hooks/use-toast";
-import type { Candidate, Store, InsertEmployee } from "@shared/schema";
+import { GENDERS, VISAS } from "@/pages/mobile/Interview";
+import { OfficeOnly, type Office } from "@/components/OfficeOnly";
 
-interface OnboardingData {
-  candidate: Candidate;
-  stores: Store[];
-}
+type Known = { name: string; phone: string | null; dob: string | null; gender: string | null; visaType: string | null; visaExpiry: string | null };
+type Data = { candidate: Known; stores: { id: string; name: string; active?: boolean }[]; store: { id: string; name: string } | null; office: Office | null };
+type Field = { name: string; label: string; span: 2 | 3 | 4 | 6; type?: string; mode?: "numeric" | "tel" | "email" | "decimal"; ph?: string; options?: readonly (readonly [string, string])[] };
+const pairs = (...v: string[]) => v.map(x => [x, x] as const);
 
-function FileUploadArea({
-  label,
-  requiredMark,
-  icon: Icon,
-  file,
-  onFileChange,
-  accept,
-  testId,
-}: {
-  label: string;
-  requiredMark?: React.ReactNode;
-  icon: React.ElementType;
-  file: File | null;
-  onFileChange: (file: File | null) => void;
-  accept: string;
-  testId: string;
-}) {
-  const inputRef = useRef<HTMLInputElement>(null);
+const SECTIONS: { id: string; chip: string; title: string; fields: Field[] }[] = [
+  { id: "about", chip: "About", title: "About you", fields: [
+    { name: "firstName", label: "First name", span: 3 }, { name: "lastName", label: "Last name", span: 3 },
+    { name: "nickname", label: "Nickname", span: 3, ph: "What we call you" },
+    { name: "maritalStatus", label: "Marital status", span: 3, options: [["single", "Single"], ["married", "Married"], ["divorced", "Divorced"], ["widowed", "Widowed"]] },
+    { name: "phone", label: "Mobile", span: 3, type: "tel", mode: "tel" }, { name: "dob", label: "Date of birth", span: 3, type: "date" },
+    { name: "gender", label: "Gender", span: 2, options: GENDERS }, { name: "email", label: "Email", span: 4, type: "email", mode: "email" },
+  ] },
+  { id: "address", chip: "Address", title: "Address", fields: [
+    { name: "streetAddress", label: "Street address", span: 6, ph: "123 Main Street" },
+    { name: "streetAddress2", label: "Unit, apartment", span: 3 }, { name: "suburb", label: "Suburb", span: 3 },
+    { name: "state", label: "State", span: 3, options: pairs("NSW", "VIC", "QLD", "WA", "SA", "TAS", "ACT", "NT") }, { name: "postCode", label: "Post code", span: 3, mode: "numeric" },
+  ] },
+  { id: "visa", chip: "Visa", title: "Visa and contact", fields: [
+    { name: "visaType", label: "Visa type", span: 3, options: VISAS }, { name: "visaExpiry", label: "Visa expiry date", span: 3, type: "date" },
+    { name: "lineId", label: "LINE ID", span: 3 }, { name: "typeOfContact", label: "Contact type", span: 3, options: [["phone", "Phone"], ["email", "Email"], ["line", "LINE"]] },
+  ] },
+  { id: "job", chip: "Job", title: "Job", fields: [
+    { name: "rate", label: "Rate", span: 2, ph: "$25/hr" }, { name: "fixedAmount", label: "Fixed amount", span: 2 },
+    { name: "salaryType", label: "Salary type", span: 2, options: [["hourly", "Hourly"], ["salary", "Salary"], ["casual", "Casual"]] },
+    { name: "contractPosition", label: "Position", span: 2 }, { name: "fhc", label: "FHC", span: 2 }, { name: "annualLeave", label: "Annual leave", span: 2, ph: "20 days" },
+    { name: "storeId", label: "Assigned store", span: 6 },
+  ] },
+  { id: "bank", chip: "Bank", title: "Bank and tax", fields: [
+    { name: "accountName", label: "Account name", span: 6, ph: "Name on the bank account" },
+    { name: "bsb", label: "BSB", span: 2, mode: "numeric" }, { name: "accountNo", label: "Account number", span: 4, mode: "numeric" },
+    { name: "tfn", label: "Tax file number (TFN)", span: 6, mode: "numeric" },
+  ] },
+  { id: "super", chip: "Super", title: "Super", fields: [
+    { name: "superCompany", label: "Super company", span: 3 }, { name: "superMembershipNo", label: "Membership number", span: 3 },
+  ] },
+];
+// the three uploads, under the names the admin's required-field setting knows them by
+const FILES: { name: string; post: string; label: string; icon: LucideIcon; accept: string; testId: string }[] = [
+  { name: "selfieUrl", post: "selfie", label: "Selfie photo", icon: Camera, accept: "image/*", testId: "upload-selfie" },
+  { name: "passportUrl", post: "passport", label: "Passport cover", icon: FileText, accept: "image/*,.pdf", testId: "upload-passport" },
+  { name: "signature", post: "signature", label: "Signature", icon: PenLine, accept: "image/*", testId: "upload-signature" },
+];
+const TERMS: [string, string][] = [
+  ["Notice of Resignation", "Employees must provide notice of their resignation in accordance with the relevant Fair Work Award. If an employee over 18 years old fails to provide the required notice, the company reserves the right to deduct up to one week's wages from their final pay, strictly as permitted by the applicable Award."],
+  ["Return of Company Property", "Upon termination of employment, employees must return all company property in their possession, including but not limited to uniforms, hats, masks, and keys, in a clean and reasonable condition."],
+  ["Confidentiality", "Employees must keep all confidential information obtained during their employment strictly private. This includes, but is not limited to, financial data, sales figures, employee personal details, rosters, recipes, and supplier information."],
+  ["Zero Tolerance for Theft and Fraud", "The company has a strict zero-tolerance policy regarding theft, fraud, or the mishandling of company funds or property. Any such incidents will result in immediate termination of employment and will be reported to the police for legal action."],
+  ["Workplace Surveillance", "Employees are advised that the premises are equipped with continuous video and audio surveillance cameras for the purpose of health, safety, and crime deterrence. By signing this agreement, you acknowledge and consent to being monitored by these cameras while on the premises."],
+  ["Attendance and Rostering", "Employees are expected to arrive on time and follow their assigned roster. In the event of illness or an unavoidable emergency requiring a schedule change, the employee must notify the Store Manager directly by phone call as soon as practicably possible prior to the shift."],
+  ["Probationary Period", "All new employees are subject to a standard probation period. During this time, both the employer and employee may evaluate the working relationship. During the probation period, employment may be terminated by either party with the appropriate notice as per the relevant Fair Work Award."],
+];
+const SPAN = { 2: "col-span-2", 3: "col-span-3", 4: "col-span-4", 6: "col-span-6" } as const;
 
-  const handleClick = () => {
-    inputRef.current?.click();
-  };
-
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const selectedFile = e.target.files?.[0] ?? null;
-    onFileChange(selectedFile);
-  };
-
-  const handleRemove = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    onFileChange(null);
-    if (inputRef.current) {
-      inputRef.current.value = "";
-    }
-  };
-
+/** A plain full-page message: the link is used, has run out, or is not one of ours; and the thank-you. */
+function Plain({ icon: Icon, tone, title, children, testId }: { icon: LucideIcon; tone: string; title: string; children: React.ReactNode; testId: string }) {
   return (
-    <div className="space-y-2">
-      <Label>{label}{requiredMark}</Label>
-      <div
-        onClick={handleClick}
-        className="relative border-2 border-dashed rounded-lg p-6 text-center cursor-pointer hover:border-primary/50 transition-colors"
-        data-testid={testId}
-      >
-        <input
-          ref={inputRef}
-          type="file"
-          accept={accept}
-          onChange={handleChange}
-          className="hidden"
-        />
-        {file ? (
-          <div className="flex items-center justify-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center">
-              <CheckCircle2 className="w-5 h-5 text-green-600" />
-            </div>
-            <div className="text-left flex-1 min-w-0">
-              <p className="font-medium truncate">{file.name}</p>
-              <p className="text-sm text-muted-foreground">
-                {(file.size / 1024).toFixed(1)} KB
-              </p>
-            </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={handleRemove}
-              className="shrink-0"
-            >
-              <X className="w-4 h-4" />
-            </Button>
-          </div>
-        ) : (
-          <>
-            <Icon className="w-8 h-8 mx-auto mb-2 text-muted-foreground" />
-            <p className="text-sm text-muted-foreground">
-              Tap to upload or take photo
-            </p>
-          </>
-        )}
-      </div>
+    <div className="mx-auto flex min-h-[100dvh] max-w-md flex-col items-center justify-center bg-white px-6 text-center text-[#222222]" data-testid={testId}>
+      <span className={`flex h-16 w-16 items-center justify-center rounded-full ${tone}`}><Icon className="h-7 w-7" strokeWidth={1.7} /></span>
+      <p className="mt-5 text-[22px] font-bold tracking-tight">{title}</p>
+      <div className="mt-2 text-[15px] leading-snug text-[#6a6a6a]">{children}</div>
     </div>
   );
 }
 
-function SuccessScreen() {
-  return (
-    <div className="flex flex-col items-center px-4 py-8 max-w-md mx-auto">
-      <div className="w-20 h-20 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center mb-5">
-        <CheckCircle2 className="w-10 h-10 text-green-600 dark:text-green-400" />
-      </div>
-      <h2 className="text-2xl font-bold mb-2 text-center" data-testid="text-complete-title">
-        Welcome aboard!
-      </h2>
-      <p className="text-muted-foreground mb-6 text-center">
-        Your onboarding has been submitted. You're all set.
-      </p>
+function Form({ token, data, required }: { token: string; data: Data; required: string[] }) {
+  const { toast } = useToast();
+  const c = data.candidate, [first = "", ...rest] = c.name.trim().split(/\s+/);
+  const [v, setV] = useState<Record<string, string>>({
+    firstName: first, lastName: rest.join(" "), phone: c.phone ?? "", dob: c.dob ?? "", gender: c.gender ?? "",
+    visaType: c.visaType ?? "", visaExpiry: c.visaExpiry ?? "", storeId: data.store?.id ?? "",
+  });
+  const [files, setFiles] = useState<Record<string, File | null>>({});
+  const [terms, setTerms] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState(false);
+  const inputs = useRef<Record<string, HTMLInputElement | null>>({});
 
-      <Button
-        asChild
-        size="lg"
-        className="w-full h-14 text-base mb-6"
-        data-testid="button-open-portal"
-      >
-        <a href="/m/portal">
-          <Smartphone className="w-5 h-5 mr-2" />
-          Open Staff Portal
-        </a>
-      </Button>
+  const need = (name: string) => (name === "firstName" || name === "lastName" || required.includes(name)) && (FILES.some(f => f.name === name) ? !files[name] : !(v[name] ?? "").trim());
+  const left = (names: string[]) => names.filter(need);
+  const docs = FILES.map(f => f.name), all = [...SECTIONS.flatMap(s => s.fields.map(f => f.name)), ...docs];
+  const todo = left(all);
+  const jump = (id: string, focus?: boolean) => {
+    const el = document.getElementById(id);
+    el?.scrollIntoView({ block: focus ? "center" : "start", behavior: "smooth" });
+    if (focus) el?.focus({ preventScroll: true });
+  };
 
-      <Card className="w-full mb-4">
-        <CardContent className="p-4 space-y-2">
-          <h3 className="font-semibold text-sm">How to log in</h3>
-          <p className="text-sm text-muted-foreground">
-            Use your mobile number. You'll be prompted to set a 4-digit PIN the first time.
-            The portal remembers you on this device.
-          </p>
-        </CardContent>
-      </Card>
+  const submit = async () => {
+    if (todo.length) return jump(`f-${todo[0]}`, true);
+    setBusy(true);
+    try {
+      const fd = new FormData();
+      for (const [k, val] of Object.entries(v)) if (val.trim()) fd.append(k, val.trim());
+      for (const f of FILES) if (files[f.name]) fd.append(f.post, files[f.name]!);
+      const res = await fetch(`/api/onboarding/${token}`, { method: "POST", body: fd, credentials: "include" });
+      if (!res.ok) throw new Error((await res.json().catch(() => null))?.error ?? res.statusText);
+      setDone(true);
+    } catch (e: any) { toast({ title: "That did not send", description: e?.message, variant: "destructive" }); setBusy(false); }
+  };
 
-      <Card className="w-full">
-        <CardContent className="p-4 space-y-3">
-          <h3 className="font-semibold text-sm">Getting started</h3>
-          <div className="flex items-start gap-3 text-sm">
-            <Clock className="w-4 h-4 mt-0.5 text-muted-foreground shrink-0" />
-            <span>Clock in and out of your shifts from the Home tab.</span>
-          </div>
-          <div className="flex items-start gap-3 text-sm">
-            <FileText className="w-4 h-4 mt-0.5 text-muted-foreground shrink-0" />
-            <span>Check your upcoming roster under Schedule.</span>
-          </div>
-          <div className="flex items-start gap-3 text-sm">
-            <Megaphone className="w-4 h-4 mt-0.5 text-muted-foreground shrink-0" />
-            <span>Read store notices on the Home tab.</span>
-          </div>
-          <div className="flex items-start gap-3 text-sm">
-            <DollarSign className="w-4 h-4 mt-0.5 text-muted-foreground shrink-0" />
-            <span>View payslips under Payroll once published.</span>
-          </div>
-        </CardContent>
-      </Card>
-    </div>
+  if (done) return (
+    <Plain icon={CircleCheck} tone="bg-[#e3f5e9] text-[#15803d]" title="Welcome aboard" testId="page-joined">
+      <p data-testid="text-complete-title">Your joining form is in. You are all set.</p>
+      <a href="/m/portal" className="mt-6 flex h-[54px] items-center justify-center gap-2 rounded-full bg-[#ef4444] px-6 text-[16.5px] font-semibold text-white" data-testid="button-open-portal"><Smartphone className="h-5 w-5" />Open the staff app</a>
+      <p className="mt-5">Sign in with your mobile number. The first time, you choose a 4-digit PIN; after that this phone remembers you. Your roster, clocking in and out, store notices and payslips are all there.</p>
+    </Plain>
   );
-}
 
-function InvalidTokenScreen() {
+  const stores = data.stores.filter(s => s.active !== false).map(s => [s.id, s.name] as const);
   return (
-    <div className="flex flex-col items-center justify-center min-h-[60vh] text-center px-4">
-      <div className="w-20 h-20 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center mb-6">
-        <AlertCircle className="w-10 h-10 text-red-600 dark:text-red-400" />
+    <div className="min-h-[100dvh] bg-[#f7f7f7] pb-28 text-[#222222]" data-testid="page-joining-form">
+      <AppHeader title={`Joining form · ${c.name}`} sub={[data.store?.name, "fill in any order"].filter(Boolean).join(" · ")} onBack={null} />
+      <nav className="sticky top-[63px] z-30 flex gap-2 overflow-x-auto border-b border-black/[0.06] bg-white px-4 py-2" aria-label="Sections">
+        {[...SECTIONS.map(s => ({ id: s.id, chip: s.chip, n: left(s.fields.map(f => f.name)).length })), { id: "docs", chip: "Documents", n: left(docs).length }].map(s => (
+          <button key={s.id} type="button" onClick={() => jump(`s-${s.id}`)} className="flex h-9 shrink-0 items-center gap-1.5 rounded-full border-[1.5px] border-[#dddddd] px-3.5 text-[13.5px] font-semibold" data-testid={`chip-${s.id}`}>
+            {s.chip}{s.n ? <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#ef4444] px-1 text-[12px] text-white">{s.n}</span> : <Check className="h-3.5 w-3.5 text-[#15803d]" strokeWidth={3} />}
+          </button>
+        ))}
+      </nav>
+
+      <div className="mx-auto max-w-6xl px-3 pt-4">
+        <p className="px-1 text-[15px] leading-snug text-[#6a6a6a]" data-testid="text-join-welcome">Welcome{data.store ? ` to ${data.store.name}` : ""}, {first}. It takes about 5 minutes. Fields outlined in red are needed before you can finish.</p>
+        {/* a wide screen spreads the sections side by side, so the whole form is on one screen where it fits */}
+        <div className="mt-3 gap-3 md:columns-2 xl:columns-3">
+          {SECTIONS.map(s => {
+            const n = left(s.fields.map(f => f.name)).length;
+            return (
+              <section key={s.id} id={`s-${s.id}`} className="mb-3 scroll-mt-[124px] break-inside-avoid rounded-2xl bg-white p-3">
+                <p className="mb-2 flex items-baseline justify-between px-0.5"><span className="text-[15.5px] font-semibold">{s.title}</span>{n > 0 && <span className="text-[12.5px] text-[#c13515]">{n} to fill</span>}</p>
+                <div className="grid grid-cols-6 gap-2">
+                  {s.fields.map(f => {
+                    const opts = f.name === "storeId" ? stores : f.options, set = (val: string) => setV(o => ({ ...o, [f.name]: val }));
+                    return opts
+                      ? <PickBox key={f.name} id={`f-${f.name}`} className={SPAN[f.span]} label={f.label} need={need(f.name)} value={v[f.name] ?? ""} onChange={set} options={opts} testId={`select-${f.name}`} />
+                      : <TextBox key={f.name} id={`f-${f.name}`} className={SPAN[f.span]} label={f.label} need={need(f.name)} type={f.type} inputMode={f.mode} placeholder={f.ph} value={v[f.name] ?? ""} onChange={e => set(e.target.value)} testId={`input-${f.name}`} />;
+                  })}
+                </div>
+              </section>
+            );
+          })}
+
+          <section id="s-docs" className="mb-3 scroll-mt-[124px] break-inside-avoid rounded-2xl bg-white p-3">
+            <p className="mb-2 px-0.5 text-[15.5px] font-semibold">Documents and signature</p>
+            <div className="grid grid-cols-3 gap-2">
+              {FILES.map(f => {
+                const file = files[f.name];
+                return (
+                  <button key={f.name} id={`f-${f.name}`} type="button" onClick={() => inputs.current[f.name]?.click()} data-testid={f.testId}
+                    className={`flex min-h-[92px] flex-col items-center justify-center gap-1 rounded-xl border-[1.5px] border-dashed px-1.5 py-2 text-center ${file ? "border-[#15803d] bg-[#f1faf4]" : need(f.name) ? "border-[#ef4444]" : "border-[#c4c4c4]"}`}>
+                    {file ? <CircleCheck className="h-6 w-6 text-[#15803d]" strokeWidth={1.7} /> : <f.icon className="h-6 w-6 text-[#6a6a6a]" strokeWidth={1.7} />}
+                    <span className="text-[13px] font-semibold leading-tight">{f.label}</span>
+                    <span className="w-full truncate text-[11.5px] text-[#6a6a6a]">{file ? file.name : "Tap to add"}</span>
+                    <input ref={el => { inputs.current[f.name] = el; }} type="file" accept={f.accept} className="hidden" onChange={e => setFiles(o => ({ ...o, [f.name]: e.target.files?.[0] ?? o[f.name] ?? null }))} />
+                  </button>
+                );
+              })}
+            </div>
+            <button type="button" aria-expanded={terms} onClick={() => setTerms(!terms)} className="mt-3 flex w-full items-center gap-2 rounded-xl bg-[#fff7e0] px-3 py-2.5 text-left" data-testid="button-terms">
+              <span className="min-w-0 flex-1"><span className="block text-[14px] font-semibold text-[#8a5a00]">7 house rules — read before you sign</span>{!terms && <span className="block truncate text-[12.5px] text-[#8a5a00]/80">notice, property, confidentiality, theft, cameras, attendance, probation</span>}</span>
+              <ChevronDown className={`h-4 w-4 shrink-0 text-[#8a5a00] ${terms ? "rotate-180" : ""}`} />
+            </button>
+            {terms && <ol className="mt-2 space-y-2.5 px-1" data-testid="list-terms">{TERMS.map(([t, body], i) => <li key={t}><p className="text-[14px] font-semibold">{i + 1}. {t}</p><p className="mt-0.5 text-[13.5px] leading-snug text-[#6a6a6a]">{body}</p></li>)}</ol>}
+            <p className="mt-2 px-1 text-[12.5px] leading-snug text-[#6a6a6a]">By uploading your signature, you confirm that you have read, understood, and agree to all of the house rules above.</p>
+          </section>
+
+          {/* only in the answer to a signed-in owner or manager; the new starter's phone never receives it */}
+          {data.office && <div className="mb-3 break-inside-avoid"><OfficeOnly o={data.office} note={`Only you see this — not shown to ${first}`} /></div>}
+        </div>
       </div>
-      <h2 className="text-2xl font-bold mb-2" data-testid="text-error-title">
-        Invalid or Expired Link
-      </h2>
-      <p className="text-muted-foreground max-w-sm">
-        This onboarding link is invalid, expired, or has already been used. Please request a new link from your manager.
-      </p>
+
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-black/[0.08] bg-white px-4 pt-2.5" style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 10px)" }}>
+        <div className="mx-auto flex max-w-6xl items-center gap-3">
+          <button type="button" disabled={!todo.length} onClick={() => jump(`f-${todo[0]}`, true)} className="min-w-0 flex-1 text-left" data-testid="button-next-empty">
+            <span className="block text-[15.5px] font-semibold">{todo.length ? `${todo.length} left to fill` : "All filled in"}</span>
+            <span className="block text-[12.5px] text-[#6a6a6a]">{todo.length ? "Tap to go to the next one" : "Ready to send"}</span>
+          </button>
+          <button type="button" disabled={busy} onClick={submit} className={`flex h-[50px] items-center gap-2 rounded-full px-7 text-[16.5px] font-semibold text-white ${todo.length ? "bg-[#f3a3a3]" : "bg-[#ef4444]"}`} data-testid="button-submit">
+            {busy && <Loader2 className="h-5 w-5 animate-spin" />}Complete
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
 
 export function MobileOnboarding() {
-  const { toast } = useToast();
   const [, params] = useRoute("/m/onboarding/:token");
-  const token = params?.token;
+  const token = params?.token ?? "";
+  const { data, isLoading, error } = useQuery<Data>({ queryKey: ["/api/onboarding", token], enabled: !!token, retry: false });
+  // the admin's required fields — the same setting the staff record and the portal profile read (public, read-only)
+  const { data: req } = useQuery<{ requiredFields: string[] }>({ queryKey: ["/api/admin/employee-field-requirements"], queryFn: () => fetch("/api/admin/employee-field-requirements").then(r => r.json()), staleTime: 60000 });
 
-  const [showSuccess, setShowSuccess] = useState(false);
-  const [formData, setFormData] = useState<Partial<InsertEmployee>>({});
-  const [selfie, setSelfie] = useState<File | null>(null);
-  const [passport, setPassport] = useState<File | null>(null);
-  const [signature, setSignature] = useState<File | null>(null);
-
-  const { data, isLoading, error } = useQuery<OnboardingData>({
-    queryKey: ["/api/onboarding", token],
-    enabled: !!token,
-    retry: false,
-  });
-
-  // §6.3.13 Admin-defined required fields — same source the EmployeeDetail and
-  // EmployeePortal forms use. Endpoint is read-only and intentionally public.
-  const { data: reqData } = useQuery<{ requiredFields: string[] }>({
-    queryKey: ["/api/admin/employee-field-requirements"],
-    queryFn: () => fetch("/api/admin/employee-field-requirements").then(r => r.json()),
-    staleTime: 60000,
-  });
-  const requiredFields = reqData?.requiredFields ?? [];
-  const isReq = (name: string) => requiredFields.includes(name);
-  const Req = ({ name }: { name: string }) =>
-    isReq(name) ? <span className="text-destructive font-bold ml-0.5">*</span> : null;
-
-  const submitMutation = useMutation({
-    mutationFn: async (employeeData: FormData) => {
-      const res = await fetch(`/api/onboarding/${token}`, {
-        method: "POST",
-        body: employeeData,
-        credentials: "include",
-      });
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(text || res.statusText);
-      }
-      return res.json();
-    },
-    onSuccess: () => {
-      setShowSuccess(true);
-    },
-    onError: (error: Error) => {
-      toast({ title: "Error", description: error.message, variant: "destructive" });
-    },
-  });
-
-  const handleChange = (field: keyof InsertEmployee, value: string | null) => {
-    setFormData({ ...formData, [field]: value });
-  };
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-
-    if (!formData.firstName?.trim() || !formData.lastName?.trim()) {
-      toast({ title: "Error", description: "First and last name are required", variant: "destructive" });
-      return;
-    }
-
-    // §6.3.13 Admin-defined required fields. Selfie/passport/signature live as
-    // File state, not formData strings — map their admin-side column names so
-    // requiring selfieUrl forces the selfie upload here.
-    const fileMap: Record<string, File | null> = {
-      selfieUrl: selfie,
-      passportUrl: passport,
-      signature: signature,
-    };
-    const onboardingFieldNames = new Set([
-      "nickname", "firstName", "lastName", "email", "phone", "dob", "gender", "maritalStatus",
-      "streetAddress", "streetAddress2", "suburb", "state", "postCode",
-      "visaType", "visaExpiry", "lineId", "typeOfContact",
-      "rate", "fixedAmount", "contractPosition", "fhc", "salaryType", "annualLeave", "storeId",
-      "tfn", "accountName", "bsb", "accountNo", "superCompany", "superMembershipNo",
-      ...Object.keys(fileMap),
-    ]);
-    const missing: string[] = [];
-    for (const name of requiredFields) {
-      if (!onboardingFieldNames.has(name)) continue;
-      if (name in fileMap) {
-        if (!fileMap[name]) missing.push(name);
-        continue;
-      }
-      const v = (currentData as any)[name];
-      if (v === null || v === undefined || (typeof v === "string" && v.trim() === "")) {
-        missing.push(name);
-      }
-    }
-    if (missing.length > 0) {
-      toast({
-        title: "필수 항목이 비어있어 / Required fields missing",
-        description: missing.join(", "),
-        variant: "destructive",
-      });
-      return;
-    }
-
-    const fd = new FormData();
-    
-    Object.entries(formData).forEach(([key, value]) => {
-      if (value !== null && value !== undefined && value !== "") {
-        fd.append(key, String(value));
-      }
-    });
-
-    if (selfie) fd.append("selfie", selfie);
-    if (passport) fd.append("passport", passport);
-    if (signature) fd.append("signature", signature);
-
-    submitMutation.mutate(fd);
-  };
-
-  if (isLoading) {
-    return (
-      <MobileLayout title="Onboarding">
-        <div className="space-y-4">
-          {[...Array(4)].map((_, i) => (
-            <Skeleton key={i} className="h-32 w-full" />
-          ))}
-        </div>
-      </MobileLayout>
-    );
+  if (isLoading) return <div className="flex min-h-[100dvh] items-center justify-center text-[#6a6a6a]"><Loader2 className="h-6 w-6 animate-spin" /></div>;
+  if (!data) {
+    const why = String((error as Error | null)?.message ?? "");
+    if (/already used/i.test(why)) return <Plain icon={CircleCheck} tone="bg-[#e3f5e9] text-[#15803d]" title="This form is already in" testId="page-link-used">You have filled in your joining form, so this link is closed. If something needs changing, tell your manager.</Plain>;
+    if (/expired/i.test(why)) return <Plain icon={Clock} tone="bg-[#fff1cc] text-[#8a5a00]" title="This link has run out" testId="page-link-expired">A joining-form link stays open for 14 days. Ask your manager to text you a new one.</Plain>;
+    return <Plain icon={CircleAlert} tone="bg-[#f1f1f1] text-[#222222]" title="This link does not work" testId="page-link-invalid">Check that you opened the whole link from your text message. If it still does not open, ask your manager to send it again.</Plain>;
   }
-
-  if (error || !data) {
-    return (
-      <MobileLayout title="Onboarding" showHeader={false}>
-        <InvalidTokenScreen />
-      </MobileLayout>
-    );
-  }
-
-  if (showSuccess) {
-    return (
-      <MobileLayout title="Onboarding" showHeader={false}>
-        <SuccessScreen />
-      </MobileLayout>
-    );
-  }
-
-  const { candidate, stores } = data;
-  const currentData = {
-    ...formData,
-    firstName: formData.firstName ?? candidate.name.split(" ")[0] ?? "",
-    lastName: formData.lastName ?? candidate.name.split(" ").slice(1).join(" ") ?? "",
-    phone: formData.phone ?? candidate.phone ?? "",
-    dob: formData.dob ?? candidate.dob ?? "",
-    gender: formData.gender ?? candidate.gender ?? "",
-    visaType: formData.visaType ?? candidate.visaType ?? "",
-    visaExpiry: formData.visaExpiry ?? candidate.visaExpiry ?? "",
-    rate: formData.rate ?? candidate.desiredRate ?? "",
-  };
-
-  return (
-    <MobileLayout title="Employee Onboarding">
-      <form onSubmit={handleSubmit} className="space-y-6 pb-8">
-        <Card>
-          <CardContent className="p-4 space-y-4">
-            <h3 className="font-semibold text-sm text-muted-foreground uppercase tracking-wide">
-              Personal Information
-            </h3>
-
-            <div className="space-y-2">
-              <Label htmlFor="nickname">Nickname <Req name="nickname" /></Label>
-              <Input
-                id="nickname"
-                value={currentData.nickname ?? ""}
-                onChange={(e) => handleChange("nickname", e.target.value)}
-                placeholder="How should we call you?"
-                className="h-12 text-base"
-                data-testid="input-nickname"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="firstName">First Name <Req name="firstName" /></Label>
-                <Input
-                  id="firstName"
-                  value={currentData.firstName}
-                  onChange={(e) => handleChange("firstName", e.target.value)}
-                  className="h-12 text-base"
-                  required
-                  data-testid="input-first-name"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="lastName">Last Name <Req name="lastName" /></Label>
-                <Input
-                  id="lastName"
-                  value={currentData.lastName}
-                  onChange={(e) => handleChange("lastName", e.target.value)}
-                  className="h-12 text-base"
-                  required
-                  data-testid="input-last-name"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="email">Email <Req name="email" /></Label>
-                <Input
-                  id="email"
-                  type="email"
-                  value={currentData.email ?? ""}
-                  onChange={(e) => handleChange("email", e.target.value)}
-                  className="h-12 text-base"
-                  data-testid="input-email"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="phone">Phone <Req name="phone" /></Label>
-                <Input
-                  id="phone"
-                  type="tel"
-                  value={currentData.phone ?? ""}
-                  onChange={(e) => handleChange("phone", e.target.value)}
-                  className="h-12 text-base"
-                  data-testid="input-phone"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="dob">Date of Birth <Req name="dob" /></Label>
-                <Input
-                  id="dob"
-                  type="date"
-                  value={currentData.dob ?? ""}
-                  onChange={(e) => handleChange("dob", e.target.value)}
-                  className="h-12 text-base"
-                  data-testid="input-dob"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="gender">Gender <Req name="gender" /></Label>
-                <Select
-                  value={currentData.gender ?? ""}
-                  onValueChange={(value) => handleChange("gender", value)}
-                >
-                  <SelectTrigger className="h-12 text-base" data-testid="select-gender">
-                    <SelectValue placeholder="Select" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="male">Male</SelectItem>
-                    <SelectItem value="female">Female</SelectItem>
-                    <SelectItem value="other">Other</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="maritalStatus">Marital Status <Req name="maritalStatus" /></Label>
-              <Select
-                value={currentData.maritalStatus ?? ""}
-                onValueChange={(value) => handleChange("maritalStatus", value)}
-              >
-                <SelectTrigger className="h-12 text-base" data-testid="select-marital">
-                  <SelectValue placeholder="Select" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="single">Single</SelectItem>
-                  <SelectItem value="married">Married</SelectItem>
-                  <SelectItem value="divorced">Divorced</SelectItem>
-                  <SelectItem value="widowed">Widowed</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-4 space-y-4">
-            <h3 className="font-semibold text-sm text-muted-foreground uppercase tracking-wide">
-              Address
-            </h3>
-
-            <div className="space-y-2">
-              <Label htmlFor="streetAddress">Street Address <Req name="streetAddress" /></Label>
-              <Input
-                id="streetAddress"
-                value={currentData.streetAddress ?? ""}
-                onChange={(e) => handleChange("streetAddress", e.target.value)}
-                placeholder="123 Main Street"
-                className="h-12 text-base"
-                data-testid="input-street"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="streetAddress2">Address Line 2 <Req name="streetAddress2" /></Label>
-              <Input
-                id="streetAddress2"
-                value={currentData.streetAddress2 ?? ""}
-                onChange={(e) => handleChange("streetAddress2", e.target.value)}
-                placeholder="Apartment, unit, etc."
-                className="h-12 text-base"
-                data-testid="input-street2"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="suburb">Suburb <Req name="suburb" /></Label>
-                <Input
-                  id="suburb"
-                  value={currentData.suburb ?? ""}
-                  onChange={(e) => handleChange("suburb", e.target.value)}
-                  className="h-12 text-base"
-                  data-testid="input-suburb"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="state">State <Req name="state" /></Label>
-                <Select
-                  value={currentData.state ?? ""}
-                  onValueChange={(value) => handleChange("state", value)}
-                >
-                  <SelectTrigger className="h-12 text-base" data-testid="select-state">
-                    <SelectValue placeholder="Select" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="NSW">NSW</SelectItem>
-                    <SelectItem value="VIC">VIC</SelectItem>
-                    <SelectItem value="QLD">QLD</SelectItem>
-                    <SelectItem value="WA">WA</SelectItem>
-                    <SelectItem value="SA">SA</SelectItem>
-                    <SelectItem value="TAS">TAS</SelectItem>
-                    <SelectItem value="ACT">ACT</SelectItem>
-                    <SelectItem value="NT">NT</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="postCode">Post Code <Req name="postCode" /></Label>
-              <Input
-                id="postCode"
-                value={currentData.postCode ?? ""}
-                onChange={(e) => handleChange("postCode", e.target.value)}
-                className="h-12 text-base"
-                data-testid="input-postcode"
-              />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-4 space-y-4">
-            <h3 className="font-semibold text-sm text-muted-foreground uppercase tracking-wide">
-              Visa & Contact
-            </h3>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="visaType">Visa Type <Req name="visaType" /></Label>
-                <Select
-                  value={currentData.visaType ?? ""}
-                  onValueChange={(val) => handleChange("visaType", val)}
-                >
-                  <SelectTrigger className="h-12 text-base" data-testid="select-visa-type">
-                    <SelectValue placeholder="Select" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Student">Student</SelectItem>
-                    <SelectItem value="PR">PR</SelectItem>
-                    <SelectItem value="CTZ">CTZ</SelectItem>
-                    <SelectItem value="Other">Other</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="visaExpiry">Expiry Date <Req name="visaExpiry" /></Label>
-                <Input
-                  id="visaExpiry"
-                  type="date"
-                  value={currentData.visaExpiry ?? ""}
-                  onChange={(e) => handleChange("visaExpiry", e.target.value)}
-                  className="h-12 text-base"
-                  data-testid="input-visa-expiry"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="lineId">LINE ID <Req name="lineId" /></Label>
-                <Input
-                  id="lineId"
-                  value={currentData.lineId ?? ""}
-                  onChange={(e) => handleChange("lineId", e.target.value)}
-                  className="h-12 text-base"
-                  data-testid="input-line-id"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="typeOfContact">Contact Type <Req name="typeOfContact" /></Label>
-                <Select
-                  value={currentData.typeOfContact ?? ""}
-                  onValueChange={(value) => handleChange("typeOfContact", value)}
-                >
-                  <SelectTrigger className="h-12 text-base" data-testid="select-contact-type">
-                    <SelectValue placeholder="Select" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="phone">Phone</SelectItem>
-                    <SelectItem value="email">Email</SelectItem>
-                    <SelectItem value="line">LINE</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-4 space-y-4">
-            <h3 className="font-semibold text-sm text-muted-foreground uppercase tracking-wide">
-              Employment Details
-            </h3>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="rate">Rate <Req name="rate" /></Label>
-                <Input
-                  id="rate"
-                  value={currentData.rate ?? ""}
-                  onChange={(e) => handleChange("rate", e.target.value)}
-                  placeholder="$25/hr"
-                  className="h-12 text-base"
-                  data-testid="input-rate"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="fixedAmount">Fixed Amount <Req name="fixedAmount" /></Label>
-                <Input
-                  id="fixedAmount"
-                  value={currentData.fixedAmount ?? ""}
-                  onChange={(e) => handleChange("fixedAmount", e.target.value)}
-                  className="h-12 text-base"
-                  data-testid="input-fixed-amount"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="contractPosition">Position <Req name="contractPosition" /></Label>
-                <Input
-                  id="contractPosition"
-                  value={currentData.contractPosition ?? ""}
-                  onChange={(e) => handleChange("contractPosition", e.target.value)}
-                  className="h-12 text-base"
-                  data-testid="input-position"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="fhc">FHC <Req name="fhc" /></Label>
-                <Input
-                  id="fhc"
-                  value={currentData.fhc ?? ""}
-                  onChange={(e) => handleChange("fhc", e.target.value)}
-                  className="h-12 text-base"
-                  data-testid="input-fhc"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="salaryType">Salary Type <Req name="salaryType" /></Label>
-                <Select
-                  value={currentData.salaryType ?? ""}
-                  onValueChange={(value) => handleChange("salaryType", value)}
-                >
-                  <SelectTrigger className="h-12 text-base" data-testid="select-salary-type">
-                    <SelectValue placeholder="Select" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="hourly">Hourly</SelectItem>
-                    <SelectItem value="salary">Salary</SelectItem>
-                    <SelectItem value="casual">Casual</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="annualLeave">Annual Leave <Req name="annualLeave" /></Label>
-                <Input
-                  id="annualLeave"
-                  value={currentData.annualLeave ?? ""}
-                  onChange={(e) => handleChange("annualLeave", e.target.value)}
-                  placeholder="20 days"
-                  className="h-12 text-base"
-                  data-testid="input-annual-leave"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="storeId">Assigned Store <Req name="storeId" /></Label>
-              <Select
-                value={currentData.storeId ?? ""}
-                onValueChange={(value) => handleChange("storeId", value)}
-              >
-                <SelectTrigger className="h-12 text-base" data-testid="select-store">
-                  <SelectValue placeholder="Select store" />
-                </SelectTrigger>
-                <SelectContent>
-                  {stores?.filter(s => s.active).map((store) => (
-                    <SelectItem key={store.id} value={store.id}>
-                      {store.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-4 space-y-4">
-            <h3 className="font-semibold text-sm text-muted-foreground uppercase tracking-wide">
-              Banking Information
-            </h3>
-
-            <div className="space-y-2">
-              <Label htmlFor="tfn">Tax File Number (TFN) <Req name="tfn" /></Label>
-              <Input
-                id="tfn"
-                value={currentData.tfn ?? ""}
-                onChange={(e) => handleChange("tfn", e.target.value)}
-                className="h-12 text-base"
-                data-testid="input-tfn"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="accountName">Account Name <Req name="accountName" /></Label>
-              <Input
-                id="accountName"
-                value={currentData.accountName ?? ""}
-                onChange={(e) => handleChange("accountName", e.target.value)}
-                placeholder="Name on the bank account"
-                className="h-12 text-base"
-                data-testid="input-account-name"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="bsb">BSB <Req name="bsb" /></Label>
-                <Input
-                  id="bsb"
-                  value={currentData.bsb ?? ""}
-                  onChange={(e) => handleChange("bsb", e.target.value)}
-                  className="h-12 text-base"
-                  data-testid="input-bsb"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="accountNo">Account Number <Req name="accountNo" /></Label>
-                <Input
-                  id="accountNo"
-                  value={currentData.accountNo ?? ""}
-                  onChange={(e) => handleChange("accountNo", e.target.value)}
-                  className="h-12 text-base"
-                  data-testid="input-account-no"
-                />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-4 space-y-4">
-            <h3 className="font-semibold text-sm text-muted-foreground uppercase tracking-wide">
-              Superannuation
-            </h3>
-
-            <div className="space-y-2">
-              <Label htmlFor="superCompany">Super Company <Req name="superCompany" /></Label>
-              <Input
-                id="superCompany"
-                value={currentData.superCompany ?? ""}
-                onChange={(e) => handleChange("superCompany", e.target.value)}
-                className="h-12 text-base"
-                data-testid="input-super-company"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="superMembershipNo">Membership Number <Req name="superMembershipNo" /></Label>
-              <Input
-                id="superMembershipNo"
-                value={currentData.superMembershipNo ?? ""}
-                onChange={(e) => handleChange("superMembershipNo", e.target.value)}
-                className="h-12 text-base"
-                data-testid="input-super-membership"
-              />
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent className="p-4 space-y-4">
-            <h3 className="font-semibold text-sm text-muted-foreground uppercase tracking-wide">
-              Documents
-            </h3>
-
-            <FileUploadArea
-              label="Selfie Photo"
-              requiredMark={<Req name="selfieUrl" />}
-              icon={Camera}
-              file={selfie}
-              onFileChange={setSelfie}
-              accept="image/*"
-              testId="upload-selfie"
-            />
-
-            <FileUploadArea
-              label="Passport Cover"
-              requiredMark={<Req name="passportUrl" />}
-              icon={FileText}
-              file={passport}
-              onFileChange={setPassport}
-              accept="image/*,.pdf"
-              testId="upload-passport"
-            />
-
-            <div className="rounded-md border border-amber-300 bg-amber-50 dark:bg-amber-950/30 dark:border-amber-700 p-4 space-y-3 text-sm">
-              <p className="font-semibold text-amber-900 dark:text-amber-300 uppercase tracking-wide text-xs">
-                Employment Terms &amp; Conditions — Please Read Before Signing
-              </p>
-
-              <div className="space-y-3 text-foreground">
-                <div>
-                  <p className="font-semibold">1. Notice of Resignation</p>
-                  <p className="text-muted-foreground mt-0.5">Employees must provide notice of their resignation in accordance with the relevant Fair Work Award. If an employee over 18 years old fails to provide the required notice, the company reserves the right to deduct up to one week's wages from their final pay, strictly as permitted by the applicable Award.</p>
-                </div>
-
-                <div>
-                  <p className="font-semibold">2. Return of Company Property</p>
-                  <p className="text-muted-foreground mt-0.5">Upon termination of employment, employees must return all company property in their possession, including but not limited to uniforms, hats, masks, and keys, in a clean and reasonable condition.</p>
-                </div>
-
-                <div>
-                  <p className="font-semibold">3. Confidentiality</p>
-                  <p className="text-muted-foreground mt-0.5">Employees must keep all confidential information obtained during their employment strictly private. This includes, but is not limited to, financial data, sales figures, employee personal details, rosters, recipes, and supplier information.</p>
-                </div>
-
-                <div>
-                  <p className="font-semibold">4. Zero Tolerance for Theft and Fraud</p>
-                  <p className="text-muted-foreground mt-0.5">The company has a strict zero-tolerance policy regarding theft, fraud, or the mishandling of company funds or property. Any such incidents will result in immediate termination of employment and will be reported to the police for legal action.</p>
-                </div>
-
-                <div>
-                  <p className="font-semibold">5. Workplace Surveillance</p>
-                  <p className="text-muted-foreground mt-0.5">Employees are advised that the premises are equipped with continuous video and audio surveillance cameras for the purpose of health, safety, and crime deterrence. By signing this agreement, you acknowledge and consent to being monitored by these cameras while on the premises.</p>
-                </div>
-
-                <div>
-                  <p className="font-semibold">6. Attendance and Rostering</p>
-                  <p className="text-muted-foreground mt-0.5">Employees are expected to arrive on time and follow their assigned roster. In the event of illness or an unavoidable emergency requiring a schedule change, the employee must notify the Store Manager directly by phone call as soon as practicably possible prior to the shift.</p>
-                </div>
-
-                <div>
-                  <p className="font-semibold">7. Probationary Period</p>
-                  <p className="text-muted-foreground mt-0.5">All new employees are subject to a standard probation period. During this time, both the employer and employee may evaluate the working relationship. During the probation period, employment may be terminated by either party with the appropriate notice as per the relevant Fair Work Award.</p>
-                </div>
-              </div>
-
-              <p className="text-xs text-amber-800 dark:text-amber-400 font-medium pt-1">
-                By uploading your signature below, you confirm that you have read, understood, and agree to all of the above terms and conditions.
-              </p>
-            </div>
-
-            <FileUploadArea
-              label="Signature"
-              requiredMark={<Req name="signature" />}
-              icon={PenTool}
-              file={signature}
-              onFileChange={setSignature}
-              accept="image/*"
-              testId="upload-signature"
-            />
-          </CardContent>
-        </Card>
-
-        <Button
-          type="submit"
-          size="lg"
-          className="w-full h-14 text-base font-semibold"
-          disabled={submitMutation.isPending}
-          data-testid="button-submit"
-        >
-          {submitMutation.isPending ? (
-            <Loader2 className="w-5 h-5 mr-2 animate-spin" />
-          ) : (
-            <Upload className="w-5 h-5 mr-2" />
-          )}
-          Complete Onboarding
-        </Button>
-      </form>
-    </MobileLayout>
-  );
+  return <Form token={token} data={data} required={req?.requiredFields ?? []} />;
 }

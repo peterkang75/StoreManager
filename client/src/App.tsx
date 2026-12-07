@@ -40,6 +40,7 @@ import { AdminShiftPresets } from "@/pages/admin/ShiftPresets";
 import { AdminStoreConfig } from "@/pages/admin/StoreConfig";
 import { AdminAutomations } from "@/pages/admin/Automations";
 import { AdminNotifySettings } from "@/pages/admin/NotifySettings";
+import { AdminWelcomeText } from "@/pages/admin/WelcomeText";
 import StorageInventory from "@/pages/admin/StorageInventory";
 
 import { MobileInterview } from "@/pages/mobile/Interview";
@@ -109,9 +110,11 @@ function Router() {
       <Route path="/admin/settings/store-config"><Admin allowed={["ADMIN"]}><AdminStoreConfig /></Admin></Route>
       <Route path="/admin/automations"><Admin allowed={["ADMIN"]}><AdminAutomations /></Admin></Route>
       <Route path="/admin/settings/notifications"><Admin allowed={["ADMIN"]}><AdminNotifySettings /></Admin></Route>
+      <Route path="/admin/settings/welcome-text"><Admin allowed={["ADMIN"]}><AdminWelcomeText /></Admin></Route>
       <Route path="/admin/storage"><Admin><StorageInventory /></Admin></Route>
 
-      <Route path="/m/interview" component={MobileInterview} />
+      {/* filled in by the owner or a manager, so behind the same sign-in as Candidates (it used to open for anyone; only its save was refused) */}
+      <Route path="/m/interview"><Admin><MobileInterview /></Admin></Route>
       <Route path="/m/onboarding/:token" component={MobileOnboarding} />
       <Route path="/m/roster" component={MobileRoster} />
       <Route path="/m/clock" component={MobileClock} />

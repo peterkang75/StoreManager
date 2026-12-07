@@ -4,7 +4,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { phoneTarget } from "@shared/phonePages";
-import { Bell, CalendarDays, LayoutDashboard, ChevronRight, ClipboardCheck, FileText, History, Megaphone, Package, Store, Truck, UserCheck, Users, Wallet, type LucideIcon } from "lucide-react";
+import { Bell, MessageSquareText, CalendarDays, LayoutDashboard, ChevronRight, ClipboardCheck, FileText, History, Megaphone, Package, Store, Truck, UserCheck, Users, Wallet, type LucideIcon } from "lucide-react";
 import { getPayrollCycleStart, shiftDate } from "@shared/payrollCycle";
 import { CARD_SHADOW } from "@/pages/admin/Ordering";
 
@@ -29,6 +29,7 @@ const GROUPS: { label: string; rows: Row[] }[] = [
     // not in Access Control: the computer keeps every Settings page to the owner
     { title: "Store settings", url: "/admin/settings/store-config", icon: Store, ownerOnly: true },
     { title: "Notification settings", url: "/admin/settings/notifications", icon: Bell, ownerOnly: true },
+    { title: "Welcome text", url: "/admin/settings/welcome-text", icon: MessageSquareText, ownerOnly: true, sub: "What a new starter is texted when hired" },
   ] },
 ];
 const DASHBOARD: Row = { title: "Dashboard", url: "/admin", icon: LayoutDashboard, sub: "Today's sales, labour, what needs you" };

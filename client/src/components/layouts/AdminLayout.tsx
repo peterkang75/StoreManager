@@ -34,6 +34,7 @@ import {
   Building2,
   Repeat,
   Bell,
+  MessageSquareText,
   LogOut,
   ShoppingCart,
 } from "lucide-react";
@@ -114,6 +115,7 @@ const settingsNavItems = [
   { title: "Store Settings", url: "/admin/settings/store-config",   icon: Building2 },
   { title: "Automations",    url: "/admin/automations",             icon: Repeat },
   { title: "Notifications",  url: "/admin/settings/notifications",  icon: Bell },
+  { title: "Welcome text",   url: "/admin/settings/welcome-text",   icon: MessageSquareText },
 ];
 
 const ROLE_LABELS: Record<AdminRole, string> = {
