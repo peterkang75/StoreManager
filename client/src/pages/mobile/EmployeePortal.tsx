@@ -3041,10 +3041,6 @@ function SettingsTab({ session, onLogout, onEditProfile }: { session: Session; o
             </div>
             <ChevronRight style={{ width: 16, height: 16, color: "#6a6a6a", flexShrink: 0 }} />
           </button>
-          {/* temporary (2026-12-07): the owner compares the two fixes for the iPhone's blurred top bar; remove once one is chosen */}
-          {["OWNER", "ADMIN"].includes(String(session.role).toUpperCase()) && (
-            <a href="/header-test" data-testid="link-header-test" style={{ display: "block", padding: "14px 20px", borderTop: "1px solid #ebebeb", fontSize: 14, fontWeight: 600, color: "#222222" }}>Top bar test (temporary)</a>
-          )}
         </div>
       </div>
 

@@ -10,6 +10,8 @@ import { NotifyBell } from "@/components/NotifyBell";
 
 /** The round grey button of the bar — the back button, the bell and a page's own buttons all use it. */
 export const HEADER_ROUND = "flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#f2f2f2] text-[#222222] transition-transform active:scale-95 motion-reduce:transition-none";
+/** The page's one primary action in the bar (add / new): the same round button, filled red. Secondary actions stay grey. */
+export const HEADER_PRIMARY = "flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#ef4444] text-white transition-transform active:scale-95 motion-reduce:transition-none";
 const FONT = "'Airbnb Cereal VF', Circular, -apple-system, system-ui, Roboto, 'Helvetica Neue', sans-serif";
 
 // How deep this visit is in the browser's history, kept on each entry itself: 0 = the page the visit started on.
@@ -46,7 +48,7 @@ function Inner({ title, sub, onBack, actions, big }: Spec) {
 }
 // sticky even inside a layout that never scrolls it: iOS 26 only leaves the top unblurred under a fixed/sticky opaque box (see index.css)
 const BAR = "sticky top-0 z-40 flex shrink-0 items-center gap-2.5 border-b border-black/[0.08] bg-white px-4 pb-2.5 text-[#222222]";
-const barStyle = { paddingTop: "calc(env(safe-area-inset-top) + 10px)", minHeight: "calc(env(safe-area-inset-top) + 61px)", fontFamily: FONT } as const;
+const barStyle = { paddingTop: "calc(env(safe-area-inset-top) + 12px)", minHeight: "calc(env(safe-area-inset-top) + 63px)", fontFamily: FONT } as const;
 
 /**
  * The layout's bar. `children` is the page under it. What the layout passes is the default; a page inside that renders
@@ -73,11 +75,12 @@ export function HeaderBar({ bell = true, sticky, tools, children, ...def }: Spec
  * A page's own header: takes over the layout's bar. What it leaves out (say, the back button) stays as the layout has it.
  * Outside any layout bar it draws the same bar itself (without a bell).
  */
-export function AppHeader(given: Partial<Spec>) {
+export function AppHeader({ barOnly, ...given }: Partial<Spec> & { /** draw nothing where no layout bar exists (the desktop admin), instead of an own bar */ barOnly?: boolean }) {
   const slot = useContext(Slot);
   const claim = slot?.claim;
   useEffect(() => claim?.(), [claim]);
   const spec: Spec = { title: slot?.def.title ?? "", onBack: slot?.def.onBack, ...Object.fromEntries(Object.entries(given).filter(([, v]) => v !== undefined)) };
-  if (!slot) return <header className={`${BAR} sticky top-0`} style={{ ...barStyle, paddingTop: 10, minHeight: 61 }}><Inner {...spec} /></header>;
+  if (!slot && barOnly) return null;
+  if (!slot) return <header className={`${BAR} sticky top-0`} style={{ ...barStyle, paddingTop: 12, minHeight: 63 }}><Inner {...spec} /></header>;
   return slot.el ? createPortal(<Inner {...spec} />, slot.el) : null;
 }

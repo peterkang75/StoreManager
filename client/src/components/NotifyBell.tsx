@@ -105,7 +105,7 @@ export function NotifyBell({ className = "", style }: { className?: string; styl
         onClick={() => { setOpen(true); setSeen(true); try { localStorage.setItem(SEEN, "1"); } catch {} }}
         className={`relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#f2f2f2] text-[#222222] ${className}`} style={style}>
         <Bell className="h-[18px] w-[18px]" />
-        {unread > 0 ? <span className="absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#ef4444] px-1 text-[11px] font-bold leading-none text-white" data-testid="text-notify-unread">{unread > 9 ? "9+" : unread}</span>
+        {unread > 0 ? <span className="absolute right-0 top-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#ef4444] px-1 text-[10px] font-bold leading-none text-white ring-2 ring-[#f2f2f2]" /* inside the button's own corner: a badge hanging outside it was cut by the top-edge strip (index.css) */ data-testid="text-notify-unread">{unread > 99 ? "99+" : unread}</span>
           : nudge ? <span className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-[#ef4444]" /> : null}
       </button>
       <Sheet open={open} onOpenChange={setOpen}>

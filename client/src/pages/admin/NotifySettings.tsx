@@ -57,11 +57,11 @@ export function AdminNotifySettings() {
   const usesGroup = !!data && KINDS.some(x => x.live && data.rules[x.key].on && data.rules[x.key].how === "whatsapp");
   return (
     <AdminLayout title="Notifications">
-      <div className="mx-auto w-full max-w-xl px-5 pb-16 pt-6" data-testid="page-notify-settings">
+      <div className="mx-auto w-full max-w-xl px-5 pb-16 pt-4 md:pt-6" data-testid="page-notify-settings">
         {/* on a phone the bar already says it */}
         <h1 className="text-[26px] font-bold tracking-tight text-[#222222] max-md:hidden">Notifications</h1>
         {stores.length > 1 ? (
-          <div className="mt-3 flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2 md:mt-3">
             {stores.map(s => <Chip key={s.id} on={s.id === storeId} onClick={() => setPicked(s.id)} testId={`chip-store-${s.id}`}>{s.name}</Chip>)}
           </div>
         ) : <p className="mt-1 text-[15px] text-[#6a6a6a]">{stores[0]?.name}</p>}

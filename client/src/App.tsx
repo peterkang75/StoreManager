@@ -1,5 +1,4 @@
 import { Switch, Route, Redirect } from "wouter";
-import { HeaderTest } from "@/pages/mobile/HeaderTest";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -105,7 +104,6 @@ function Router() {
       <Route path="/m/roster" component={MobileRoster} />
       <Route path="/m/clock" component={MobileClock} />
       <Route path="/m/daily-close" component={MobileDailyClose} />
-      <Route path="/header-test" component={HeaderTest} />
       <Route path="/m/register" component={MobileDirectRegister} />
       <Route path="/m/portal" component={EmployeePortal} />
       <Route path="/m/portal-sample" component={PortalDashboardSample} />

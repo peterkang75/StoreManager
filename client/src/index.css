@@ -292,11 +292,11 @@
 
 /* iOS 26, installed Home Screen app: the system blurs the top ~40pt of the page (over our header's back button, title and bell)
    unless WebKit finds an opaque fixed/sticky full-width box more than 10px tall on the top edge. Nothing of ours draws that blur.
-   a (default) = the strip + the sticky header; b = a + the header's content moved below the blur zone; 0 = no strip. Chosen on /header-test. */
+   The strip is that box (owner confirmed on his iPhone, 2026-12-07). It paints over the page's top 12px, above the header (z 40):
+   the header keeps 12px of top padding and nothing in it may hang into that band (the bell's badge once did, and was cut). */
 .ios-edge-strip { display: none; }
 @supports (-webkit-touch-callout: none) {
   @media (display-mode: standalone) {
-    html:not([data-hdr="0"]) .ios-edge-strip { display: block; position: fixed; top: 0; left: 0; right: 0; height: max(env(safe-area-inset-top), 12px); background: #ffffff; pointer-events: none; z-index: 45; }
-    html[data-hdr="b"] [data-testid="app-header"] { padding-top: calc(env(safe-area-inset-top) + 50px) !important; }
+    .ios-edge-strip { display: block; position: fixed; top: 0; left: 0; right: 0; height: max(env(safe-area-inset-top), 12px); background: #ffffff; pointer-events: none; z-index: 45; }
   }
 }

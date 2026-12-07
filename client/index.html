@@ -20,8 +20,7 @@
   </head>
   <body>
     <!-- iOS 26 lays a blur ("scroll edge effect") over the top of a Home Screen web app unless a fixed, opaque, full-width box sits
-         on the top edge. This strip is that box (styled in index.css, installed iPhone app only). data-hdr picks the variant: /header-test -->
-    <script>document.documentElement.dataset.hdr = localStorage.getItem("crew_hdr") || "a";</script>
+         on the top edge. This strip is that box (styled in index.css, installed iPhone app only). The owner confirmed it on his iPhone, 7 Dec. -->
     <div class="ios-edge-strip" aria-hidden="true"></div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>

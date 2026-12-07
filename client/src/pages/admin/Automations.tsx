@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { AppHeader, HEADER_PRIMARY } from "@/components/AppHeader";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { queryClient, apiRequest } from "@/lib/queryClient";
 import { AdminLayout } from "@/components/layouts/AdminLayout";
@@ -260,7 +261,8 @@ export function AdminAutomations() {
               반복 작업을 자동화하여 원클릭으로 실행합니다
             </p>
           </div>
-          <Button onClick={openNew} data-testid="button-new-rule">
+          <AppHeader barOnly actions={<button type="button" onClick={openNew} aria-label="New rule" title="New rule" className={HEADER_PRIMARY} data-testid="button-new-rule-bar"><Plus className="h-5 w-5" strokeWidth={2.2} /></button>} />
+          <Button onClick={openNew} className="max-md:hidden" data-testid="button-new-rule">
             <Plus className="w-4 h-4 mr-2" />
             New Rule
           </Button>

@@ -441,10 +441,10 @@
 
 75. **아이폰 홈 화면 앱에서 머리 줄이 흐리게 보이는 문제** (12-07, 사장님 아이폰 사진). 원인은 우리 화면이 아니라 iOS 26: 홈 화면 앱의 맨 위 약 40pt에 시스템이 흐림("scroll edge effect")을 덧씌운다. 우리 코드에는 그 자리에 흐림·그라데이션이 없음(확인). 예전 머리 줄에서도 같았던 이유.
     - 알려진 규칙(다른 개발자들의 보고, Apple 공식 문서 없음): 맨 위 가장자리에 **고정(fixed/sticky)·불투명·거의 전체 폭·10px 넘는 상자**가 있으면 WebKit이 흐림을 뺀다. 그냥 flex 자식인 머리 줄은 해당 안 됨. status-bar-style "default"만으로는 안 고쳐짐(우리도 default였음).
-    - 고침 A(기본): index.html 맨 위의 `.ios-edge-strip`(설치된 아이폰 앱에서만, 흰색, 고정, 높이 max(안전 영역, 12px), 누름 통과) + 머리 줄을 sticky로. 실제 아이폰에서 고쳐졌다는 사례가 있는 방법(planestro #574). 반대 보고도 있음.
-    - 고침 B(대비): A + 머리 줄 내용을 흐림 구역 아래로 40px 내림(위에 빈 띠가 생김).
-    - 사장님이 직접 비교: 직원 포털 Settings 맨 아래 "Top bar test (temporary)"(사장님·관리자만) → /header-test 에서 A / B / Off. 선택은 그 휴대폰에만 저장(localStorage `crew_hdr`). **하나로 정해지면 이 화면·링크·안 쓰는 쪽을 지울 것.**
-    - 아이콘을 다시 추가할 필요 없음(status-bar 메타는 안 바꿈). 앱을 완전히 껐다 켜면 새 화면을 받는다.
+    - **확정: A** (12-07, 사장님 아이폰 확인 "그라데이션은 없어졌어"). index.html 맨 위의 `.ios-edge-strip`(설치된 아이폰 앱에서만, 흰색, 고정, 높이 max(안전 영역, 12px), 누름 통과) + 머리 줄 sticky. B와 비교 화면(/header-test, Settings 링크)은 지움. 아이콘 다시 추가 필요 없음.
+    - 띠는 머리 줄보다 위(z 45 > 40)에 그려진다 — 사장님 휴대폰에서 통한 상태 그대로 둠. 그래서 **머리 줄 맨 위 12px에는 아무것도 두지 않는다**: 줄의 위 여백 12px, 종의 빨간 숫자는 버튼 안쪽 모서리에(예전엔 버튼 밖으로 4px 튀어나와 띠에 잘렸음), 99 넘으면 "99+".
+    - **머리 줄 순서(휴대폰, 전체 공통)**: [뒤로] 제목 … [그 화면의 버튼] [관리자 메뉴 — 관리자 화면만] [종]. 화면의 주된 "추가" 버튼은 줄 안의 40px 둥근 버튼으로(주된 것 하나만 빨강 `HEADER_PRIMARY`, 나머지는 회색 `HEADER_ROUND`), 본문은 첫 조작부터 바로 시작 — 버튼만 있는 줄·제목이 빠진 빈 띠를 남기지 않는다. PC에만 필요한 줄은 `max-md:hidden`, 줄에 넣을 때는 `<AppHeader barOnly actions=…>`(PC에는 줄이 없으므로 아무것도 안 그림).
+    - 적용: Products(+), Automation Rules(New Rule → +), Notifications(위 빈 간격 줄임). Triage Inbox는 버튼이 여럿(Apply Rules, Refresh)이고 "추가"가 아니라 제자리에 둠.
     - 같이: 관리자 휴대폰에서 줄 아래 겹치던 큰 제목 숨김(Products, Automation Rules, Triage Inbox), 메뉴 버튼에 화면 낭독용 이름 "Open the admin menu".
 
 ## 진행 중 · 미결
