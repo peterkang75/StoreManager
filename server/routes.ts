@@ -69,6 +69,7 @@ import multer from "multer";
 import crypto from "crypto";
 import { sendSms, smsConfigured, checkSmsKey, quietHours, CREW_SMS_NUMBER } from "./sms";
 import { registerHiring, hireStore, formFilled, officeFor, rulesAgreed } from "./hiring";
+import { rememberLogin, uploadGuard } from "./uploadGuard";
 import path from "path";
 import fs from "fs";
 import bcrypt from "bcryptjs";
@@ -172,8 +173,10 @@ export async function registerRoutes(
   app: Express
 ): Promise<Server> {
 
-  app.use("/uploads", (_req, res, next) => {
-    res.setHeader("Cache-Control", "public, max-age=31536000");
+  // staff personal files are not open to whoever has the address: server/uploadGuard.ts decides, per file
+  app.use(rememberLogin);
+  app.use("/uploads", uploadGuard, (_req, res, next) => {
+    if (!res.getHeader("Cache-Control")) res.setHeader("Cache-Control", "public, max-age=31536000"); // product photos, as before
     next();
   }, express.static(uploadDir));
 

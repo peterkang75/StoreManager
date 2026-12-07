@@ -51,6 +51,19 @@ export function managerOnlyApi(path: string): boolean {
   return readings(path).some(p => /^\/api\/(candidates|hiring)(\/|$)/.test(p) || /^\/api\/employees\/[^/]+\/interview\/?$/.test(p));
 }
 
+/**
+ * Who may open an uploaded file (server/uploadGuard.ts finds out what the file is and who is asking; this decides).
+ * open: a product photo — anyone. selfie / unknown: anyone signed in. personal (passport, VEVO, certificate, signature):
+ * the owner, managers, and the person the file belongs to.
+ */
+export type FileKind = { kind: "open" } | { kind: "selfie" } | { kind: "unknown" } | { kind: "personal"; owner: string | null };
+export function fileAccess(file: FileKind, viewer: { id: string; role: string } | null): 200 | 401 | 403 {
+  if (file.kind === "open") return 200;
+  if (!viewer) return 401;
+  if (file.kind !== "personal") return 200;
+  return viewer.role === "ADMIN" || viewer.role === "MANAGER" || viewer.id === file.owner ? 200 : 403;
+}
+
 /** The global guard: `protect` (requireAuth → requirePermission) runs for every protected /api request. */
 export function apiGuard(protect: RequestHandler) {
   return (req: Request, res: Response, next: NextFunction) => (apiAccess(req.path) === "protected" ? protect(req, res, next) : next());

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import express from "express";
 import type { AddressInfo } from "net";
 import http from "http";
-import { apiGuard, managerOnlyApi } from "./apiGuard";
+import { apiGuard, fileAccess, managerOnlyApi } from "./apiGuard";
 
 const app = express();
 app.use(apiGuard((_req, res) => { res.status(401).json({ error: "AUTH_REQUIRED" }); })); // stands in for requireAuth with no session
@@ -53,4 +53,22 @@ test("candidate data is for the owner and managers, however the path is written"
   // the joining form's link, other staff routes, and names that merely look alike are not touched
   for (const p of ["/api/onboarding/tok", "/api/employees", "/api/employees/e1", "/api/employees/e1/store-assignments", "/api/payrolls/back-pay-candidates", "/api/ordering/s1/orders/o1/candidates", "/api/candidatesx", "/api/hiringx"])
     assert.equal(managerOnlyApi(p), false, p);
+});
+
+test("a passport does not open for whoever has its address", () => {
+  const passport = { kind: "personal", owner: "e1" } as const;
+  assert.equal(fileAccess(passport, null), 401);                                  // the address alone
+  assert.equal(fileAccess(passport, { id: "e2", role: "STAFF" }), 403);           // someone else's
+  assert.equal(fileAccess(passport, { id: "e2", role: "EMPLOYEE" }), 403);
+  assert.equal(fileAccess(passport, { id: "e1", role: "EMPLOYEE" }), 200);        // their own
+  assert.equal(fileAccess(passport, { id: "m", role: "MANAGER" }), 200);
+  assert.equal(fileAccess(passport, { id: "o", role: "ADMIN" }), 200);
+  assert.equal(fileAccess({ kind: "personal", owner: null }, { id: "e1", role: "STAFF" }), 403);
+  // a selfie is the avatar other staff see; a file recorded nowhere may be a photo not saved yet: signed in, any role
+  for (const kind of ["selfie", "unknown"] as const) {
+    assert.equal(fileAccess({ kind }, null), 401);
+    assert.equal(fileAccess({ kind }, { id: "e2", role: "EMPLOYEE" }), 200);
+  }
+  // a product photo stays open, as before
+  assert.equal(fileAccess({ kind: "open" }, null), 200);
 });
