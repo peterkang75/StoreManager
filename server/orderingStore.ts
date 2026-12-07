@@ -7,7 +7,7 @@ import { parsePack } from "@shared/packSize";
 import { INCLUSIVE_FAMILIES } from "./lineItemParser";
 import { coverDays } from "@shared/orderQty";
 import { arrivalDay } from "@shared/orderQty";
-import { resumeFills, sendDayFor, sydney } from "@shared/orderAuto";
+import { resumeFills, sendDayFor, skippedText, sydney, unskippedText } from "@shared/orderAuto";
 import { buildReminders, reminderSql } from "@shared/orderReminder";
 import { orderText, dayLabel } from "@shared/orderText";
 import { pushOnIds, notify, storeRules } from "./notify";
@@ -124,6 +124,9 @@ export async function orderingSheet(storeId: string) {
 
   const settings: any[] = ((await db.execute(sql`
     SELECT supplier_id, cover_weeks, order_days, place_days, order_method, order_target, order_login, order_password IS NOT NULL AS has_password, robot_auto_place, robot_staff, next_only, cutoff, standing_on, standing_paused, standing_paused_at, (SELECT coalesce(nullif(e.nickname, ''), e.first_name) FROM employees e WHERE e.id = standing_paused_by) AS standing_paused_name, remind_at, auto_at, auto_on, no_cancel, min_order, freight_below, freight_fee, account_no, whatsapp_link FROM ordering_supplier_settings WHERE store_id = ${storeId}`)) as any).rows;
+  // delivery days whose standing order is skipped (today on), with who and when
+  const skips: any[] = ((await db.execute(sql`SELECT k.supplier_id, k.day::text AS day, k.at, coalesce(nullif(e.nickname, ''), e.first_name) AS name FROM order_standing_skip k
+    LEFT JOIN employees e ON e.id = k.by WHERE k.store_id = ${storeId} AND k.day >= ${sydneyToday()}::date ORDER BY k.day`).catch(() => ({ rows: [] }))) as any).rows;
   const cover = new Map<string, number>(settings.filter(r => r.cover_weeks != null).map(r => [r.supplier_id, Number(r.cover_weeks)]));
   const orderDays = new Map<string, number[]>(settings.filter(r => r.order_days?.length).map(r => [r.supplier_id, r.order_days.map(Number)]));
   const how = new Map<string, any>(settings.map(r => [r.supplier_id, r]));
@@ -181,7 +184,7 @@ export async function orderingSheet(storeId: string) {
     return b && (!a || b.day >= a.day) ? b : a;
   };
 
-  const suppliers = new Map<string, { standingOn: boolean; standingPaused: boolean; standingPausedBy: string | null; standingPausedAt: string | null; supplierId: string; supplierName: string; shortName: string | null; about: string | null; prevFromCrew: boolean; lastCrewOrder: string | null; orderedToday: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; nextOnly: boolean; cutoff: string | null; remindAt: string | null; autoAt: string | null; autoOn: boolean; noCancel: boolean; canAuto: boolean; prevOrderDate: string | null; items: any[] }>();
+  const suppliers = new Map<string, { standingOn: boolean; standingSkips: Array<{ day: string; by: string | null; at: string }>; standingPaused: boolean; standingPausedBy: string | null; standingPausedAt: string | null; supplierId: string; supplierName: string; shortName: string | null; about: string | null; prevFromCrew: boolean; lastCrewOrder: string | null; orderedToday: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; nextOnly: boolean; cutoff: string | null; remindAt: string | null; autoAt: string | null; autoOn: boolean; noCancel: boolean; canAuto: boolean; prevOrderDate: string | null; items: any[] }>();
   for (const r of rows) {
     const sup = suppliers.get(r.supplier_id) ?? suppliers.set(r.supplier_id, { supplierId: r.supplier_id, supplierName: r.supplier_name, shortName: r.short_name ?? null, about: r.tagline ?? null, orderEmail: (how.get(r.supplier_id)?.order_method === "email" && how.get(r.supplier_id)?.order_target) || r.order_email || null, coverWeeks: coverFor(r.supplier_id), gapDays: gapFor(r.supplier_id), coverAuto: !cover.has(r.supplier_id) && autoCover.has(r.supplier_id),
       orderDays: orderDays.get(r.supplier_id) ?? [], placeDays: (how.get(r.supplier_id)?.place_days ?? []).map(Number),
@@ -193,7 +196,7 @@ export async function orderingSheet(storeId: string) {
       ...((h: any) => ({ remindAt: h?.remind_at ?? null, autoAt: h?.auto_at ?? null, autoOn: !!h?.auto_on, noCancel: h?.no_cancel ?? !!h?.next_only,
         canAuto: h?.order_method === "sms" ? !!h.order_target : h?.order_method === "email" ? !!r.order_email
           : h?.order_method === "website" && !!h.robot_auto_place && ROBOT_PLACE.has(robotSiteFor(h.order_target, !!h.robot_staff) ?? "") }))(how.get(r.supplier_id)),
-      standingOn: !!how.get(r.supplier_id)?.standing_on,
+      standingOn: !!how.get(r.supplier_id)?.standing_on, standingSkips: skips.filter(k => k.supplier_id === r.supplier_id).map(k => ({ day: k.day as string, by: (k.name as string | null) ?? null, at: k.at as string })),
       // switched off for a while: nothing is filled; who did it and when is said on the sheet
       standingPaused: !!how.get(r.supplier_id)?.standing_paused, standingPausedBy: (how.get(r.supplier_id)?.standing_paused_name as string | null) ?? null, standingPausedAt: (how.get(r.supplier_id)?.standing_paused_at as string | null) ?? null,
       nextOnly: !!how.get(r.supplier_id)?.next_only, cutoff: how.get(r.supplier_id)?.cutoff ?? null, // the delivery day cannot be chosen: the sheet says when the order arrives
@@ -870,6 +873,7 @@ export const basketDayOf = (h: { next_only?: boolean | null; cutoff?: string | n
 // the standing amounts in use: only a supplier whose standing order is switched on (ordering_supplier_settings.standing_on) shows or fills them
 const STANDING = sql`SELECT s.product_id, s.supplier_id, s.amounts, x.next_only, x.cutoff, x.order_days FROM order_standing s
   JOIN ordering_supplier_settings x ON x.store_id = s.store_id AND x.supplier_id = s.supplier_id AND x.standing_on WHERE s.amounts IS NOT NULL`;
+const has = async (q: any) => ((await db.execute(q)) as any).rows.length > 0;
 // the ones that FILL: not while the standing order is switched off (the amounts stay saved and shown)
 const STANDING_LIVE = sql`${STANDING} AND NOT x.standing_paused`;
 /** The owner's / a sender's standing amounts for an item: one number per delivery weekday ({"1": 4, "4": 6}, 0 = Sunday). None left removes the item. The basket already filled for today is left as it is. */
@@ -901,6 +905,7 @@ async function fillDay(storeId: string, supplierId: string, day: string, standin
   const dow = new Date(`${day}T00:00:00Z`).getUTCDay(); // the DELIVERY day's own amount: Thursday's basket starts with Thursday's number
   const todays = standing.map(r => ({ product_id: r.product_id, qty: Number(r.amounts?.[dow]) })).filter(r => r.qty > 0);
   if (!todays.length) return;
+  if (await has(sql`SELECT 1 FROM order_standing_skip WHERE store_id = ${storeId} AND supplier_id = ${supplierId} AND day = ${day}::date`)) return; // skipped: not filled, and not claimed — an undo fills it
   const got = ((await db.execute(sql`INSERT INTO order_auto_log (store_id, supplier_id, day, kind) VALUES (${storeId}, ${supplierId}, ${day}::date, 'fill') ON CONFLICT DO NOTHING RETURNING 1`)) as any).rows.length > 0;
   if (!got) return;
   for (const r of todays) await db.execute(sql`INSERT INTO order_basket (store_id, product_id, supplier_id, qty, standing, day) VALUES (${storeId}, ${r.product_id}, ${supplierId}, ${r.qty}, true, ${into}) ON CONFLICT (store_id, product_id, day) DO NOTHING`);
@@ -927,7 +932,6 @@ export async function setStandingPaused(storeId: string, supplierId: string, pau
       WHERE store_id = ${storeId} AND supplier_id = ${supplierId}`);
     return { ok: true, paused, removed: gone.length, filled: false };
   }
-  const has = async (q: any) => ((await db.execute(q)) as any).rows.length > 0;
   const fill = resumeFills({ day, removedDay: h.removed_day ?? null, hm: sydney(now).hm, autoAt: h.auto_on ? h.auto_at ?? null : null,
     claimed: await has(sql`SELECT 1 FROM order_auto_log WHERE store_id = ${storeId} AND supplier_id = ${supplierId} AND day = ${day}::date AND kind = 'fill'`),
     orderToday: await has(sql`SELECT 1 FROM purchase_orders WHERE store_id = ${storeId} AND supplier_id = ${supplierId} AND status NOT IN ('failed', 'cancelled')
@@ -938,6 +942,51 @@ export async function setStandingPaused(storeId: string, supplierId: string, pau
   else await db.execute(sql`INSERT INTO order_auto_log (store_id, supplier_id, day, kind) VALUES (${storeId}, ${supplierId}, ${day}::date, 'fill') ON CONFLICT DO NOTHING`);
   if (fill) await fillStanding(storeId, now);
   return { ok: true, paused, removed: 0, filled: fill && await has(sql`SELECT 1 FROM order_basket WHERE store_id = ${storeId} AND supplier_id = ${supplierId} AND day = '' AND standing LIMIT 1`) };
+}
+/**
+ * ONE delivery day's standing order skipped / put back (owner, 2026-12-08; mockup data/mockups/skip-delivery.png). The switch above is
+ * the whole standing order; this is one day of it, the current delivery or a later one.
+ * Skip: that day is not filled (fillDay), and the standing lines nobody touched leave its basket now. What people put in stays and still goes.
+ * Put back: a later day simply fills when its time comes. The current delivery fills now — but not after an order went today, and after
+ * tonight's send time it is refused (the same two reasons as resumeFills): by then a number typed on the line is the way.
+ * The store's order people are told each time (notify kind order_skipped).
+ */
+export async function setStandingSkip(storeId: string, supplierId: string, day: string, skip: boolean, by: string | null, now = new Date()) {
+  const [h] = ((await db.execute(sql`SELECT x.standing_on, x.standing_paused, x.next_only, x.cutoff, x.order_days, x.auto_on, x.auto_at, coalesce(nullif(s.short_name, ''), s.name) AS name
+    FROM ordering_supplier_settings x JOIN suppliers s ON s.id = x.supplier_id WHERE x.store_id = ${storeId} AND x.supplier_id = ${supplierId}`)) as any).rows;
+  if (!h?.standing_on) throw new Error("This supplier has no standing order");
+  if (h.standing_paused) throw new Error("The standing order is off — there is nothing to skip");
+  const cur = basketDayOf(h, now), days = (h.order_days ?? []).map(Number), autoAt: string | null = h.auto_on ? h.auto_at ?? null : null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(Date.parse(day)) || day < cur || day > addDays(sydneyToday(), 60)
+    || (days.length && !days.includes(new Date(`${day}T00:00:00Z`).getUTCDay()))) throw new Error("Not a delivery day that can be skipped");
+  const was = await has(sql`SELECT 1 FROM order_standing_skip WHERE store_id = ${storeId} AND supplier_id = ${supplierId} AND day = ${day}::date`);
+  if (was === skip) return { ok: true, skip, removed: 0, left: 0, filled: false };
+  const [who] = by ? ((await db.execute(sql`SELECT coalesce(nullif(nickname, ''), first_name) AS name FROM employees WHERE id = ${by}`).catch(() => ({ rows: [] }))) as any).rows : [];
+  const tell = (text: string) => notify(storeId, "order_skipped", { text, ref: `${storeId}:${supplierId}`, cutoff: h.cutoff ?? null, link: role => (role === "ADMIN" ? "/admin/ordering" : "/m/portal?dest=order") })
+    .catch(e => console.error("skip not told:", e)); // the skip itself never fails on the telling
+  const baskets = day === cur ? sql`day IN ('', ${day})` : sql`day = ${day}`; // the current delivery's basket is '' (a held one of the same day counts too)
+  if (skip) {
+    await db.execute(sql`DELETE FROM order_standing_skip WHERE store_id = ${storeId} AND day < ${addDays(sydneyToday(), -7)}::date`);
+    await db.execute(sql`INSERT INTO order_standing_skip (store_id, supplier_id, day, by) VALUES (${storeId}, ${supplierId}, ${day}::date, ${by}) ON CONFLICT DO NOTHING`);
+    const gone: any[] = ((await db.execute(sql`DELETE FROM order_basket WHERE store_id = ${storeId} AND supplier_id = ${supplierId} AND standing AND ${baskets} RETURNING product_id, qty, day`)) as any).rows;
+    for (const g of gone) await db.execute(sql`INSERT INTO order_basket_log (store_id, supplier_id, product_id, qty, prev_qty, set_by, day) VALUES (${storeId}, ${supplierId}, ${g.product_id}, NULL, ${g.qty}, ${by}, ${g.day || null})`);
+    const left = ((await db.execute(sql`SELECT 1 FROM order_basket WHERE store_id = ${storeId} AND supplier_id = ${supplierId} AND ${baskets}`)) as any).rows.length;
+    await tell(skippedText(h.name, day, who?.name ?? null, left, autoAt));
+    return { ok: true, skip, removed: gone.length, left, filled: false };
+  }
+  let filled = false;
+  if (day === cur) {
+    if (autoAt && sydney(now).hm >= autoAt) throw new Error("Tonight's send time has passed — add what you need on the order sheet instead");
+    const sent = await has(sql`SELECT 1 FROM purchase_orders WHERE store_id = ${storeId} AND supplier_id = ${supplierId} AND status NOT IN ('failed', 'cancelled')
+      AND ((created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Australia/Sydney')::date = ${sydney(now).day}::date LIMIT 1`);
+    await db.execute(sql`DELETE FROM order_standing_skip WHERE store_id = ${storeId} AND supplier_id = ${supplierId} AND day = ${day}::date`);
+    // as with the switch: the day's 'fill' row is "once" — taken away to fill now, put there after an order has gone so nothing fills a second order
+    if (sent) await db.execute(sql`INSERT INTO order_auto_log (store_id, supplier_id, day, kind) VALUES (${storeId}, ${supplierId}, ${day}::date, 'fill') ON CONFLICT DO NOTHING`);
+    else { await db.execute(sql`DELETE FROM order_auto_log WHERE store_id = ${storeId} AND supplier_id = ${supplierId} AND day = ${day}::date AND kind = 'fill'`); await fillStanding(storeId, now); }
+    filled = !sent && await has(sql`SELECT 1 FROM order_basket WHERE store_id = ${storeId} AND supplier_id = ${supplierId} AND day = '' AND standing LIMIT 1`);
+  } else await db.execute(sql`DELETE FROM order_standing_skip WHERE store_id = ${storeId} AND supplier_id = ${supplierId} AND day = ${day}::date`);
+  await tell(unskippedText(h.name, day, who?.name ?? null));
+  return { ok: true, skip, removed: 0, left: 0, filled };
 }
 /** While it is off: would the standing order have put anything into the current delivery's basket? (the reminder goes only on such a day) */
 export async function standingDue(storeId: string, supplierId: string, now = new Date()) {

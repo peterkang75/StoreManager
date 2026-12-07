@@ -49,6 +49,8 @@ export const KINDS: Kind[] = [
     who: ["owner", "senders", "managers"], how: ["app", "push", "sms"], after: [0, 15, 60], again: true, def: { on: true, who: ["owner"], how: "push", after: 0, again: false } },
   { key: "order_sent", group: "Ordering", title: "Order sent", desc: "An order went to the supplier, with anything left out.", live: true, every: "each order",
     who: EVERYONE, how: ANY, after: [15, 60], again: false, def: { on: false, who: ["senders"], how: "whatsapp", after: null, again: false } },
+  // routine news, so no text instead of a phone notification: who skipped a delivery's standing order, or put it back
+  live("order_skipped", "Ordering", "A delivery was skipped", "Someone skipped a delivery day's standing order, or put it back.", EVERYONE, ["senders", "owner"], { noText: true, every: "each time" }),
 
   live("roster_out", "Roster and attendance", "Next week's roster is out", "A week's roster was published. Told to the people rostered that week.", ["staff", "managers", "owner"], ["staff"], { noText: true, every: "each roster" }),
   mine("shift_changed", "Roster and attendance", "My shift was changed", "A shift on a published roster was added, moved or removed."),

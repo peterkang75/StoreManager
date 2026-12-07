@@ -500,6 +500,9 @@ const STATEMENTS: string[] = [
   // _day = the delivery day whose untouched standing lines the switch took out (so switching back on can put them back)
   `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS standing_paused boolean NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS standing_paused_by varchar,
      ADD COLUMN IF NOT EXISTS standing_paused_at timestamptz, ADD COLUMN IF NOT EXISTS standing_paused_day date`,
+  // one delivery day's standing order skipped (owner, 2026-12-08): that day is not filled; a row of a day gone by is cleaned on the next skip
+  `CREATE TABLE IF NOT EXISTS order_standing_skip (store_id varchar NOT NULL, supplier_id varchar NOT NULL, day date NOT NULL, by varchar, at timestamptz NOT NULL DEFAULT now(),
+     PRIMARY KEY (store_id, supplier_id, day))`,
   `ALTER TABLE order_basket ADD COLUMN IF NOT EXISTS standing boolean NOT NULL DEFAULT false`, // put there by the standing order and not touched since
   // basket stage 4: a basket belongs to a delivery day. day '' = the current basket (as before); 'YYYY-MM-DD' = held for that later delivery day
   `ALTER TABLE order_basket ADD COLUMN IF NOT EXISTS day text NOT NULL DEFAULT ''`,

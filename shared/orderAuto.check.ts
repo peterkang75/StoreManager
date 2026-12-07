@@ -1,6 +1,6 @@
 // npx tsx shared/orderAuto.check.ts
 import assert from "node:assert/strict";
-import { autoAction, byHandText, dueAt, farAbove, holdText, mustSendText, remindText, resultText, resumeFills, sendDayFor, standingOffText, sydney } from "./orderAuto";
+import { autoAction, byHandText, dueAt, farAbove, holdText, mustSendText, remindText, resultText, resumeFills, sendDayFor, skipRemindText, skippedText, standingOffText, sydney, unskippedText } from "./orderAuto";
 
 const syd = (s: string) => new Date(`${s}+11:00`); // Sydney is UTC+11 in December
 assert.deepEqual(sydney(syd("2026-12-07T19:59")), { day: "2026-12-07", hm: "19:59" });
@@ -53,4 +53,10 @@ assert.equal(resumeFills({ ...on, hm: "23:30", autoAt: null }), true);          
 assert.equal(standingOffText("Pearl", null), "[Order] Pearl standing order is OFF. Nothing will be ordered unless someone adds items or turns it back on. Open the Order screen.");
 assert.match(standingOffText("Pearl", remindText("Pearl", "20:00", [])), /^\[Order\] Pearl basket is ready to check\. Sends at 8:00 pm\. Standing order is OFF/);
 assert.ok(!/robot/i.test(standingOffText("Pearl", null)));
+// a delivery day skipped: what people are told
+assert.equal(skippedText("Pearl", "2026-12-09", "Peter", 0, "20:00"), "Pearl: Peter skipped the Wed 9 Dec delivery. Nothing will be ordered for that day. You can undo it on the Order screen.");
+assert.equal(skippedText("Pearl", "2026-12-09", null, 1, "20:00"), "Pearl: Someone skipped the Wed 9 Dec delivery. The standing order is left out, but 1 item added by hand will still go at 8:00 pm. You can undo it on the Order screen.");
+assert.equal(unskippedText("Pearl", "2026-12-09", "Peter"), "Pearl: Peter put the Wed 9 Dec delivery back. The standing order goes as usual.");
+assert.match(skipRemindText("Pearl", "2026-12-09", null), /^Pearl: the Wed 9 Dec delivery is skipped, so nothing will be ordered\./);
+assert.match(skipRemindText("Pearl", "2026-12-09", remindText("Pearl", "20:00", [])), /Sends at 8:00 pm\. The standing order is skipped for Wed 9 Dec/);
 console.log("orderAuto ok");

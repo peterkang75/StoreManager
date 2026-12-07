@@ -64,6 +64,16 @@ export const resumeFills = (o: { claimed: boolean; removedDay: string | null; da
 export const standingOffText = (supplier: string, usual: string | null) =>
   usual ? `${usual} Standing order is OFF: only what people added will go.`
     : `[Order] ${supplier} standing order is OFF. Nothing will be ordered unless someone adds items or turns it back on. Open the Order screen.`;
+// ── One delivery day's standing order skipped ──────────────────────────────
+const leftText = (left: number, autoAt: string | null) => `${left} item${left === 1 ? "" : "s"} added by hand will still go${autoAt ? ` at ${clockLabel(autoAt)}` : ""}`;
+/** Told to the store's order people when someone skips a day (left = lines people put in, which stay and still go). */
+export const skippedText = (supplier: string, day: string, who: string | null, left: number, autoAt: string | null) =>
+  `${supplier}: ${who ?? "Someone"} skipped the ${dayLabel(day)} delivery. ${left ? `The standing order is left out, but ${leftText(left, autoAt)}.` : "Nothing will be ordered for that day."} You can undo it on the Order screen.`;
+export const unskippedText = (supplier: string, day: string, who: string | null) => `${supplier}: ${who ?? "Someone"} put the ${dayLabel(day)} delivery back. The standing order goes as usual.`;
+/** The daily reminder on a skipped day. `usual` = the ordinary reminder when people have put items in. */
+export const skipRemindText = (supplier: string, day: string, usual: string | null) =>
+  usual ? `${usual} The standing order is skipped for ${dayLabel(day)}: only what people added will go.`
+    : `${supplier}: the ${dayLabel(day)} delivery is skipped, so nothing will be ordered. Need some after all? Undo the skip or add items on the Order screen.`;
 export const byHandText = (supplier: string) => `[Order] ${supplier} order was NOT sent: this supplier's orders are sent by a person. Check it and send it on the Order screen.`;
 export function resultText(supplier: string, kind: "placed" | "stopped" | "waiting", reason: string | null, unusual: string | null) {
   if (kind === "placed") return `[Order] ${supplier} order was sent automatically.${unusual ? ` Unusual amount: ${unusual}.` : ""}`;
