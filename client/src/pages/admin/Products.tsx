@@ -707,7 +707,7 @@ function GroupsView({ storeId, onOpen }: { storeId?: string; onOpen: (p: Product
               onClick={() => { setPick(sg); setTarget("new"); setPickName(word(sg.word)); setPicked(new Set(free(sg).map(i => i.id))); }}>
               <span className="min-w-0 flex-1">
                 <b className="block text-[14.5px] font-semibold text-[#222222]">{word(sg.word)}</b>
-                <span className="block text-[13px] text-[#6a6a6a]">{free(sg).length} {free(sg).length === 1 ? "product looks" : "products look"} alike</span>
+                <span className="block text-[13px] text-[#6a6a6a]">{sg.items.length} {sg.items.length === 1 ? "product has this word" : "products look alike"}{free(sg).length < sg.items.length ? ` · ${free(sg).length} not grouped yet` : ""}</span>
               </span>
               <ChevronRight className="h-5 w-5 shrink-0 text-[#b0b0b0]" />
             </button>
