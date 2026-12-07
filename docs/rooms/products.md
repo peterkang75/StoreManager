@@ -91,3 +91,21 @@
 - 직원 단위: `shared/orderUnits.ts`
 - DB(`server/bootstrap-migrations.ts`): `supplier_products`(nickname, photo_url, name_edited, hidden…), `product_prices`(GST 포함 단가), `item_groups`, `group_picks`(매장별 추천), `hidden_group_suggestions`
 - 운영 DB 접근은 `railway connect Postgres`만(메모리 참고).
+
+## 2026-12-03 인보이스 없는 새 상품 손으로 추가 (Nippon 참기름)
+- 사장님 지시: Nippon `SESAME OIL 1.6KG/10` (AA60002, KADOYA, EACH, $46.80 세금 제외)를 Sushi 주문 목록에 바로 넣기.
+- 한 일(운영 DB, 코드 수정 없음): `supplier_products` 1행(키 `SKU:AA60002` = 인보이스가 만드는 것과 같은 키, source `manual`, 우리 이름 Sesame Oil) + `product_prices` 1행(Sushi, 2026-12-03, 46.80, 수량 없음, source `manual`, 메모에 "사이트 가격, 인보이스 없음"). SQL과 되돌리는 방법: `data/packsize/add-sesame-oil.sql`.
+- 왜 앱의 Add product(`POST /api/products`)를 안 썼나: 그 길은 코드(sku)를 못 넣고 키가 `MANUAL:…`이라 첫 인보이스가 오면 카드가 둘로 갈라지고, 가격에 매장이 안 붙어 주문 목록에 안 뜬다(주문 목록 조건 = 그 매장의 가격 기록 또는 사용량 설정이 있을 것).
+- 확인(Aside, 읽기만): Sushi → Nippon 위쪽 목록 1번째, "EA · 1.6kg · $46.80/ea · $2.92/100g", 경고 없음. `data/packsize/sesame-oil-check.md/.png`.
+- 중복: 참기름은 다른 거래처에 없음 → 묶음 없음.
+- 알아둘 것: 인보이스가 없어 GST 정보는 "모름"으로 잡힌다(참기름은 식품이라 GST 없을 것으로 보이나 미확인). 첫 인보이스가 오면 같은 카드에 실제 가격이 붙는다.
+- **취소·원복(같은 날)**: 사장님이 "물품 잘못 추가했어, 취소해" → 위에서 넣은 카드 1행과 가격 1행을 지웠다(다른 기록·주문 없음 확인 후). 지금 운영 DB에 AA60002는 없다. 새 상품은 사장님이 다시 알려줄 때까지 추가하지 않는다. 아래 배운 점은 그대로 유효.
+- 배운 점: 인보이스 없는 상품도 (1) 인보이스와 같은 키(`SKU:코드`)의 카드 + (2) 그 매장이 붙은 가격 기록 1행이면 주문 목록 위쪽에 정상 표시된다. 앱의 Add product는 코드·매장을 못 넣어 이 용도로는 못 쓴다.
+
+## 2026-12-07 Products 화면 새 디자인 (시안 `data/mockups/products.png`, 영어)
+- 커밋 2e8130e(본체) · 98c31b5(운영 화면 점검 뒤 수정) · 02eb3dd(아이디어 문구). 파일: `client/src/pages/admin/Products.tsx` 전체 다시 씀, `server/productStore.ts`는 `supplierShort`(suppliers.short_name, 없으면 `shortSupplier()`) 한 칸만 추가.
+- 스타일은 알림 설정 화면(NotifySettings)과 같은 방식: 시안의 색 값 그대로, 상품 창은 `Sheet`(오른쪽), 접힌 줄은 `Accordion`, 필터는 `Popover`, 묶음 메뉴는 `DropdownMenu` + `Dialog`/`AlertDialog`.
+- 시안과 다른 점: (1) 접힌 줄 화살표는 아래 방향(제자리에서 펼쳐지므로) (2) 맨 아래 버튼은 고친 게 없으면 Done, 있으면 빨간 Save changes (3) 가격 비교 오른쪽 값에 단위를 붙임($1.48/100g) (4) 'since last time' → 'vs the price before'(직전과 다른 가격과 비교하므로) (5) 가격 기록은 최근 20줄 + Show all.
+- 자리를 옮긴 것: GST 미확인 표시(목록의 *) → 상품 창 가격 아래 주황 글; 크기 'auto' 표시 → 상품 창 Name and details의 크기 칸 아래; 묶음·브랜드·코드·직접 등록 표시 → 상품 창(PC 넓은 화면은 목록에 공급처 이름·코드 열).
+- 같이 고쳐진 옛 문제: 가격 비교에서 연 상품이 목록 필터에 없으면 빈 칸으로 열려 저장 시 값이 지워질 수 있던 것(이제 누른 줄의 자료로 연다).
+- 남은 작은 것: 로딩 0.3초 동안 매장 칩이 빈칸; 휴대폰 가격 기록 표 머리글 줄바꿈; 그래프가 계단처럼 보임(실제 자료). 자료 이상(종이컵류 크기가 ml로 읽혀 $87/100ml, $0.00 상품, 900% 변화)은 `data/order-screen-check/products-new-check.md` 끝에 있음 — 화면 문제가 아니라 크기·가격 자료 문제.
