@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from "react";
-import { AppHeader, HeaderBar, HEADER_ROUND } from "@/components/AppHeader";
+import { AppHeader, HeaderBar, HEADER_ROUND, canGoBack } from "@/components/AppHeader";
+import { BottomNav, tabUrl } from "@/components/BottomNav";
 import { NotifyBell } from "@/components/NotifyBell";
 import sushimeLogo from "../../assets/sushime_logo.png";
 import eatemLogo from "../../assets/eatem_logo.png";
@@ -67,7 +68,7 @@ import {
   CheckCheck,
   Search,
   LayoutDashboard,
-ClipboardList, LayoutGrid, } from "lucide-react";
+} from "lucide-react";
 import type { Notice, ShiftTimesheet, ShoppingItem, ActiveShoppingListItem, StorageItem, ActiveStorageListItem, StorageUnit, Store } from "@shared/schema";
 import { CARD_SHADOW, OrderingPanel } from "@/pages/admin/Ordering";
 import { Badge, MyHours, OrdersToday, dur, orderStores } from "./HomeCards";
@@ -228,6 +229,7 @@ function readDest(): Dest {
   try { raw = new URLSearchParams(window.location.search).get("dest"); } catch { return null; }
   if (raw === "edit-profile") return { activeTab: "settings", subView: "edit-profile" };
   if (raw === "poll") return { activeTab: "home", subView: "poll" };
+  if (raw === "approvals" || raw === "roster" || raw === "attendance") return { activeTab: "manage", subView: raw };
   if (raw === "schedule" || raw === "timesheets" || raw === "order" || raw === "manage" || raw === "settings") return { activeTab: raw, subView: null };
   return null;
 }
@@ -3066,114 +3068,48 @@ function SettingsTab({ session, onLogout, onEditProfile }: { session: Session; o
   );
 }
 
-// ── Bottom Navigation Bar ─────────────────────────────────────────────────────
-
-const NAV_ITEMS: { tab: Tab; label: string; Icon: typeof Home }[] = [
-  { tab: "home",       label: "Home",       Icon: Home },
-  { tab: "schedule",   label: "Schedule",   Icon: CalendarDays },
-  // Timesheets is hidden from the menu until it is reworked (the tab still opens via ?dest=timesheets)
-  { tab: "order",      label: "Order",      Icon: ClipboardList },
-  { tab: "manage",     label: "Manage",     Icon: LayoutGrid }, // owner and managers only
-  { tab: "settings",   label: "Settings",   Icon: Settings },
-];
-
-function BottomNav({ active, onChange, manage }: { active: Tab; onChange: (t: Tab) => void; manage: boolean }) {
-  return (
-    <nav
-      className="shrink-0 z-50 w-full"
-      style={{
-        background: "#ffffff",
-        borderTop: "1px solid #c1c1c1",
-        paddingBottom: "env(safe-area-inset-bottom)",
-        fontFamily: "'Airbnb Cereal VF', Circular, -apple-system, system-ui, sans-serif",
-      }}
-    >
-      <div className="flex items-stretch h-16">
-        {NAV_ITEMS.filter(n => manage || n.tab !== "manage").map(({ tab, label, Icon }) => {
-          const isActive = active === tab;
-          return (
-            <button
-              key={tab}
-              type="button"
-              data-testid={`nav-tab-${tab}`}
-              className="flex-1 flex flex-col items-center justify-center gap-1 transition-colors"
-              onClick={() => onChange(tab)}
-            >
-              <Icon
-                style={{ width: 24, height: 24, color: isActive ? "#222222" : "#6a6a6a", transition: "color 160ms" }}
-                strokeWidth={isActive ? 2.5 : 1.8}
-              />
-              <span
-                style={{
-                  fontSize: 11,
-                  fontWeight: isActive ? 600 : 500,
-                  letterSpacing: "0.02em",
-                  color: isActive ? "#222222" : "#6a6a6a",
-                  transition: "color 160ms",
-                }}
-              >{label}</span>
-            </button>
-          );
-        })}
-      </div>
-    </nav>
-  );
-}
-
 // ── Logged-in App Shell ───────────────────────────────────────────────────────
 
 function AppShell({
-  session, onLogout, activeTab, setActiveTab, subView, setSubView, onPinChanged,
+  session, onLogout, activeTab, subView, go, onBack, onPinChanged,
 }: {
   session: Session;
   onLogout: () => void;
   activeTab: Tab;
-  setActiveTab: (t: Tab) => void;
   subView: SubView;
-  setSubView: (v: SubView) => void;
+  /** open a tab or one of its inner pages (a step in the phone's history) */
+  go: (t: Tab, v?: SubView) => void;
+  onBack: () => void;
   onPinChanged: () => void;
 }) {
-  const [orderSheet, setOrderSheet] = useState(false);
   const [orderAt, setOrderAt] = useState<{ storeId: string; supplierId: string } | null>(null); // Home's "Orders to send today" → that supplier's sheet
-  if (subView === "poll") {
-    return <div className="flex-1 overflow-y-auto"><PollView /></div>;
-  }
-  if (subView === "edit-profile") {
-    return (
-      <div className="flex-1 flex flex-col min-h-0">
-        <div className="flex-1 overflow-y-auto">
-          <EditProfileView session={session} onBack={() => setSubView(null)} />
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="flex-1 flex flex-col min-h-0">
       {/* Scrollable content area — fills available space between header and bottom nav */}
       <div className="flex-1 overflow-y-auto">
-        {activeTab === "home"       && <HomeTab session={session} onEditProfile={() => setSubView("edit-profile")} onOpenPoll={() => setSubView("poll")} onOpenOrder={at => { setOrderAt(at); setActiveTab("order"); }} />}
+        {subView === "poll" ? <PollView /> : subView === "edit-profile" ? <EditProfileView session={session} onBack={onBack} /> : <>
+        {activeTab === "home"       && <HomeTab session={session} onEditProfile={() => go(activeTab, "edit-profile")} onOpenPoll={() => go(activeTab, "poll")} onOpenOrder={at => { setOrderAt(at); go("order"); }} />}
         {activeTab === "schedule"   && <ScheduleTab session={session} />}
         {activeTab === "timesheets" && <TimesheetsTab session={session} />}
         {/* stock counts for everyone in the store; ordering / weekly usage need the switches on the employee card */}
-        {activeTab === "order"      && <PortalOrdering session={session} onSheet={setOrderSheet} openAt={orderAt} />}
+        {activeTab === "order"      && <PortalOrdering session={session} openAt={orderAt} />}
         {activeTab === "manage" && isManagerial(session.role) && (subView === "approvals"
-          ? <AdminTimesheetApprovals portal={{ role: session.role ?? "", onBack: () => setSubView(null) }} />
-          : subView === "roster" ? <AdminRosters portal={{ onBack: () => setSubView(null) }} />
-          : subView === "attendance" ? <AdminTimesheets portal={{ role: session.role ?? "", onBack: () => setSubView(null) }} />
-          : <ManageTab role={session.role} today={getTodayStr()} onOpenApprovals={() => setSubView("approvals")} onOpenRoster={() => setSubView("roster")} onOpenAttendance={() => setSubView("attendance")} />)}
+          ? <AdminTimesheetApprovals portal={{ role: session.role ?? "", onBack }} />
+          : subView === "roster" ? <AdminRosters portal={{ onBack }} />
+          : subView === "attendance" ? <AdminTimesheets portal={{ role: session.role ?? "", onBack }} />
+          : <ManageTab role={session.role} today={getTodayStr()} onOpenApprovals={() => go("manage", "approvals")} onOpenRoster={() => go("manage", "roster")} onOpenAttendance={() => go("manage", "attendance")} />)}
         {activeTab === "settings"   && (
           <SettingsTab
             session={session}
             onLogout={onLogout}
-            onEditProfile={() => setSubView("edit-profile")}
+            onEditProfile={() => go(activeTab, "edit-profile")}
           />
         )}
+        </>}
       </div>
 
-      {/* Bottom nav — always pinned to bottom because parent height is exact viewport */}
-      {/* inside one supplier's order sheet the menu gives way to the Send order bar */}
-      {!(activeTab === "order" && orderSheet) && <BottomNav active={activeTab} manage={isManagerial(session.role)} onChange={t => { setOrderAt(null); setSubView(null); setActiveTab(t); }} />}
+      {/* Bottom navigation — on every page of the portal, inner pages and the order sheet included (its Send bar sits above it) */}
+      <BottomNav active={activeTab} manage={isManagerial(session.role)} onChange={t => { setOrderAt(null); go(t); }} />
 
       {/* First-login reminder: user may set a new PIN now or skip to later.
           Skipping clears the local flag so the modal doesn't keep re-opening
@@ -3215,8 +3151,7 @@ export function EmployeePortal() {
     setSession(null);
     // Reset navigation state so the next user lands on Home, not whichever tab
     // the previous session left behind.
-    setActiveTab("home");
-    setSubView(null);
+    go("home", null, true);
   };
   const handleLogin  = (s: Session) => {
     saveSession(s);
@@ -3225,11 +3160,23 @@ export function EmployeePortal() {
     setSubView(dest?.subView ?? null);
   };
   const handlePinChanged = () => setSession(s => s ? { ...s, isFirstLogin: false } : s);
-  const showBack = !!session && (subView !== null || activeTab !== "home");
-  const handleBack = () => {
-    if (subView) setSubView(null);
-    else setActiveTab("home");
+  // Every tab and inner page is a step in the phone's history (its address says which), so the header's Back, the
+  // edge swipe and Android's back key all return to the page before — and coming back from an admin page lands on the tab it was opened from.
+  const go = (tab: Tab, sub: SubView = null, replace = false) => {
+    const url = tabUrl(sub ?? tab);
+    if (replace) window.history.replaceState(null, "", url);
+    else if (url !== window.location.pathname + window.location.search) window.history.pushState(null, "", url);
+    setActiveTab(tab);
+    setSubView(sub);
   };
+  useEffect(() => {
+    const pop = () => { const d = readDest(); setActiveTab(d?.activeTab ?? "home"); setSubView(d?.subView ?? null); };
+    window.addEventListener("popstate", pop);
+    return () => window.removeEventListener("popstate", pop);
+  }, []);
+  const showBack = !!session && (subView !== null || activeTab !== "home");
+  // opened straight on this page (a link, a notification) there is nothing behind it: its parent takes its place
+  const handleBack = () => (canGoBack() ? window.history.back() : go(subView ? activeTab : "home", null, true));
 
   const { data: headerStores = [] } = useQuery<Store[]>({ queryKey: ["/api/stores"], enabled: !!session });
   const roleUpper = session?.role?.toUpperCase();
@@ -3238,8 +3185,8 @@ export function EmployeePortal() {
     enabled: roleUpper === "MANAGER",
     staleTime: 60_000,
   });
-  const showAdminDashboard =
-    !!session && !isManagerial(session.role) && (
+  const showAdminDashboard = // the computer's dashboard: never offered on a phone (shared/phonePages.ts)
+    !!session && !isManagerial(session.role) && window.innerWidth >= 768 && (
       roleUpper === "OWNER" ||
       roleUpper === "ADMIN" ||
       (roleUpper === "MANAGER" && headerPermissions.some(p => p.role === "MANAGER" && p.allowed)) ||
@@ -3262,9 +3209,9 @@ export function EmployeePortal() {
               session={session}
               onLogout={handleLogout}
               activeTab={activeTab}
-              setActiveTab={setActiveTab}
               subView={subView}
-              setSubView={setSubView}
+              go={go}
+              onBack={handleBack}
               onPinChanged={handlePinChanged}
             />
           : <div style={{ flex: 1, display: "flex", flexDirection: "column", overflowY: "auto" }}>
@@ -3277,13 +3224,13 @@ export function EmployeePortal() {
   );
 }
 
-function PortalOrdering({ session, onSheet, openAt }: { session: Session; onSheet?: (open: boolean) => void; openAt?: { storeId: string; supplierId: string } | null }) {
+function PortalOrdering({ session, openAt }: { session: Session; openAt?: { storeId: string; supplierId: string } | null }) {
   const { data: stores = [] } = useQuery<Store[]>({ queryKey: ["/api/stores"] });
   // only the two shops order stock; the other "stores" are companies
   const mine = orderStores(session, stores);
   if (!mine.length) return <p style={{ fontSize: 14, color: "#6a6a6a", padding: 16 }}>You are not assigned to a store yet.</p>;
   // the owner on the phone gets the owner's ordering tools too (robot try-out, auto-order switch)
-  return <OrderingPanel stores={mine} lang="en" isAdmin={(session.role ?? "").toUpperCase() === "ADMIN"} mobile onSheet={onSheet} openAt={openAt} />;
+  return <OrderingPanel stores={mine} lang="en" isAdmin={(session.role ?? "").toUpperCase() === "ADMIN"} mobile openAt={openAt} />;
 }
 
 // Staff poll (shared/polls.ts) — the dark card on Home, or the shared link /m/portal?dest=poll

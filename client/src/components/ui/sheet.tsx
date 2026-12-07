@@ -6,8 +6,10 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { useBackClosable } from "@/lib/backStack"
 
-const Sheet = SheetPrimitive.Root
+// on a phone Back (the edge swipe, the back key) closes it — lib/backStack.ts
+const Sheet = (props: React.ComponentProps<typeof SheetPrimitive.Root>) => <SheetPrimitive.Root {...props} {...useBackClosable(props)} />
 
 const SheetTrigger = SheetPrimitive.Trigger
 

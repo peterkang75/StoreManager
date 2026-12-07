@@ -485,7 +485,8 @@ export function MobileDailyClose() {
       </div>
 
       {/* Fixed send bar. Solid background: iOS Safari mis-places a fixed bar that has a backdrop blur. */}
-      <div className="fixed inset-x-0 bottom-0 z-50 border-t border-black/[0.08] bg-white px-4 pt-3" style={{ paddingBottom: "calc(12px + env(safe-area-inset-bottom))" }}>
+      <div className="fixed inset-x-0 z-40 border-t border-black/[0.08] bg-white px-4 pt-3" /* above the bottom navigation, which then owns the home-indicator room */
+        style={{ bottom: "var(--bottom-nav, 0px)", paddingBottom: "max(12px, calc(12px + env(safe-area-inset-bottom) - var(--bottom-nav, 0px)))" }}>
         {!canSubmit && !submitMutation.isPending && (
           <p className="mb-2 text-center text-[12.5px] text-[#6a6a6a]" data-testid="text-submit-hint">
             {!storeId ? "Choose the store first." : "Fill in POS sales, the cash part and both floats (type 0 if none)."}

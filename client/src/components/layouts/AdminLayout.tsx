@@ -1,11 +1,13 @@
 import { useState } from "react";
-import { HeaderBar, HEADER_ROUND, canGoBack, goBack } from "@/components/AppHeader";
+import { HeaderBar, goBack } from "@/components/AppHeader";
+import { BottomNav, isManagerial, portalRole, tabUrl } from "@/components/BottomNav";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { NotifyBell } from "@/components/NotifyBell";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
 import { 
   Boxes,
+  Monitor,
   Store, 
   Users, 
   UserCheck, 
@@ -337,10 +339,43 @@ interface AdminLayoutProps {
   title?: string;
 }
 
+/**
+ * A phone's frame for an admin page: the one bar on top, the page, the bottom navigation — no side menu.
+ * Back never leaves the phone app: with nothing behind this page it goes to the Manage tab, not the computer's dashboard.
+ */
+export function PhoneAdmin({ title, children }: AdminLayoutProps) {
+  const { currentRole } = useAdminRole();
+  const role = portalRole();
+  return (
+    <div className="flex h-[100dvh] w-full flex-col overflow-x-hidden bg-white">
+      <HeaderBar title={title ?? "Crew"} onBack={() => goBack(tabUrl("manage"))}>
+        <main className="flex-1 overflow-y-auto overflow-x-hidden bg-muted/30">
+          <div className="mx-auto w-full min-w-0 max-w-7xl p-3 sm:p-6">{children}</div>
+        </main>
+        <BottomNav active="manage" manage={role ? isManagerial(role) : currentRole !== "STAFF"} />
+      </HeaderBar>
+    </div>
+  );
+}
+
+/** A phone opened a page that has no phone layout (an old link, a notification): say so, keep the navigation. */
+export function ComputerOnly({ path }: { path: string }) {
+  const name = [...dashboardNavItem, ...financeNavItems, ...operationsNavItems, ...hiringNavItems, ...commsNavItems, ...settingsNavItems].find(x => x.url === path)?.title;
+  return (
+    <PhoneAdmin title={name}>
+      <div className="flex flex-col items-center px-6 pt-16 text-center text-[#222222]" data-testid="page-computer-only">
+        <span className="flex h-16 w-16 items-center justify-center rounded-full bg-[#f2f2f2]"><Monitor className="h-7 w-7" strokeWidth={1.6} /></span>
+        <p className="mt-5 text-[20px] font-bold tracking-tight">This page is for a computer</p>
+        <p className="mt-2 text-[15px] leading-snug text-[#6a6a6a]">{name ? `${name} has no phone screen yet.` : "It has no phone screen yet."} Open Crew on a computer to use it.</p>
+      </div>
+    </PhoneAdmin>
+  );
+}
+
 export function AdminLayout({ children, title }: AdminLayoutProps) {
   const { currentRole } = useAdminRole();
   const phone = useIsMobile() || window.innerWidth < 768; // known on the first paint, so the page under the bar is not mounted twice
-  const [location] = useLocation();
+  if (phone) return <PhoneAdmin title={title}>{children}</PhoneAdmin>;
 
   const style = {
     "--sidebar-width": "16rem",
@@ -369,14 +404,6 @@ export function AdminLayout({ children, title }: AdminLayoutProps) {
       <div className="flex h-screen w-full overflow-x-hidden">
         <AdminSidebar />
         <div className="flex flex-col flex-1 min-w-0 max-w-full">
-          {phone ? (
-            // phones: the one bar of the whole site (components/AppHeader.tsx) — back, the page's name, the menu, the bell last.
-            // The dashboard is the first admin page: it has a back button only when the visit came from somewhere (the staff portal).
-            <HeaderBar title={title ?? "Crew"} onBack={location !== "/admin" || canGoBack() ? () => goBack("/admin") : null}
-              tools={<SidebarTrigger className={HEADER_ROUND} aria-label="Open the admin menu" title="Menu" data-testid="button-sidebar-toggle" />}>
-              {main}
-            </HeaderBar>
-          ) : (<>
           <header className="h-14 flex items-center gap-4 px-4 border-b bg-white sticky top-0 z-40">
             <SidebarTrigger data-testid="button-sidebar-toggle" />
             {title && (
@@ -394,7 +421,6 @@ export function AdminLayout({ children, title }: AdminLayoutProps) {
             <NotifyBell />
           </header>
           {main}
-          </>)}
         </div>
       </div>
     </SidebarProvider>

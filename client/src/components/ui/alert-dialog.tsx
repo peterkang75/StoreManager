@@ -2,9 +2,11 @@ import * as React from "react"
 import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog"
 
 import { cn } from "@/lib/utils"
+import { useBackClosable } from "@/lib/backStack"
 import { buttonVariants } from "@/components/ui/button"
 
-const AlertDialog = AlertDialogPrimitive.Root
+// on a phone Back (the edge swipe, the back key) closes it — lib/backStack.ts
+const AlertDialog = (props: React.ComponentProps<typeof AlertDialogPrimitive.Root>) => <AlertDialogPrimitive.Root {...props} {...useBackClosable(props)} />
 
 const AlertDialogTrigger = AlertDialogPrimitive.Trigger
 

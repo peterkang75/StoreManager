@@ -4,7 +4,7 @@
 import { useState, useMemo, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { AdminLayout } from "@/components/layouts/AdminLayout";
-import { AppHeader } from "@/components/AppHeader";
+import { AppHeader, useBackCloses } from "@/components/AppHeader";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
@@ -96,6 +96,7 @@ export function AdminCash() {
   const [weekStart, setWeekStart] = useState<string>(() => getMonday(new Date()));
   const weekEnd = addDays(weekStart, 6);
   const [day, setDay] = useState<string | null>(null);
+  useBackCloses(!!day, () => setDay(null)); // one day is a step the phone can go back from
   const [editing, setEditing] = useState<{ id: string; fields: EditFields } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<DailyClosing | null>(null);
 

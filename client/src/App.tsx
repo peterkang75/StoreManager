@@ -1,4 +1,7 @@
-import { Switch, Route, Redirect } from "wouter";
+import { Switch, Route, Redirect, useLocation } from "wouter";
+import { useIsMobile } from "@/hooks/use-mobile";
+import { phoneTarget } from "@shared/phonePages";
+import { ComputerOnly } from "@/components/layouts/AdminLayout";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -56,16 +59,25 @@ function DashboardByRole() {
 
 // Wrap an admin page with RequireAuth (default: any logged-in admin tier).
 // Pass `allowed` to restrict to specific roles (e.g., AccessControl is ADMIN-only).
+// On a phone (narrower than 768 px) only pages with a phone layout open (shared/phonePages.ts): a page whose phone
+// version lives in the staff portal goes there, any other says "This page is for a computer". Screen size only — the role checks are RequireAuth's, as before.
 function Admin({ children, allowed }: { children: React.ReactNode; allowed?: string[] }) {
+  const [location] = useLocation();
+  const phone = useIsMobile() || window.innerWidth < 768;
+  const to = phone ? phoneTarget(location) : location;
+  if (to === null) return <ComputerOnly path={location} />;
+  if (to !== location) return <Redirect to={to} replace />;
   return <RequireAuth allowed={allowed}>{children}</RequireAuth>;
+}
+// the address with nothing after it: a phone starts in the staff portal, a computer on the dashboard
+function Start() {
+  return <Redirect to={window.innerWidth < 768 ? "/m/portal" : "/admin"} />;
 }
 
 function Router() {
   return (
     <Switch>
-      <Route path="/">
-        <Redirect to="/admin" />
-      </Route>
+      <Route path="/"><Start /></Route>
 
       {/* Phase B: admin login page (no auth required to view) */}
       <Route path="/admin/login" component={AdminLogin} />

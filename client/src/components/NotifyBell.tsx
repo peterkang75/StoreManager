@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Bell, BellRing, Share, SquarePlus } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { phoneTarget } from "@shared/phonePages";
 import { useToast } from "@/hooks/use-toast";
 
 type Item = { id: string; kind: string; title: string; body: string; link: string | null; urgent: boolean; at: string; read: boolean };
@@ -91,7 +92,9 @@ export function NotifyBell({ className = "", style }: { className?: string; styl
   };
   const openItem = async (n: Item) => {
     if (!n.read) await apiRequest("POST", "/api/notify/read", { id: n.id }).catch(() => {});
-    if (n.link && n.link.startsWith("/") && !n.link.startsWith("//")) window.location.href = n.link; // only ever a page of this app
+    const link = n.link && n.link.startsWith("/") && !n.link.startsWith("//") ? n.link : null; // only ever a page of this app
+    const to = link && window.innerWidth < 768 ? phoneTarget(link) : link; // a phone does not leave for a page made for a computer: the notice is just marked read
+    if (to) window.location.href = to;
     else refresh();
   };
   const readAll = async () => { await apiRequest("POST", "/api/notify/read", {}).catch(() => {}); refresh(); };

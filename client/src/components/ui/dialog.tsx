@@ -5,8 +5,10 @@ import * as DialogPrimitive from "@radix-ui/react-dialog"
 import { X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { useBackClosable } from "@/lib/backStack"
 
-const Dialog = DialogPrimitive.Root
+// on a phone Back (the edge swipe, the back key) closes it — lib/backStack.ts
+const Dialog = (props: React.ComponentProps<typeof DialogPrimitive.Root>) => <DialogPrimitive.Root {...props} {...useBackClosable(props)} />
 
 const DialogTrigger = DialogPrimitive.Trigger
 

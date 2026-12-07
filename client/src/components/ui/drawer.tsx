@@ -4,6 +4,7 @@ import * as React from "react"
 import { Drawer as DrawerPrimitive } from "vaul"
 
 import { cn } from "@/lib/utils"
+import { useBackClosable } from "@/lib/backStack"
 
 const Drawer = ({
   shouldScaleBackground = true,
@@ -12,6 +13,7 @@ const Drawer = ({
   <DrawerPrimitive.Root
     shouldScaleBackground={shouldScaleBackground}
     {...props}
+    {...useBackClosable(props) /* on a phone Back closes it — lib/backStack.ts */}
   />
 )
 Drawer.displayName = "Drawer"

@@ -447,6 +447,17 @@
     - 적용: Products(+), Automation Rules(New Rule → +), Notifications(위 빈 간격 줄임). Triage Inbox는 버튼이 여럿(Apply Rules, Refresh)이고 "추가"가 아니라 제자리에 둠.
     - 같이: 관리자 휴대폰에서 줄 아래 겹치던 큰 제목 숨김(Products, Automation Rules, Triage Inbox), 메뉴 버튼에 화면 낭독용 이름 "Open the admin menu".
 
+76. **휴대폰은 휴대폰 앱 안에 머문다** (12-07, 사장님: "Product 페이지에서 뒤로 가기 누르면 데스크톱 대시보드로 나가고 … 하단 네비게이션은 언제나 떠있어서 … 전에 데스크톱 화면으로 이동했던 버튼은 없애 … 스와이프로 뒤로가기"). 모양·이동만 바꿈 — 기능·권한·계산 그대로.
+    - 원인: Manage가 관리자 화면을 "페이지 새로 열기"로 열어서 지나온 기록이 0이 됐고, 그때 머리줄 뒤로 가기는 부모 화면으로 가는데 그 부모가 /admin(컴퓨터 대시보드)였다. 대시보드에는 휴대폰으로 돌아오는 길이 옆 메뉴 맨 아래 한 줄뿐이었다.
+    - 휴대폰 = 화면 폭 768px 미만(useIsMobile과 같은 선). 태블릿·컴퓨터는 이 규칙을 읽지 않는다.
+    - **휴대폰용 화면 목록은 한 곳**: `shared/phonePages.ts` (`PHONE_ADMIN_PAGES`, `phoneTarget`). 지금: Pending approvals, Roster, Attendance history, Cash & close, Products, Settings→Notifications, Employees(+한 사람 화면), Candidates. Employees·Candidates는 새 디자인은 아니고 예전에 만든 좁은 화면 배치(카드 목록)라 넣었다 — 빼려면 목록에서 한 줄 지우면 된다. /admin/ordering은 휴대폰에서 Order 탭으로 보낸다.
+    - 목록에 없는 /admin 화면을 휴대폰으로 열면(옛 링크·알림) "This page is for a computer" + 아래 메뉴(App.tsx `Admin`, AdminLayout `ComputerOnly`). 주소만 치면(/) 휴대폰은 /m/portal로. 권한 검사(RequireAuth)는 그대로.
+    - 휴대폰에서 안 보이게 된 것: Manage의 Dashboard·Invoices·Suppliers·Notices·Store settings 줄(맨 아래 "On the computer only" 한 줄에 이름만), 직원 포털·단독 화면 머리줄의 Dashboard 버튼, 관리자 머리줄의 옆 메뉴 버튼(옆 메뉴 자체를 휴대폰에서 안 그림). Manage에 "Notification settings" 줄 추가(사장님만) — 옆 메뉴가 없어지면 갈 길이 없어서. 종 목록에서 컴퓨터용 화면으로 가는 알림은 휴대폰에서 읽음 처리만.
+    - 뒤로 가기: 관리자 화면의 부모는 Manage 탭(/m/portal?dest=manage). Manage → 관리자 화면은 앱 안 이동(새로 열기 아님)이라 뒤로·밀기가 제자리로 돌아온다.
+    - 아래 메뉴(`components/BottomNav.tsx`)는 휴대폰 모든 화면에: 직원 포털(주문지·Poll·Edit my profile 포함), 휴대폰용 관리자 화면, Daily close·Clock·My roster(포털에 로그인한 사람만 — 지원서 쓰는 방문자는 없음). 같은 역할이면 같은 탭, 관리자 화면에서는 Manage가 켜짐. 화면 아래 고정 버튼 줄(Check and send, Send daily close, 직원 Save)은 메뉴 위에 놓인다(`--bottom-nav` 높이). 창·시트·키보드는 메뉴를 덮어도 됨.
+    - 밀어서 뒤로(조사+기반 작업, 손가락 동작은 따로 안 만듦): 아이폰 가장자리 밀기 = 브라우저 기록 한 칸 뒤로. 그래서 한 걸음마다 기록을 남긴다(`lib/backStack.ts`). 직원 포털의 탭·안쪽 화면은 주소에 적힌다(?dest=…). 주문지 한 장, Cash 하루 화면, 모든 창·시트·서랍(Dialog·Sheet·AlertDialog·Drawer)은 열 때 기록 한 칸, 뒤로 가면 닫히고, 자기 버튼으로 닫으면 그 칸을 지운다. 휴대폰 폭에서만.
+    - 안 한 것: 손으로 만든 전체 화면 창 5개(로봇 기다리는 화면, 승인·출근 기록의 수정 창, 직원 화면의 사진 창 2개)는 뒤로 가기로 닫히지 않는다. 주문 화면 안의 주(week) 넘기기·가게 바꾸기 같은 것은 기록에 안 남긴다(걸음이 아니라 보기 설정). 알림을 눌러 들어온 화면은 새로 열리므로 머리줄 뒤로는 부모 화면으로 간다.
+
 ## 진행 중 · 미결
 - Yangzi 문자 번호 임시 변경은 끝남 (12-03 저녁): 사장님 시험 두 번(6:09, 6:22) 뒤 원래 번호(끝 373)로 되돌렸고, 시험 주문은 사본(`data/deleted-test-orders-2026-12-03*.json`)을 뜬 뒤 지움. 지금 Sushi 최근 주문은 Nippon 537641 하나.
 - **거래처 답장이 갈 곳** — 사장님 결정 대기. 지금은 보내는 메일함으로 감(Reply-To 설정 안 함). 문자 답장은 Crew가 못 읽음.

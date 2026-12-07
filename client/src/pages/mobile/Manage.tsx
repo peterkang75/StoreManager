@@ -2,12 +2,13 @@
 // Which rows a person sees comes from Access Control (the same table the computer's sidebar reads);
 // whether a page has a phone screen at all is fixed here.
 import { useQuery } from "@tanstack/react-query";
-import { CalendarDays, ChevronRight, ClipboardCheck, FileText, History, LayoutDashboard, Megaphone, Package, Store, Truck, UserCheck, Users, Wallet, type LucideIcon } from "lucide-react";
+import { useLocation } from "wouter";
+import { phoneTarget } from "@shared/phonePages";
+import { Bell, CalendarDays, LayoutDashboard, ChevronRight, ClipboardCheck, FileText, History, Megaphone, Package, Store, Truck, UserCheck, Users, Wallet, type LucideIcon } from "lucide-react";
 import { getPayrollCycleStart, shiftDate } from "@shared/payrollCycle";
 import { CARD_SHADOW } from "@/pages/admin/Ordering";
 
 type Row = { title: string; url: string; icon: LucideIcon; sub?: string; ownerOnly?: boolean };
-const DASHBOARD: Row = { title: "Dashboard", url: "/admin", icon: LayoutDashboard, sub: "Today's sales, labour, what needs you" };
 export const APPROVALS_URL = "/admin/approvals";
 const GROUPS: { label: string; rows: Row[] }[] = [
   { label: "Team", rows: [
@@ -27,20 +28,27 @@ const GROUPS: { label: string; rows: Row[] }[] = [
     { title: "Notices", url: "/admin/notices", icon: Megaphone },
     // not in Access Control: the computer keeps every Settings page to the owner
     { title: "Store settings", url: "/admin/settings/store-config", icon: Store, ownerOnly: true },
+    { title: "Notification settings", url: "/admin/settings/notifications", icon: Bell, ownerOnly: true },
   ] },
 ];
-const COMPUTER_ONLY = "Accounts payable, Cash flow, Payroll, Storage, Stores";
+const DASHBOARD: Row = { title: "Dashboard", url: "/admin", icon: LayoutDashboard, sub: "Today's sales, labour, what needs you" };
+// A phone (narrower than 768 px) only opens pages that have a phone layout (shared/phonePages.ts): the other rows are
+// named in the last line instead. A wider screen keeps every row, the Dashboard one included.
+const onPhone = () => window.innerWidth < 768;
+const shown = (row: Row) => !onPhone() || !!phoneTarget(row.url);
+const computerOnly = () => [DASHBOARD, ...GROUPS.flatMap(g => g.rows)].filter(row => !shown(row)).map(row => row.title).concat("Accounts payable", "Cash flow", "Payroll", "Storage", "Stores").join(", ");
 
 type Perm = { role: string; route: string; allowed: boolean };
 type Pending = { date: string; actualStartTime: string; actualEndTime: string; scheduledStartTime: string | null; scheduledEndTime: string | null; isUnscheduled: boolean };
 /** A timesheet that is exactly the rostered shift: these can be approved in one go. */
 export const asRostered = (t: Pending) => !t.isUnscheduled && !!t.scheduledStartTime && !!t.scheduledEndTime
   && t.actualStartTime.slice(0, 5) === t.scheduledStartTime.slice(0, 5) && t.actualEndTime.slice(0, 5) === t.scheduledEndTime.slice(0, 5);
-export const isManagerial = (role?: string | null) => ["ADMIN", "OWNER", "MANAGER"].includes((role ?? "").toUpperCase());
+export { isManagerial } from "@/components/BottomNav";
 
 export function ManageTab({ role, today, onOpenApprovals, onOpenRoster, onOpenAttendance }: { role?: string | null; today: string; onOpenApprovals: () => void; onOpenRoster: () => void; onOpenAttendance: () => void }) {
   const r = (role ?? "").toUpperCase();
   const owner = r === "ADMIN" || r === "OWNER";
+  const [, navigate] = useLocation();
   const { data: perms = [] } = useQuery<Perm[]>({ queryKey: ["/api/permissions"], staleTime: 60_000, enabled: !owner });
   const can = (row: Row) => owner || (!row.ownerOnly && perms.some(p => p.role === r && p.route === row.url && p.allowed));
 
@@ -55,7 +63,7 @@ export function ManageTab({ role, today, onOpenApprovals, onOpenRoster, onOpenAt
   const same = recent.filter(asRostered).length, look = recent.length - same;
   const approvalsSub = !pending ? undefined : recent.length === 0 ? "Nothing waiting" : [look && `${look} need a look`, same && `${same} as rostered`].filter(Boolean).join(" · ");
 
-  const open = (row: Row) => (row.url === APPROVALS_URL ? onOpenApprovals() : row.url === "/admin/rosters" ? onOpenRoster() : row.url === "/admin/timesheets" ? onOpenAttendance() : (window.location.href = row.url)); // no phone screen yet: the page as it is today
+  const open = (row: Row) => (row.url === APPROVALS_URL ? onOpenApprovals() : row.url === "/admin/rosters" ? onOpenRoster() : row.url === "/admin/timesheets" ? onOpenAttendance() : navigate(row.url)); // inside the app (no page reload), so Back and the edge swipe return here
   const line = (row: Row, first: boolean) => {
     const sub = row.url === APPROVALS_URL ? approvalsSub : row.sub;
     return (
@@ -72,7 +80,7 @@ export function ManageTab({ role, today, onOpenApprovals, onOpenRoster, onOpenAt
     );
   };
   const card = (rows: Row[]) => <div className="rounded-[20px] bg-white px-4" style={{ boxShadow: CARD_SHADOW }}>{rows.map((row, i) => line(row, i === 0))}</div>;
-  const groups = GROUPS.map(g => ({ ...g, rows: g.rows.filter(can) })).filter(g => g.rows.length);
+  const groups = GROUPS.map(g => ({ ...g, rows: g.rows.filter(row => can(row) && shown(row)) })).filter(g => g.rows.length);
   const moneyShown = groups.some(g => g.rows.some(x => x.url === "/admin/cash" || x.url === "/admin/suppliers/invoices"));
 
   return (
@@ -80,14 +88,14 @@ export function ManageTab({ role, today, onOpenApprovals, onOpenRoster, onOpenAt
       <div>
         <p className="text-[13px] text-[#6a6a6a]">{new Date(today + "T00:00:00").toLocaleDateString("en-AU", { weekday: "long", day: "numeric", month: "long" })}</p>
       </div>
-      {can(DASHBOARD) && card([DASHBOARD])}
+      {can(DASHBOARD) && shown(DASHBOARD) && card([DASHBOARD])}
       {groups.map(g => (
         <section key={g.label} className="flex flex-col gap-2.5">
           <p className="pl-1 text-[13px] font-semibold text-[#6a6a6a]">{g.label === "Suppliers and money" && !moneyShown ? "Suppliers" : g.label}</p>
           {card(g.rows)}
         </section>
       ))}
-      {owner && <p className="-mt-2 px-1 text-[13px] leading-snug text-[#929292]" data-testid="text-computer-only">On the computer only: {COMPUTER_ONLY}.</p>}
+      {owner && <p className="-mt-2 px-1 text-[13px] leading-snug text-[#929292]" data-testid="text-computer-only">On the computer only: {computerOnly()}.</p>}
     </div>
   );
 }

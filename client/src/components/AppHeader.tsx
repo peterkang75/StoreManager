@@ -4,6 +4,7 @@
 // a page inside it that has its own title / back / buttons says so with <AppHeader>, which takes the bar over
 // instead of stacking a second one under it.
 import { createContext, useContext, useEffect, useState } from "react";
+export { canGoBack, goBack, useBackCloses } from "@/lib/backStack"; // Back, in one place
 import { createPortal } from "react-dom";
 import { ArrowLeft } from "lucide-react";
 import { NotifyBell } from "@/components/NotifyBell";
@@ -13,23 +14,6 @@ export const HEADER_ROUND = "flex h-10 w-10 shrink-0 items-center justify-center
 /** The page's one primary action in the bar (add / new): the same round button, filled red. Secondary actions stay grey. */
 export const HEADER_PRIMARY = "flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#ef4444] text-white transition-transform active:scale-95 motion-reduce:transition-none";
 const FONT = "'Airbnb Cereal VF', Circular, -apple-system, system-ui, Roboto, 'Helvetica Neue', sans-serif";
-
-// How deep this visit is in the browser's history, kept on each entry itself: 0 = the page the visit started on.
-// The back button uses it to know whether "back" has anywhere to go (history.length never shrinks, so it cannot tell).
-const depth = () => Number(window.history.state?.crewDepth ?? 0);
-if (typeof window !== "undefined" && !(window.history as any).crewPatched) {
-  (window.history as any).crewPatched = true;
-  const push = window.history.pushState.bind(window.history), replace = window.history.replaceState.bind(window.history);
-  window.history.pushState = (s: any, t: string, u?: string | URL | null) => push({ ...(s ?? {}), crewDepth: depth() + 1 }, t, u);
-  window.history.replaceState = (s: any, t: string, u?: string | URL | null) => replace({ ...(s ?? {}), crewDepth: depth() }, t, u);
-}
-/** Back: the previous page if this visit has one (the phone's own edge swipe does the same), else the given parent page. */
-export function goBack(parent: string) {
-  if (depth() > 0) window.history.back();
-  else window.location.href = parent;
-}
-/** Is there a page of this visit behind the current one? */
-export const canGoBack = () => depth() > 0;
 
 type Spec = { title: React.ReactNode; sub?: React.ReactNode; onBack?: (() => void) | null; actions?: React.ReactNode; big?: boolean };
 const Slot = createContext<{ el: HTMLElement | null; claim: () => () => void; def: Spec } | null>(null);

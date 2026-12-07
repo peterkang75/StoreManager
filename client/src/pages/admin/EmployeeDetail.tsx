@@ -1507,8 +1507,8 @@ export function AdminEmployeeDetail() {
       {/* Mobile: sticky bottom Save bar */}
       {hasChanges && (
         <div
-          className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-background border-t shadow-[0_-4px_12px_rgba(0,0,0,0.08)] px-4 py-3"
-          style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 0.75rem)" }}
+          className="md:hidden fixed inset-x-0 z-40 bg-background border-t shadow-[0_-4px_12px_rgba(0,0,0,0.08)] px-4 py-3"
+          style={{ bottom: "var(--bottom-nav, 0px)", paddingBottom: "max(0.75rem, calc(env(safe-area-inset-bottom) + 0.75rem - var(--bottom-nav, 0px)))" }} // above the phone's bottom navigation
         >
           <Button
             onClick={handleSave}

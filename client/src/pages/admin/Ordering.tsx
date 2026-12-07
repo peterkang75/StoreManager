@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AppHeader } from "@/components/AppHeader";
+import { AppHeader, useBackCloses } from "@/components/AppHeader";
 import { useQuery } from "@tanstack/react-query";
 import { AdminLayout } from "@/components/layouts/AdminLayout";
 import { Input } from "@/components/ui/input";
@@ -207,7 +207,7 @@ function MinOrderNote({ t, b, mo }: { t: (typeof T)[Lang]; b: SupplierBlock; mo:
 
 /** Count stock / order / weekly usage for one store. Used by the owner's page and the staff portal. */
 /** mobile: the staff portal; Settings shows wherever the user has the usage permission. */
-/** onSheet: told when one supplier's sheet is open (the portal hides its bottom menu there). openAt: arrive on that supplier's sheet (from the portal's Home). */
+/** openAt: arrive on that supplier's sheet (from the portal's Home). */
 /** A supplier ordered from (almost) every day: its own group on the phone, and always on Home's "Orders to send today". */
 /** The days a supplier can be asked to deliver on: its delivery days in the week ahead (the next seven days when none are set). */
 const deliveryDays = (b: SupplierBlock) => deliveryChoices(new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney" }).format(new Date()), b.orderDays);
@@ -227,7 +227,7 @@ function Arrives({ b, t, className = "" }: { b: SupplierBlock; t: (typeof T)[Lan
 // an order for LATER is blue, everywhere; red stays the order that is sent today
 const LATER = "#1f4e8c", LATER_BG = "#eaf1fb";
 export const everyDaySupplier = (b: SupplierBlock) => Math.max(b.placeDays.length, b.orderDays.length) >= 6;
-export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, openAt }: { stores: Store[]; lang: Lang; isAdmin: boolean; mobile?: boolean; onSheet?: (open: boolean) => void; openAt?: { storeId: string; supplierId: string } | null }) {
+export function OrderingPanel({ stores, lang, isAdmin, mobile = false, openAt }: { stores: Store[]; lang: Lang; isAdmin: boolean; mobile?: boolean; openAt?: { storeId: string; supplierId: string } | null }) {
   const t = T[lang], m = M[lang];
   const { toast } = useToast();
   const [storeId, setStoreId] = useState(openAt?.storeId ?? "");
@@ -284,7 +284,8 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
     setWaitBusy(true);
     try { await resolveOrder(storeId, waitId, action, t, toast, deliverOn); } finally { setWaitBusy(false); }
   };
-  useEffect(() => { setIdleOpen(false); onSheet?.(!!supplierPick || !!waitId); return () => onSheet?.(false); }, [supplierPick, waitId]);
+  useEffect(() => { setIdleOpen(false); }, [supplierPick, waitId]);
+  useBackCloses(mobile && !!supplierPick, () => setSupplierPick(null)); // one supplier's sheet is a step the phone can go back from
 
   const [savedAt, setSavedAt] = useState(0); // phone Settings: every field saves on its own; the header says "Saved" for a moment
   useEffect(() => { if (!savedAt) return; const id = setTimeout(() => setSavedAt(0), 2000); return () => clearTimeout(id); }, [savedAt]);
@@ -801,7 +802,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
           </div>}
         </div>)}
         </div>
-        <div className="sticky bottom-0 z-20 mt-auto border-t border-black/[0.08] bg-white px-4 pt-2.5" style={{ paddingBottom: "calc(10px + env(safe-area-inset-bottom))" }} data-testid="text-order-total">
+        <div className="sticky bottom-0 z-20 mt-auto border-t border-black/[0.08] bg-white px-4 pb-2.5 pt-2.5" /* the bottom navigation is under it and owns the home-indicator room */ data-testid="text-order-total">
           {ld ? <p className="pb-2 text-right text-[12px] font-medium text-[#6a6a6a]" data-testid="text-later-saved">{t.savedAsYouGo}</p> : <>
           {sendsNote(b, priced.length > 0)}
           {/* adding alone already saved it; sending is the separate act (said only where nothing else says when it goes) */}
