@@ -6,9 +6,9 @@
 // It works per basket (store + supplier + day), so dated baskets can be added later without changing this.
 import { sql } from "drizzle-orm";
 import { db } from "./db";
-import { orderingSheet, queueRobotOrder, sendOrderSms, sendOrder, basketSent, prepareBaskets } from "./orderingStore";
+import { orderingSheet, queueRobotOrder, sendOrderSms, sendOrder, basketSent, prepareBaskets, standingDue } from "./orderingStore";
 import { notify } from "./notify";
-import { autoAction, byHandText, dueAt, farText, holdText, mustSendText, remindText, resultText, sydney, type BasketLine } from "@shared/orderAuto";
+import { autoAction, byHandText, dueAt, farText, holdText, mustSendText, remindText, resultText, standingOffText, sydney, type BasketLine } from "@shared/orderAuto";
 
 type Sent = { ok: true } | { ok: false; error: string };
 export type AutoDeps = {
@@ -36,28 +36,31 @@ export async function orderAutoTick(d: AutoDeps, now = new Date()) {
   // stage 4: and a basket held for a later delivery day moves in on its sending day
   for (const s of await rows(sql`SELECT store_id FROM ordering_supplier_settings WHERE standing_on UNION SELECT store_id FROM order_basket WHERE day <> ''`)) await prepareBaskets(s.store_id, now).catch(e => console.error("baskets not prepared:", e));
   const sched = await rows(sql`
-    SELECT x.store_id, x.supplier_id, x.remind_at, x.auto_at, x.auto_on, x.sched_set_at FROM ordering_supplier_settings x
-    WHERE (x.remind_at IS NOT NULL OR (x.auto_on AND x.auto_at IS NOT NULL)
+    SELECT x.store_id, x.supplier_id, x.remind_at, x.auto_at, x.auto_on, x.sched_set_at, (x.standing_on AND x.standing_paused) AS paused FROM ordering_supplier_settings x
+    WHERE (x.remind_at IS NOT NULL OR (x.auto_on AND x.auto_at IS NOT NULL) OR (x.standing_on AND x.standing_paused)
         OR EXISTS (SELECT 1 FROM order_auto_log p WHERE p.store_id = x.store_id AND p.supplier_id = x.supplier_id AND p.kind = 'promote' AND p.day >= ${today}::date))
-      AND EXISTS (SELECT 1 FROM order_basket b WHERE b.store_id = x.store_id AND b.supplier_id = x.supplier_id AND b.day = '')`);
+      -- the standing order is switched off: its basket may be empty, and the reminder must still say so
+      AND (EXISTS (SELECT 1 FROM order_basket b WHERE b.store_id = x.store_id AND b.supplier_id = x.supplier_id AND b.day = '') OR (x.standing_on AND x.standing_paused))`);
   const sheets = new Map<string, Awaited<ReturnType<typeof orderingSheet>>>();
   for (const r of sched) {
     try {
       const setAt = r.sched_set_at ? new Date(r.sched_set_at) : null;
       const done = new Set((await rows(sql`SELECT kind FROM order_auto_log WHERE store_id = ${r.store_id} AND supplier_id = ${r.supplier_id} AND day = ${today}::date AND person = ''`)).map(x => x.kind as string));
       // a held basket with no automatic send must not sit forever: on its day the reminder goes even where none is set (3 pm)
-      const remind = dueAt(now, r.remind_at ?? (r.auto_on && r.auto_at ? null : HELD_REMIND), r.remind_at ? setAt : null) && !done.has("remind"), send = !!r.auto_on && dueAt(now, r.auto_at, setAt) && !done.has("send");
+      const remind = dueAt(now, r.remind_at ?? (r.auto_on && r.auto_at && !r.paused ? null : HELD_REMIND), r.remind_at ? setAt : null) && !done.has("remind"), send = !!r.auto_on && dueAt(now, r.auto_at, setAt) && !done.has("send");
       if (!remind && !send) continue;
       if (!sheets.has(r.store_id)) sheets.set(r.store_id, await orderingSheet(r.store_id));
       const b = sheets.get(r.store_id)!.suppliers.find(x => x.supplierId === r.supplier_id);
       const lines = (b?.items ?? []).filter((i: any) => i.basket).map((i: any) => ({ productId: i.productId as string, name: i.name as string, qty: i.basket.qty as number, last: (i.basket.standing ? null : i.prevQty) as number | null })); // an untouched standing amount is never "unusual"
-      if (!b || !lines.length) continue;
+      if (!b) continue;
+      // nothing in the basket: nothing to do — except to say, on a day the standing order would have filled it, that it is switched off
+      if (!lines.length && !(r.paused && remind && await standingDue(r.store_id, r.supplier_id, now))) continue;
       const name = b.shortName || b.supplierName;
       if (remind && await claim(r.store_id, r.supplier_id, today, "remind")) {
         const must = !!b.heldDay && !(b.autoOn && b.canAuto);
-        await say(r.store_id, r.supplier_id, must ? "order_must_send" : "order_remind", must ? mustSendText(name, b.heldDay!) : remindText(name, b.autoOn && b.canAuto ? b.autoAt : null, lines), b.cutoff ?? null);
+        await say(r.store_id, r.supplier_id, must ? "order_must_send" : "order_remind", must ? mustSendText(name, b.heldDay!) : (usual => r.paused ? standingOffText(name, lines.length ? usual : null) : usual)(remindText(name, b.autoOn && b.canAuto ? b.autoAt : null, lines)), b.cutoff ?? null);
       }
-      if (send && await claim(r.store_id, r.supplier_id, today, "send")) await autoSend(d, r.store_id, b, lines, name, today);
+      if (send && lines.length && await claim(r.store_id, r.supplier_id, today, "send")) await autoSend(d, r.store_id, b, lines, name, today);
     } catch (e) { console.error("order auto:", r.store_id, r.supplier_id, e); }
   }
   await results(today);

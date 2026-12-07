@@ -25,7 +25,7 @@ import { fetchLinkedPdfs, backfillLinkedPdfs } from "./linkedPdf";
 import { gmailConfigured, gmailAuthUrl, gmailCallback, gmailDisconnect, gmailStatus, pollGmail, startGmailPoll, backfillGmail, claimMessageId } from "./gmailInbox";
 import { registerRobotWatch, claimCheck, siteLocked, siteOfOrder, cartNotes, resumeLogin } from "./robotWatch";
 import { robotSiteOf } from "@shared/orderRobot";
-import { orderingSheet, recentInvoices, orderingPerms, pinItem, setPhoto, queueRobotOrder, previewOrderSms, sendOrderSms, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, supplierCancelled, invoiceOrderFlags, setDeliveryDay, setAutoPlace, setRobotStaff, setDeliveryRule, setAutoRule, setStanding, openBasket, setBasket, basketSent, canSendOrders, senderList, setSender, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, setOrderMin, setOrderIdent, retryOrder, orderReminder, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
+import { orderingSheet, recentInvoices, orderingPerms, pinItem, setPhoto, queueRobotOrder, previewOrderSms, sendOrderSms, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, supplierCancelled, invoiceOrderFlags, setDeliveryDay, setAutoPlace, setRobotStaff, setDeliveryRule, setAutoRule, setStanding, setStandingPaused, openBasket, setBasket, basketSent, canSendOrders, senderList, setSender, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, setOrderMin, setOrderIdent, retryOrder, orderReminder, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
 import { sendPlainEmail } from "./mailer";
 import { orderAutoTick, autoJustSent } from "./orderAuto";
 import { inbox, markRead, subscribe, unsubscribe, testPush, storeRules, saveRule, testRule, whatsappLive, outboxWaiting, outboxPosted, sendDueTexts, deps as notifyDeps } from "./notify";
@@ -4742,6 +4742,12 @@ export async function registerRoutes(
     const deny = await orderGate(req, "send"); if (deny) return res.status(403).json({ error: deny });
     if (typeof req.body?.productId !== "string" || !req.body?.amounts || typeof req.body.amounts !== "object") return res.status(400).json({ error: "productId and amounts are required" });
     try { res.json(await setStanding(req.params.storeId, req.body.productId, req.body.amounts)); } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
+  });
+  // the standing order itself off / on again {supplierId, paused} — the same people as its amounts
+  app.put("/api/ordering/:storeId/standing/paused", async (req: Request, res: Response) => {
+    const deny = await orderGate(req, "send"); if (deny) return res.status(403).json({ error: deny });
+    if (typeof req.body?.supplierId !== "string" || typeof req.body?.paused !== "boolean") return res.status(400).json({ error: "supplierId and paused are required" });
+    try { res.json(await setStandingPaused(req.params.storeId, req.body.supplierId, req.body.paused, req.user?.id ?? null)); } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });
   // who can send orders at this store — the owner's list
   // ── notifications: a person's own inbox and their own phones (the login decides whose) ──

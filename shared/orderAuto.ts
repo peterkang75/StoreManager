@@ -53,6 +53,17 @@ export const remindText = (supplier: string, autoAt: string | null, lines: Baske
   `[Order] ${supplier} basket is ready to check.${autoAt ? ` Sends at ${clockLabel(autoAt)}.` : ""}${farAbove(lines).length ? ` Check: ${farText(lines)}.` : ""}`;
 export const holdText = (supplier: string, lines: BasketLine[]) =>
   `[Order] ${supplier} order was NOT sent: ${farText(lines)} is far above the last order. Check it and send it on the Order screen.`;
+// ── The standing order switched off for a while ───────────────────────────
+/**
+ * Switched back on: does the current delivery's basket get its standing amounts now? Not after an order has gone today, not after
+ * tonight's send time, and — where that day was already filled before the switch — only if the switch itself took the lines out.
+ */
+export const resumeFills = (o: { claimed: boolean; removedDay: string | null; day: string; orderToday: boolean; hm: string; autoAt: string | null }) =>
+  !o.orderToday && !(o.autoAt && o.hm >= o.autoAt) && (!o.claimed || o.removedDay === o.day);
+/** The daily reminder while it is off: nobody should find out from an empty fridge. `usual` = the ordinary reminder when people have put items in. */
+export const standingOffText = (supplier: string, usual: string | null) =>
+  usual ? `${usual} Standing order is OFF: only what people added will go.`
+    : `[Order] ${supplier} standing order is OFF. Nothing will be ordered unless someone adds items or turns it back on. Open the Order screen.`;
 export const byHandText = (supplier: string) => `[Order] ${supplier} order was NOT sent: this supplier's orders are sent by a person. Check it and send it on the Order screen.`;
 export function resultText(supplier: string, kind: "placed" | "stopped" | "waiting", reason: string | null, unusual: string | null) {
   if (kind === "placed") return `[Order] ${supplier} order was sent automatically.${unusual ? ` Unusual amount: ${unusual}.` : ""}`;

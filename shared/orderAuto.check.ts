@@ -1,6 +1,6 @@
 // npx tsx shared/orderAuto.check.ts
 import assert from "node:assert/strict";
-import { autoAction, byHandText, dueAt, farAbove, holdText, mustSendText, remindText, resultText, sendDayFor, sydney } from "./orderAuto";
+import { autoAction, byHandText, dueAt, farAbove, holdText, mustSendText, remindText, resultText, resumeFills, sendDayFor, standingOffText, sydney } from "./orderAuto";
 
 const syd = (s: string) => new Date(`${s}+11:00`); // Sydney is UTC+11 in December
 assert.deepEqual(sydney(syd("2026-12-07T19:59")), { day: "2026-12-07", hm: "19:59" });
@@ -41,4 +41,16 @@ assert.equal(sendDayFor("2026-12-17", { nextOnly: false, placeDays: [] }), "2026
 assert.equal(sendDayFor("2026-12-17", { nextOnly: false, placeDays: [2] }), "2026-12-15");    // orders on Tuesdays: the Tuesday before
 assert.equal(sendDayFor("2026-12-15", { nextOnly: false, placeDays: [2] }), "2026-12-08");    // never the delivery day itself
 assert.equal(mustSendText("Pearl Seafoods", "2026-12-14"), "[Order] Pearl Seafoods basket for Mon 14 Dec must be sent today. Check it and send it on the Order screen.");
+// the standing order switched back on: fill the current delivery's basket now?
+const on = { claimed: false, removedDay: null, day: "2026-12-09", orderToday: false, hm: "14:00", autoAt: "20:00" };
+assert.equal(resumeFills(on), true);                                                        // off since last week, nothing filled for this day yet
+assert.equal(resumeFills({ ...on, claimed: true, removedDay: "2026-12-09" }), true);         // the switch took today's lines out: they come back
+assert.equal(resumeFills({ ...on, claimed: true }), false);                                  // filled and already sent (or emptied by a person) before the switch: not again
+assert.equal(resumeFills({ ...on, claimed: true, removedDay: "2026-12-08" }), false);        // the lines taken out were another day's
+assert.equal(resumeFills({ ...on, orderToday: true }), false);                               // someone sent an order by hand while it was off
+assert.equal(resumeFills({ ...on, hm: "20:00" }), false);                                    // tonight's send time has come: from the next delivery
+assert.equal(resumeFills({ ...on, hm: "23:30", autoAt: null }), true);                       // no automatic send: there is no send time to miss
+assert.equal(standingOffText("Pearl", null), "[Order] Pearl standing order is OFF. Nothing will be ordered unless someone adds items or turns it back on. Open the Order screen.");
+assert.match(standingOffText("Pearl", remindText("Pearl", "20:00", [])), /^\[Order\] Pearl basket is ready to check\. Sends at 8:00 pm\. Standing order is OFF/);
+assert.ok(!/robot/i.test(standingOffText("Pearl", null)));
 console.log("orderAuto ok");

@@ -496,6 +496,10 @@ const STATEMENTS: string[] = [
   `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS standing_on boolean`,
   `UPDATE ordering_supplier_settings x SET standing_on = true FROM suppliers s, stores st
    WHERE s.id = x.supplier_id AND st.id = x.store_id AND s.name = 'Pearl Seafoods' AND st.name = 'Sushi' AND x.standing_on IS NULL`,
+  // the standing order switched off for a while (owner, 2026-12-08): standing_on still says the supplier HAS one, and the saved amounts stay.
+  // _day = the delivery day whose untouched standing lines the switch took out (so switching back on can put them back)
+  `ALTER TABLE ordering_supplier_settings ADD COLUMN IF NOT EXISTS standing_paused boolean NOT NULL DEFAULT false, ADD COLUMN IF NOT EXISTS standing_paused_by varchar,
+     ADD COLUMN IF NOT EXISTS standing_paused_at timestamptz, ADD COLUMN IF NOT EXISTS standing_paused_day date`,
   `ALTER TABLE order_basket ADD COLUMN IF NOT EXISTS standing boolean NOT NULL DEFAULT false`, // put there by the standing order and not touched since
   // basket stage 4: a basket belongs to a delivery day. day '' = the current basket (as before); 'YYYY-MM-DD' = held for that later delivery day
   `ALTER TABLE order_basket ADD COLUMN IF NOT EXISTS day text NOT NULL DEFAULT ''`,
