@@ -372,6 +372,31 @@ function FormSection({ title, children }: { title: string; children: React.React
   );
 }
 
+// What the joining form left (owner, 2026-12-07): the signature drawn on the form, when the house rules were agreed, and —
+// for forms sent before the photos were also saved on the record itself — the selfie and passport that were uploaded.
+function JoinRecord({ employeeId, hasSelfie, hasPassport, onOpen }: { employeeId: string; hasSelfie: boolean; hasPassport: boolean; onOpen: (url: string) => void }) {
+  const { data } = useQuery<{ docs: { docType: string; url: string }[]; rulesAgreedAt: string | null }>({ queryKey: ["/api/employees", employeeId, "documents"], enabled: !!employeeId, retry: false });
+  const show = (data?.docs ?? []).filter(d => d.docType === "SIGNATURE" || (d.docType === "SELFIE" && !hasSelfie) || (d.docType === "PASSPORT_COVER" && !hasPassport));
+  if (!show.length && !data?.rulesAgreedAt) return null;
+  const NAME: Record<string, string> = { SIGNATURE: "Signature", SELFIE: "Selfie", PASSPORT_COVER: "Passport cover" };
+  return (
+    <div className="space-y-3" data-testid="card-join-record">
+      <p className="font-medium">From the joining form</p>
+      {data?.rulesAgreedAt && <p className="text-sm text-muted-foreground" data-testid="text-rules-agreed">House rules read and agreed on {new Date(data.rulesAgreedAt).toLocaleString("en-AU", { day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "Australia/Sydney" })}.</p>}
+      <div className="flex flex-wrap gap-4">
+        {show.map(d => (
+          <div key={d.docType} className="space-y-1">
+            <p className="text-xs text-muted-foreground">{NAME[d.docType]}</p>
+            {/\.pdf$/i.test(d.url)
+              ? <a href={d.url} target="_blank" rel="noreferrer" className="text-sm underline">Open the PDF</a>
+              : <img src={d.url} alt={NAME[d.docType]} className="h-28 max-w-[260px] cursor-pointer rounded-md border bg-white object-contain" onClick={() => onOpen(d.url)} data-testid={`img-join-${d.docType.toLowerCase()}`} />}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // "Office use only" (owner, 2026-12-07): what was written at the interview, folded — reference for the owner and managers.
 function InterviewInfoCard({ interview }: { interview: Candidate }) {
   const on = interview.createdAt ? new Date(interview.createdAt).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" }) : "";
@@ -1139,6 +1164,8 @@ export function AdminEmployeeDetail() {
                   </div>
                 </div>
               </div>
+
+              <JoinRecord employeeId={employeeId ?? ""} hasSelfie={!!currentData.selfieUrl} hasPassport={!!currentData.passportUrl} onOpen={setLightboxUrl} />
 
               {/* FHC Document */}
               <FhcUploadSection

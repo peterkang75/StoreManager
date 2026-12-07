@@ -68,7 +68,7 @@ function clampGstRate(value: number): number {
 import multer from "multer";
 import crypto from "crypto";
 import { sendSms, smsConfigured, checkSmsKey, quietHours, CREW_SMS_NUMBER } from "./sms";
-import { registerHiring, hireStore, formFilled, officeFor } from "./hiring";
+import { registerHiring, hireStore, formFilled, officeFor, rulesAgreed } from "./hiring";
 import path from "path";
 import fs from "fs";
 import bcrypt from "bcryptjs";
@@ -151,7 +151,7 @@ const multerStorage = multer.diskStorage({
 const allowedMimeTypes = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
 const upload = multer({
   storage: multerStorage,
-  limits: { fileSize: 10 * 1024 * 1024, files: 3 },
+  limits: { fileSize: 10 * 1024 * 1024, files: 4 }, // the joining form sends four: selfie, passport, signature, food handler certificate
   fileFilter: (_req, file, cb) => {
     if (allowedMimeTypes.includes(file.mimetype)) {
       cb(null, true);
@@ -559,6 +559,7 @@ export async function registerRoutes(
     { name: "selfie", maxCount: 1 },
     { name: "passport", maxCount: 1 },
     { name: "signature", maxCount: 1 },
+    { name: "fhc", maxCount: 1 },
   ]);
 
   app.post("/api/onboarding/:token", onboardingUpload, async (req: Request, res: Response) => {
@@ -577,6 +578,14 @@ export async function registerRoutes(
       if (new Date(onboardingToken.expiresAt) < new Date()) {
         return res.status(400).json({ error: "Token expired" });
       }
+
+      // Owner, 2026-12-07: the photo, the passport and the signature are always needed, and so is agreeing to the house
+      // rules — whatever the admin's required-field setting says. Checked here, not only on the form.
+      const files = (req.files ?? {}) as { [fieldname: string]: Express.Multer.File[] };
+      if (!files.selfie?.[0] || !files.passport?.[0] || !files.signature?.[0]) return res.status(400).json({ error: "Your photo, your passport and your signature are all needed" });
+      if (req.body.rulesAgreed !== "true") return res.status(400).json({ error: "Please read and agree to the house rules" });
+      // the staff record shows a document by its address, so each upload is saved there too (the file itself is in uploads/, kept across deploys)
+      const urlOf = (f?: Express.Multer.File) => (f ? `/uploads/${f.filename}` : null);
 
       const employeeData = {
         firstName: req.body.firstName,
@@ -598,7 +607,11 @@ export async function registerRoutes(
         typeOfContact: req.body.typeOfContact || null,
         rate: req.body.rate || null,
         contractPosition: req.body.contractPosition || null,
-        fhc: req.body.fhc || null,
+        fhc: urlOf(files.fhc?.[0]), // the food handler certificate: a file, shown as the staff record's FHC document
+        selfieUrl: urlOf(files.selfie[0]),
+        passportUrl: urlOf(files.passport[0]),
+        nationality: req.body.nationality || null,
+        passportNo: req.body.passportNo || null,
         salaryType: req.body.salaryType || null,
         annualLeave: req.body.annualLeave || null,
         storeId: req.body.storeId || null,
@@ -614,8 +627,7 @@ export async function registerRoutes(
       };
 
       const employee = await storage.createEmployee(employeeData);
-
-      const files = req.files as { [fieldname: string]: Express.Multer.File[] };
+      await rulesAgreed(employee.id);
 
       if (files?.selfie?.[0]) {
         await storage.createEmployeeDocument({

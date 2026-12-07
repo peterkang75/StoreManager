@@ -20,6 +20,7 @@ const STATEMENTS: string[] = [
   `ALTER TABLE candidates ADD COLUMN IF NOT EXISTS visa_expiry_month text`,
   `ALTER TABLE employees ADD COLUMN IF NOT EXISTS candidate_id varchar REFERENCES candidates(id)`,
   // hiring (2026-12-07): when "Hire" was pressed and for which store — read by server/hiring.ts only, not in the drizzle schema
+  `ALTER TABLE employees ADD COLUMN IF NOT EXISTS rules_agreed_at timestamptz`,
   `ALTER TABLE candidates ADD COLUMN IF NOT EXISTS hired_at timestamptz`,
   `ALTER TABLE candidates ADD COLUMN IF NOT EXISTS hire_store_id varchar`,
 

@@ -85,9 +85,22 @@ export async function officeFor(req: Request, c: { desiredRate: any; interviewNo
   return { desiredRate, interviewNotes, hasExperience, experience, availabilityDays, availability, availabilityCommitment };
 }
 
+/** The new starter ticked "I have read and agree to the house rules" on the joining form: when. */
+export const rulesAgreed = (employeeId: string) => db.execute(sql`UPDATE employees SET rules_agreed_at = now() WHERE id = ${employeeId}`);
+
 export function registerHiring(app: Express) {
   const fail = (res: Response, e: any) => { console.error("hiring:", e); res.status(500).json({ error: e?.message ?? "Failed" }); };
   const owner = (req: Request, res: Response) => (req.user?.role === "ADMIN" ? true : (res.status(403).json({ error: "FORBIDDEN_ADMIN_ONLY" }), false));
+
+  // What the joining form left with a staff record: the uploads (selfie, passport, signature) and when the house rules
+  // were agreed. Role: whoever may open Employees (Access Control) — a sub-route of /api/employees.
+  app.get("/api/employees/:id/documents", async (req, res) => {
+    try {
+      const docs = (await storage.getEmployeeDocuments(req.params.id)).map(d => ({ docType: d.docType, url: `/uploads/${d.filePath.split(/[\\/]/).pop()}`, createdAt: d.createdAt }));
+      const [e] = await rows(sql`SELECT rules_agreed_at FROM employees WHERE id = ${req.params.id}`);
+      res.json({ docs, rulesAgreedAt: e?.rules_agreed_at ?? null });
+    } catch (e) { fail(res, e); }
+  });
 
   app.get("/api/hiring/candidates", async (_req, res) => { try { res.json(await listCandidates()); } catch (e) { fail(res, e); } });
 
