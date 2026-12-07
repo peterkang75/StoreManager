@@ -1,24 +1,31 @@
-import { Fragment, useMemo, useState } from "react";
+// Products (owner approved the mockup data/mockups/products.png, 2026-12-07): phone first, English.
+// List = name, supplier and price only; one product = price first, the rest folded; compare = one card per group.
+import { useMemo, useState } from "react";
 import { onOrderList } from "@shared/orderQty";
 import { useQuery } from "@tanstack/react-query";
-import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
+import { Line, LineChart, YAxis } from "recharts";
 import { AdminLayout } from "@/components/layouts/AdminLayout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { Loader2, Plus, Search, TrendingDown, TrendingUp } from "lucide-react";
+import { AlertCircle, ChevronDown, ChevronLeft, ChevronRight, Image as ImageIcon, Loader2, MoreHorizontal, Plus, RotateCcw, Search, SlidersHorizontal, Star, TrendingDown, TrendingUp } from "lucide-react";
 import type { Store, Supplier } from "@shared/schema";
-import { formatPack, unitPriceLabel, type Pack, type PackUnit } from "@shared/packSize";
-import { Checkbox } from "@/components/ui/checkbox";
+import { formatPack, type Pack } from "@shared/packSize";
 
 type ProductRow = {
-  id: string; supplierId: string; supplierName: string; name: string; nickname: string | null; photoUrl: string | null;
+  id: string; supplierId: string; supplierName: string; supplierShort: string; name: string; nickname: string | null; photoUrl: string | null;
   conv: { staffUnit: string | null; staffPer: number | null; orderUnit: string | null; weighed: boolean; unitKg: number | null }; brand: string | null; sku: string | null;
   unit: string | null; kind: "goods" | "fee"; hidden: boolean; source: "invoice" | "manual";
   lastPrice: number | null; lastNote: string | null; lastDate: string | null; prevPrice: number | null; buyCount: number; avgQty: number | null; storeIds: string[]; lastOrdered: string | null; supplierLatest: string | null;
@@ -26,8 +33,11 @@ type ProductRow = {
 };
 type Group = { id: string; name: string; items: ProductRow[] };
 type Suggestion = { word: string; suppliers: number; items: ProductRow[] };
+type PriceRow = {
+  id: string; date: string; unitPrice: number | null; qty: number | null; unit: string | null; lineTotal: number | null;
+  source: "invoice" | "manual"; note: string | null; invoiceNumber: string | null; store: string | null;
+};
 
-const perUnit = (p: ProductRow) => unitPriceLabel(p.lastPrice, p.pack) ?? "—";
 // the size box takes g / ml too; stored as kg / L / each
 type SizeUnit = "g" | "kg" | "ml" | "L" | "ea";
 const toBox = (p: Pack | null): { qty: string; unit: SizeUnit } | null => !p ? null
@@ -38,38 +48,56 @@ const fromBox = (qty: string, unit: SizeUnit): Pack => {
   const n = Number(qty);
   return unit === "g" ? { qty: n / 1000, unit: "kg" } : unit === "ml" ? { qty: n / 1000, unit: "L" } : { qty: n, unit };
 };
-const SIZE_UNITS: Array<[SizeUnit, string]> = [["g", "g"], ["kg", "kg"], ["ml", "ml"], ["L", "L"], ["ea", "개"]];
-type PriceRow = {
-  id: string; date: string; unitPrice: number | null; qty: number | null; unit: string | null; lineTotal: number | null;
-  source: "invoice" | "manual"; note: string | null; invoiceNumber: string | null; store: string | null;
-};
+const SIZE_UNITS: Array<[SizeUnit, string]> = [["g", "g"], ["kg", "kg"], ["ml", "ml"], ["L", "L"], ["ea", "each"]];
 
 const aud = (n: number | null | undefined) => (n == null ? "—" : `$${n.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
-const day = (d: string | null | undefined) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString("ko-KR", { year: "numeric", month: "short", day: "numeric" }) : "—");
+const day = (d: string | null | undefined, year = true) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", ...(year ? { year: "numeric" } : {}) }) : "—");
 const pct = (last: number | null, prev: number | null) => (last == null || prev == null || prev === 0 ? null : ((last - prev) / prev) * 100);
+/** "1.6 kg", "500 g", "30 pc" */
+const packText = (p: Pack | null) => (!p ? null : p.unit === "ea" ? `${p.qty} pc` : formatPack(p).replace(/(\d)([a-zA-Z])/, "$1 $2"));
+/** Price per 100 g / 100 ml / each (same sum as shared unitPriceLabel); under 10 cents is shown in cents: "4.5c each", not "$0.045". */
+const perLabel = (price: number | null | undefined, pack: Pack | null | undefined, long = false) => {
+  if (price == null || !pack || !(pack.qty > 0)) return null;
+  const v = pack.unit === "ea" ? price / pack.qty : price / pack.qty / 10;
+  const m = v < 0.1 ? `${+(v * 100).toFixed(1)}c` : `$${v.toFixed(2)}`;
+  const u = pack.unit === "kg" ? "100 g" : "100 ml";
+  return pack.unit === "ea" ? `${m} each` : long ? `${m} per ${u}` : `${m}/${u.replace(" ", "")}`;
+};
+const shownName = (p: { nickname: string | null; name: string }) => p.nickname || p.name;
+const fail = (toast: ReturnType<typeof useToast>["toast"], title: string) => (e: any) => toast({ title, description: String(e?.message ?? "").replace(/^\d+: /, ""), variant: "destructive" });
 
-function Change({ last, prev }: { last: number | null; prev: number | null }) {
+function Change({ last, prev, long }: { last: number | null; prev: number | null; long?: boolean }) {
   const p = pct(last, prev);
-  if (p == null) return <span className="text-muted-foreground">—</span>;
+  if (p == null) return null;
   const up = p > 0;
   const Icon = up ? TrendingUp : TrendingDown;
   return (
-    <span className={`inline-flex items-center gap-1 ${up ? "text-amber-700 dark:text-amber-300" : "text-emerald-700 dark:text-emerald-300"}`}
-      title={`이전 단가 ${aud(prev)} → 지금 ${aud(last)}`}>
-      <Icon className="h-3.5 w-3.5" aria-hidden />{up ? "인상" : "인하"} {Math.abs(p).toFixed(1)}%
+    <span className={`inline-flex items-center gap-[3px] ${up ? "text-[#b45309]" : "text-[#15803d]"}`} title={`Was ${aud(prev)}, now ${aud(last)}`}>
+      <Icon className="h-3.5 w-3.5" aria-hidden /><span className="sr-only">{up ? "up" : "down"}</span>{+Math.abs(p).toFixed(1)}%{long ? " since last time" : ""}
     </span>
   );
 }
+
+function Pic({ url, big }: { url: string | null; big?: boolean }) {
+  return (
+    <span className={`grid shrink-0 place-items-center overflow-hidden bg-[#f1f1f1] ${big ? "h-[72px] w-[72px] rounded-[18px]" : "h-[46px] w-[46px] rounded-xl"}`}>
+      {url ? <img src={url} alt="" loading="lazy" className="h-full w-full object-cover" /> : <ImageIcon className={big ? "h-7 w-7 text-[#c4c4c4]" : "h-5 w-5 text-[#c4c4c4]"} strokeWidth={1.6} aria-hidden />}
+    </span>
+  );
+}
+
+const pillBox = "h-[38px] w-auto gap-1.5 rounded-full border-[1.5px] px-3.5 text-[14.5px] font-semibold";
 
 export function AdminProducts() {
   const [q, setQ] = useState("");
   const [supplierId, setSupplierId] = useState("all");
   const [includeFees, setIncludeFees] = useState(false);
   const [includeHidden, setIncludeHidden] = useState(false);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [open, setOpen] = useState<ProductRow | null>(null);
   const [adding, setAdding] = useState(false);
   const [view, setView] = useState<"list" | "groups">("list");
   const [pickedStore, setPickedStore] = useState("");
+  const [showIdle, setShowIdle] = useState(false);
 
   const { data: stores = [] } = useQuery<Store[]>({ queryKey: ["/api/stores"] });
   // only the two shops buy stock; the other "stores" are companies
@@ -81,105 +109,113 @@ export function AdminProducts() {
   if (includeHidden) params.set("includeHidden", "true");
   params.set("storeId", storeId);
   const { data: storeProducts = [], isLoading } = useQuery<ProductRow[]>({ queryKey: [`/api/products?${params.toString()}`], enabled: !!storeId });
-  // supplier buttons = suppliers this store has bought from
-  const storeSuppliers = Array.from(new Map(storeProducts.map(p => [p.supplierId, p.supplierName])).entries()).sort((a, b) => a[1].localeCompare(b[1]));
+  // supplier choices = suppliers this store has bought from
+  const storeSuppliers = Array.from(new Map(storeProducts.map(p => [p.supplierId, p.supplierShort])).entries()).sort((a, b) => a[1].localeCompare(b[1]));
   const products = (supplierId === "all" ? storeProducts : storeProducts.filter(p => p.supplierId === supplierId))
     .slice().sort((a, b) => (b.lastDate ?? "").localeCompare(a.lastDate ?? "")); // newest purchase first, never-bought last
   // same rule as the order page (onOrderList): ordered within a month of ITS SUPPLIER's latest order, dates across both stores
   const isActive = (p: ProductRow) => onOrderList({ lastOrdered: p.lastOrdered, pinnedOn: null }, { supplierLatest: p.supplierLatest ?? "", today: "", typed: false });
-  const idle = products.filter(p => !isActive(p));
+  const active = products.filter(isActive), idle = products.filter(p => !isActive(p));
+  const idleOpen = showIdle || !!q.trim(); // a search hit must not hide in the folded part
   const { data: suppliers = [] } = useQuery<Supplier[]>({ queryKey: ["/api/suppliers"] });
   const filtersOff = !q.trim() && supplierId === "all" && !includeHidden;
-  const pill = (on: boolean) => `px-3 py-1.5 text-sm rounded-md border ${on ? "bg-primary text-primary-foreground border-primary" : "text-muted-foreground hover:text-foreground"}`;
+  const storeName = productStores.find(s => s.id === storeId)?.name ?? "";
+
+  const row = (p: ProductRow, dim = false) => {
+    const per = perLabel(p.lastPrice, p.pack), chg = pct(p.lastPrice, p.prevPrice) != null;
+    return (
+      <button key={p.id} type="button" onClick={() => setOpen(p)} data-testid={`row-product-${p.id}`}
+        className={`flex w-full items-center gap-3 border-b border-[#eeeeee] py-[11px] text-left ${dim || p.hidden ? "opacity-55" : ""}`}>
+        <Pic url={p.photoUrl} />
+        <span className="min-w-0 flex-1">
+          <b className="block truncate text-[15.5px] font-semibold text-[#222222]">{shownName(p)}</b>
+          <span className="mt-0.5 block truncate text-[13px] text-[#6a6a6a]">{[p.supplierShort, packText(p.pack), p.kind === "fee" && "Fee line", p.hidden && "Hidden"].filter(Boolean).join(" · ")}</span>
+        </span>
+        {/* wide screens only */}
+        <span className="hidden min-w-0 flex-1 truncate text-[13px] text-[#6a6a6a] lg:block">{[p.nickname && p.name, p.sku && `code ${p.sku}`].filter(Boolean).join(" · ")}</span>
+        <span className="hidden w-28 shrink-0 text-[13px] text-[#6a6a6a] md:block">{day(p.lastDate)}</span>
+        <span className="hidden w-14 shrink-0 text-right text-[13px] text-[#6a6a6a] md:block">{p.buyCount}</span>
+        <span className="shrink-0 text-right md:w-44">
+          <b className="block text-[15.5px] font-semibold text-[#222222]">{aud(p.lastPrice)}</b>
+          {(chg || per) && <span className="mt-0.5 flex items-center justify-end gap-1 text-[13px] text-[#6a6a6a]"><Change last={p.lastPrice} prev={p.prevPrice} />{chg && per && "·"}{per}</span>}
+        </span>
+      </button>
+    );
+  };
 
   return (
     <AdminLayout title="Products">
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-wrap items-center gap-3">
-        <div className="flex gap-2">
-          {productStores.map(s => (
-            <button key={s.id} className={pill(storeId === s.id)} aria-pressed={storeId === s.id}
-              onClick={() => { setPickedStore(s.id); setSupplierId("all"); }} data-testid={`button-product-store-${s.name}`}>{s.name}</button>
+      <div className="mx-auto w-full max-w-5xl px-2 pb-16 pt-3 sm:px-5 sm:pt-6" data-testid="page-products">
+        <div className="flex items-center justify-between">
+          <h1 className="text-[26px] font-bold tracking-tight text-[#222222]">Products</h1>
+          <button type="button" onClick={() => setAdding(true)} aria-label="Add a product" title="Add a product" className="grid h-10 w-10 place-items-center rounded-full bg-[#ef4444] text-white" data-testid="button-product-add"><Plus className="h-5 w-5" strokeWidth={2.2} /></button>
+        </div>
+        <div className="mt-4 flex rounded-[14px] bg-[#f1f1f1] p-[3px] md:max-w-md" role="tablist">
+          {([["list", "All products"], ["groups", "Compare prices"]] as const).map(([k, label]) => (
+            <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)} data-testid={`tab-products-${k}`}
+              className={`flex-1 rounded-[11px] py-[9px] text-[14.5px] font-semibold ${view === k ? "bg-white text-[#222222] shadow-sm" : "text-[#6a6a6a]"}`}>{label}</button>
           ))}
         </div>
-        <div className="inline-flex rounded-md border p-0.5" role="tablist">
-          {([["list", "상품 목록"], ["groups", "품목 묶음 · 가격 비교"]] as const).map(([k, label]) => (
-            <button key={k} role="tab" aria-selected={view === k} onClick={() => setView(k)}
-              className={`px-3 py-1.5 text-sm rounded ${view === k ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
-              data-testid={`tab-products-${k}`}>{label}</button>
-          ))}
-        </div>
-        </div>
-        {view === "groups" ? <GroupsView key={storeId} storeId={storeId || undefined} onOpen={setOpenId} /> : <>
-        <div className="flex flex-wrap gap-2">
-          {[["all", "전체"] as const, ...storeSuppliers].map(([id, name]) => (
-            <button key={id} className={pill(supplierId === id)} aria-pressed={supplierId === id}
-              onClick={() => setSupplierId(id)} data-testid={`button-product-supplier-${id}`}>{name}</button>
-          ))}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden />
-            <Input className="pl-8" placeholder="상품 검색 (예: 연어, milk, 마요네즈)" value={q} onChange={e => setQ(e.target.value)} data-testid="input-product-search" />
+
+        {view === "list" && (
+          <div className="relative mt-3.5 md:max-w-md">
+            <Search className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#9a9a9a]" aria-hidden />
+            <input className="h-[46px] w-full rounded-full bg-[#f7f7f7] pl-11 pr-4 text-[15.5px] text-[#222222] outline-none placeholder:text-[#9a9a9a] focus:ring-2 focus:ring-[#222222]"
+              placeholder="Search products" aria-label="Search products" value={q} onChange={e => setQ(e.target.value)} data-testid="input-product-search" />
           </div>
-          <label className="flex items-center gap-2 text-sm"><Switch checked={includeFees} onCheckedChange={setIncludeFees} />비용 항목 포함</label>
-          <label className="flex items-center gap-2 text-sm"><Switch checked={includeHidden} onCheckedChange={setIncludeHidden} />숨긴 상품 포함</label>
-          <Button size="sm" className="gap-1.5" onClick={() => setAdding(true)} data-testid="button-product-add"><Plus className="h-4 w-4" />상품 추가</Button>
+        )}
+        <div className="mt-2.5 flex items-center gap-2">
+          <Select value={storeId} onValueChange={v => { setPickedStore(v); setSupplierId("all"); }}>
+            <SelectTrigger className={`${pillBox} border-[#222222] bg-[#222222] text-white`} aria-label="Store" data-testid="select-product-store"><SelectValue /></SelectTrigger>
+            <SelectContent>{productStores.map(s => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectContent>
+          </Select>
+          {view === "list" && <>
+            <Select value={supplierId} onValueChange={setSupplierId}>
+              <SelectTrigger className={`${pillBox} min-w-0 max-w-[13rem] border-[#dddddd] bg-white text-[#222222] [&>span]:truncate`} aria-label="Supplier" data-testid="select-product-supplier"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All suppliers</SelectItem>
+                {storeSuppliers.map(([id, name]) => <SelectItem key={id} value={id}>{name}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <Popover>
+              <PopoverTrigger asChild>
+                <button type="button" aria-label="More filters" title="More filters" data-testid="button-product-filters"
+                  className={`relative grid h-[38px] w-[38px] shrink-0 place-items-center rounded-full border-[1.5px] ${includeFees || includeHidden ? "border-[#222222] bg-[#222222] text-white" : "border-[#dddddd] bg-white text-[#222222]"}`}>
+                  <SlidersHorizontal className="h-[15px] w-[15px]" strokeWidth={2} />
+                </button>
+              </PopoverTrigger>
+              <PopoverContent align="start" className="w-64 space-y-3 rounded-2xl">
+                <label className="flex items-center justify-between gap-3 text-[14.5px]">Include fee lines<Switch checked={includeFees} onCheckedChange={setIncludeFees} data-testid="switch-include-fees" /></label>
+                <label className="flex items-center justify-between gap-3 text-[14.5px]">Include hidden<Switch checked={includeHidden} onCheckedChange={setIncludeHidden} data-testid="switch-include-hidden" /></label>
+              </PopoverContent>
+            </Popover>
+          </>}
         </div>
 
-        {!isLoading && products.length === 0 && filtersOff && <FirstFillPanel />}
-
-        <div className="rounded-md border overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/40 text-xs text-muted-foreground">
-              <tr className="text-left">
-                <th className="py-2 px-3">상품</th><th className="py-2 px-3">공급처</th><th className="py-2 px-3">단위</th>
-                <th className="py-2 px-3">포장</th>
-                <th className="py-2 px-3 text-right">최근 단가 <span className="font-normal">(GST 포함)</span></th><th className="py-2 px-3 text-right">100g·100ml·개당</th><th className="py-2 px-3">이전 대비</th>
-                <th className="py-2 px-3">최근 구매</th><th className="py-2 px-3 text-right">구매 횟수</th>
-              </tr>
-            </thead>
-            <tbody>
-              {isLoading ? (
-                <tr><td colSpan={9} className="py-10 text-center text-muted-foreground"><Loader2 className="inline h-4 w-4 animate-spin mr-2" />불러오는 중…</td></tr>
-              ) : products.length === 0 ? (
-                <tr><td colSpan={9} className="py-10 text-center text-muted-foreground">조건에 맞는 상품이 없습니다.</td></tr>
-              ) : [...products.filter(isActive), ...idle].map((p, i, all) => (<Fragment key={p.id}>
-                {idle.length > 0 && i === all.length - idle.length && (
-                  <tr className="border-y bg-muted/30"><td colSpan={9} className="py-2 px-3 text-sm font-medium text-muted-foreground" data-testid="row-idle-divider">한 달 넘게 주문 안 한 물품 · {idle.length}</td></tr>
-                )}
-                <tr className={`border-t cursor-pointer hover:bg-muted/30 ${p.hidden ? "opacity-50" : ""}`} onClick={() => setOpenId(p.id)} data-testid={`row-product-${p.id}`}>
-                  <td className="py-2 px-3">
-                    <div className="flex items-center gap-3">
-                      {/* photo staff added on the order screen */}
-                      <div className="h-10 w-10 shrink-0 overflow-hidden rounded border bg-muted/40">
-                        {p.photoUrl && <img src={p.photoUrl} alt="" loading="lazy" className="h-full w-full object-cover" />}
-                      </div>
-                      <div>
-                        <div className="font-medium">{p.nickname || p.name}</div>
-                        {p.nickname && <div className="text-xs">{p.name}</div>}
-                        <div className="text-xs text-muted-foreground">
-                          {[p.groupName && `묶음: ${p.groupName}`, p.brand, p.sku && `코드 ${p.sku}`, p.source === "manual" && "직접 등록", p.kind === "fee" && "비용 항목", p.hidden && "숨김"].filter(Boolean).join(" · ")}
-                        </div>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="py-2 px-3">{p.supplierName}</td>
-                  <td className="py-2 px-3">{p.unit ?? "—"}</td>
-                  <td className="py-2 px-3 whitespace-nowrap">{formatPack(p.pack)}{p.packAuto && <span className="ml-1 text-[10px] text-muted-foreground" title="상품명에서 자동으로 읽은 값입니다. 틀리면 상품 창에서 고치세요.">자동</span>}</td>
-                  <td className="py-2 px-3 text-right font-mono">{aud(p.lastPrice)}{p.lastNote && <span className="ml-1 text-amber-600" title={p.lastNote}>*</span>}</td>
-                  <td className="py-2 px-3 text-right font-mono whitespace-nowrap">{perUnit(p)}</td>
-                  <td className="py-2 px-3 text-xs"><Change last={p.lastPrice} prev={p.prevPrice} /></td>
-                  <td className="py-2 px-3 whitespace-nowrap">{day(p.lastDate)}</td>
-                  <td className="py-2 px-3 text-right">{p.buyCount}</td>
-                </tr>
-              </Fragment>))}
-            </tbody>
-          </table>
-        </div>
+        {view === "groups" ? <GroupsView key={storeId} storeId={storeId || undefined} onOpen={setOpen} /> : <>
+          {!isLoading && products.length === 0 && filtersOff && <FirstFillPanel />}
+          {isLoading ? <p className="py-10 text-center text-[14px] text-[#6a6a6a]"><Loader2 className="mr-2 inline h-4 w-4 animate-spin" />Loading…</p>
+            : products.length === 0 ? <p className="py-10 text-center text-[14px] text-[#6a6a6a]">No products match.</p>
+            : <>
+              <div className="mb-0.5 mt-[18px] flex items-center gap-3 text-[13px] text-[#6a6a6a]">
+                <span className="flex-1">Ordered this month · {active.length}</span>
+                <span className="hidden flex-1 lg:block">Supplier's name</span>
+                <span className="hidden w-28 md:block">Last bought</span>
+                <span className="hidden w-14 text-right md:block">Times</span>
+                <span className="hidden w-44 text-right md:block">Last price (incl. GST)</span>
+              </div>
+              {active.map(p => row(p))}
+              {idle.length > 0 && (
+                <button type="button" onClick={() => setShowIdle(v => !v)} aria-expanded={idleOpen} data-testid="row-idle-divider"
+                  className="mb-0.5 mt-4 flex w-full items-center justify-between py-1 text-left text-[13px] text-[#6a6a6a]">
+                  Not ordered for over a month · {idle.length}<ChevronDown className={`h-4 w-4 transition-transform ${idleOpen ? "rotate-180" : ""}`} strokeWidth={2} />
+                </button>
+              )}
+              {idleOpen && idle.map(p => row(p, true))}
+            </>}
         </>}
       </div>
-      {openId && <ProductDialog id={openId} row={products.find(p => p.id === openId) ?? null} storeId={storeId} storeName={productStores.find(s => s.id === storeId)?.name ?? ""} onClose={() => setOpenId(null)} />}
+      {open && <ProductView key={open.id} row={storeProducts.find(p => p.id === open.id) ?? open} storeId={storeId} storeName={storeName} onClose={() => setOpen(null)} />}
       {adding && <AddProductDialog suppliers={suppliers.filter(s => s.active).sort((a, b) => a.name.localeCompare(b.name))} onClose={() => setAdding(false)} />}
     </AdminLayout>
   );
@@ -194,23 +230,21 @@ function FirstFillPanel() {
   const [preview, setPreview] = useState<{ invoices: number; prices: number; newProducts: number; bySupplier: Record<string, { invoices: number; prices: number; newProducts: number }> } | null>(null);
   const run = async (apply: boolean) => (await apiRequest("POST", "/api/products/sync", { apply })).json();
   return (
-    <div className="rounded-md border border-blue-300/50 bg-blue-50 dark:bg-blue-950/20 p-3 flex items-center justify-between gap-3">
-      <div className="text-xs text-blue-800 dark:text-blue-200">
-        <strong>상품 장부가 비어 있습니다.</strong> 지금까지 인보이스에서 읽은 품목으로 상품 카드와 가격 기록을 만듭니다. 숫자를 먼저 보여 드리고, 확인을 누르면 저장합니다. 그다음부터는 자동으로 채워집니다.
-      </div>
+    <div className="mt-4 flex items-center justify-between gap-3 rounded-2xl bg-[#f7f7f7] p-4">
+      <p className="text-[13.5px] leading-snug text-[#222222]"><b>No products yet.</b> Crew can make product cards and price records from the invoices it has read so far. You see the numbers first; nothing is saved until you confirm.</p>
       <Button size="sm" variant="outline" className="shrink-0" disabled={busy}
-        onClick={async () => { setBusy(true); try { setPreview(await run(false)); } catch (e: any) { toast({ title: "미리보기에 실패했습니다", description: e?.message, variant: "destructive" }); } finally { setBusy(false); } }}
+        onClick={async () => { setBusy(true); try { setPreview(await run(false)); } catch (e) { fail(toast, "Could not make the preview")(e); } finally { setBusy(false); } }}
         data-testid="button-products-fill-preview">
-        {busy && !preview ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : null}상품 장부 채우기…
+        {busy && !preview ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}Fill from invoices…
       </Button>
       <Dialog open={preview !== null} onOpenChange={o => { if (!o && !busy) setPreview(null); }}>
         <DialogContent className="max-w-lg">
-          <DialogHeader><DialogTitle>상품 장부 채우기</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle>Fill from invoices</DialogTitle></DialogHeader>
           {preview && (
             <div className="space-y-2 text-sm">
-              <p>상품 카드 <strong>{preview.newProducts}</strong>개, 가격 기록 <strong>{preview.prices}</strong>줄을 만듭니다(인보이스 {preview.invoices}장).</p>
+              <p>This makes <strong>{preview.newProducts}</strong> product cards and <strong>{preview.prices}</strong> price records (from {preview.invoices} invoices).</p>
               <table className="w-full text-xs">
-                <thead><tr className="text-left text-muted-foreground"><th>공급처</th><th className="text-right">인보이스</th><th className="text-right">상품</th><th className="text-right">가격 기록</th></tr></thead>
+                <thead><tr className="text-left text-muted-foreground"><th>Supplier</th><th className="text-right">Invoices</th><th className="text-right">Products</th><th className="text-right">Price records</th></tr></thead>
                 <tbody>{Object.entries(preview.bySupplier).sort((a, b) => b[1].prices - a[1].prices).map(([n, v]) => (
                   <tr key={n}><td>{n}</td><td className="text-right">{v.invoices}</td><td className="text-right">{v.newProducts}</td><td className="text-right">{v.prices}</td></tr>
                 ))}</tbody>
@@ -218,16 +252,16 @@ function FirstFillPanel() {
             </div>
           )}
           <DialogFooter>
-            <Button variant="outline" disabled={busy} onClick={() => setPreview(null)}>취소</Button>
+            <Button variant="outline" disabled={busy} onClick={() => setPreview(null)}>Cancel</Button>
             <Button disabled={busy || !preview?.prices}
               onClick={async () => {
                 setBusy(true);
-                try { const r = await run(true); invalidateProducts(); toast({ title: "상품 장부를 채웠습니다", description: `상품 ${r.newProducts}개, 가격 기록 ${r.prices}줄` }); setPreview(null); }
-                catch (e: any) { toast({ title: "저장에 실패했습니다", description: e?.message, variant: "destructive" }); }
+                try { const r = await run(true); invalidateProducts(); toast({ title: "Products filled", description: `${r.newProducts} products, ${r.prices} price records` }); setPreview(null); }
+                catch (e) { fail(toast, "Could not save")(e); }
                 finally { setBusy(false); }
               }}
               data-testid="button-products-fill-confirm">
-              {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : null}채우기
+              {busy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}Fill
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -236,171 +270,212 @@ function FirstFillPanel() {
   );
 }
 
-const chartConfig = { unitPrice: { label: "단가", color: "hsl(var(--chart-2))" } } satisfies ChartConfig;
+const chartConfig = { unitPrice: { label: "Price", color: "#ef4444" } } satisfies ChartConfig;
+type Siblings = { groupId: string; groupName: string; pickId: string | null; items: ProductRow[] } | null;
 
-function ProductDialog({ id, row, storeId, storeName, onClose }: { id: string; row: ProductRow | null; storeId: string; storeName: string; onClose: () => void }) {
+function Fold({ value, title, summary, children }: { value: string; title: string; summary: string; children: React.ReactNode }) {
+  return (
+    <AccordionItem value={value} className="border-b border-[#eeeeee]">
+      <AccordionTrigger className="gap-3 py-[15px] text-left hover:no-underline [&>svg]:h-5 [&>svg]:w-5 [&>svg]:text-[#b0b0b0]" data-testid={`fold-${value}`}>
+        <span className="min-w-0 flex-1">
+          <b className="block text-[15.5px] font-semibold text-[#222222]">{title}</b>
+          <span className="mt-0.5 block truncate text-[13px] font-normal text-[#6a6a6a]">{summary}</span>
+        </span>
+      </AccordionTrigger>
+      <AccordionContent className="space-y-3 pb-5">{children}</AccordionContent>
+    </AccordionItem>
+  );
+}
+
+/** One product: price first, then folded rows that open to the forms. */
+function ProductView({ row, storeId, storeName, onClose }: { row: ProductRow; storeId: string; storeName: string; onClose: () => void }) {
   const { toast } = useToast();
+  const id = row.id;
   const { data: history = [], isLoading } = useQuery<PriceRow[]>({ queryKey: [`/api/products/${id}/prices`] });
-  const [name, setName] = useState(row?.name ?? "");
-  const [nickname, setNickname] = useState(row?.nickname ?? "");
-  const [brand, setBrand] = useState(row?.brand ?? "");
-  const [unit, setUnit] = useState(row?.unit ?? "");
-  const [hidden, setHidden] = useState(row?.hidden ?? false);
-  const [fee, setFee] = useState(row?.kind === "fee");
+  const sibKey = `/api/products/${id}/group?storeId=${storeId}`;
+  const { data: sib = null } = useQuery<Siblings>({ queryKey: [sibKey], enabled: !!storeId });
   const { data: groups = [] } = useQuery<Group[]>({ queryKey: ["/api/product-groups"] });
-  const [groupId, setGroupId] = useState<string>(row?.groupId ?? "none");
+  const [name, setName] = useState(row.name);
+  const [nickname, setNickname] = useState(row.nickname ?? "");
+  const [brand, setBrand] = useState(row.brand ?? "");
+  const [unit, setUnit] = useState(row.unit ?? "");
+  const [hidden, setHidden] = useState(row.hidden);
+  const [fee, setFee] = useState(row.kind === "fee");
+  const [groupId, setGroupId] = useState<string>(row.groupId ?? "none");
   const [newGroup, setNewGroup] = useState("");
   // pack: blank = keep the size read from the name; filled = the owner's size
-  const box0 = toBox(row?.pack ?? null);
+  const box0 = toBox(row.pack);
   const [packQty, setPackQty] = useState(box0?.qty ?? "");
   const [packUnit, setPackUnit] = useState<SizeUnit>(box0?.unit ?? "g");
   const [price, setPrice] = useState(""); const [date, setDate] = useState(""); const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   // staff unit ≠ supplier unit ≠ invoice unit (e.g. salmon: Fillet / Fish / kg)
-  const [sku, setSku] = useState(row?.sku ?? "");
-  const [staffUnit, setStaffUnit] = useState(row?.conv.staffUnit ?? "");
-  const [staffPer, setStaffPer] = useState(row?.conv.staffPer == null ? "" : String(row.conv.staffPer));
-  const [orderUnit, setOrderUnit] = useState(row?.conv.orderUnit ?? "");
-  const [weighed, setWeighed] = useState(row?.conv.weighed ?? false);
-  const [unitKg, setUnitKg] = useState(row?.conv.unitKg == null ? "" : String(row.conv.unitKg));
+  const [sku, setSku] = useState(row.sku ?? "");
+  const [staffUnit, setStaffUnit] = useState(row.conv.staffUnit ?? "");
+  const [staffPer, setStaffPer] = useState(row.conv.staffPer == null ? "" : String(row.conv.staffPer));
+  const [orderUnit, setOrderUnit] = useState(row.conv.orderUnit ?? "");
+  const [weighed, setWeighed] = useState(row.conv.weighed);
+  const [unitKg, setUnitKg] = useState(row.conv.unitKg == null ? "" : String(row.conv.unitKg));
   const points = useMemo(() => history.filter(h => h.unitPrice != null).map(h => ({ date: h.date, unitPrice: h.unitPrice })), [history]);
+  // anything typed in the forms below: the bottom button turns into Save
+  const snap = JSON.stringify([name, nickname, brand, unit, hidden, fee, groupId, newGroup, packQty, packUnit, sku, staffUnit, staffPer, orderUnit, weighed, unitKg]);
+  const [snap0] = useState(snap);
+  const dirty = snap !== snap0;
 
   const save = async () => {
     setBusy(true);
     try {
       let gid: string | null = groupId === "none" ? null : groupId;
       if (groupId === "new") {
-        if (!newGroup.trim()) { toast({ title: "새 묶음 이름을 넣어 주세요", variant: "destructive" }); setBusy(false); return; }
+        if (!newGroup.trim()) { toast({ title: "Give the new group a name", variant: "destructive" }); setBusy(false); return; }
         gid = (await (await apiRequest("POST", "/api/product-groups", { name: newGroup.trim(), productIds: [] })).json()).id;
       }
       // unchanged size read from the name stays automatic (null); anything typed is the owner's
-      const same = row?.packAuto && box0 && packQty.trim() === box0.qty && packUnit === box0.unit;
+      const same = row.packAuto && box0 && packQty.trim() === box0.qty && packUnit === box0.unit;
       const pack = packQty.trim() === "" || same ? null : fromBox(packQty, packUnit);
-      if (pack && !(pack.qty > 0)) { toast({ title: "포장 수량을 0보다 큰 숫자로 넣어 주세요", variant: "destructive" }); setBusy(false); return; }
-      await apiRequest("PATCH", `/api/products/${id}`, { name: name.trim() !== (row?.name ?? "") ? name : undefined, nickname, brand, unit, hidden, kind: fee ? "fee" : "goods", groupId: gid, pack,
+      if (pack && !(pack.qty > 0)) { toast({ title: "Pack size must be a number above 0", variant: "destructive" }); setBusy(false); return; }
+      await apiRequest("PATCH", `/api/products/${id}`, { name: name.trim() !== row.name ? name : undefined, nickname, brand, unit, hidden, kind: fee ? "fee" : "goods", groupId: gid, pack,
         sku, conv: { staffUnit, staffPer: staffPer.trim() || null, orderUnit, weighed, unitKg: unitKg.trim() || null } });
-      invalidateProducts(); toast({ title: "저장했습니다" }); onClose();
-    } catch (e: any) { toast({ title: "저장에 실패했습니다", description: e?.message, variant: "destructive" }); }
+      invalidateProducts(); toast({ title: "Saved" }); onClose();
+    } catch (e) { fail(toast, "Could not save")(e); }
     finally { setBusy(false); }
   };
   const addPrice = async () => {
-    if (!(Number(price) >= 0) || price === "") { toast({ title: "단가를 숫자로 넣어 주세요", variant: "destructive" }); return; }
+    if (!(Number(price) >= 0) || price === "") { toast({ title: "Type the price as a number", variant: "destructive" }); return; }
     setBusy(true);
     try {
       await apiRequest("POST", `/api/products/${id}/prices`, { price: Number(price), date: date || null, unit: unit || null, note: note || null });
-      setPrice(""); setNote(""); invalidateProducts(); toast({ title: "가격을 기록했습니다" });
-    } catch (e: any) { toast({ title: "기록에 실패했습니다", description: e?.message, variant: "destructive" }); }
+      setPrice(""); setNote(""); invalidateProducts(); toast({ title: "Price added" });
+    } catch (e) { fail(toast, "Could not add the price")(e); }
     finally { setBusy(false); }
   };
+  const per = perLabel(row.lastPrice, row.pack, true);
+  const hasChange = pct(row.lastPrice, row.prevPrice) != null;
+  const supplierUnit = row.conv.orderUnit || row.unit || "unit";
 
   return (
-    <Dialog open onOpenChange={o => { if (!o && !busy) onClose(); }}>
-      <DialogContent className="max-w-3xl max-h-[90vh] grid-cols-1 overflow-y-auto">
-        <DialogHeader><DialogTitle>{row?.nickname || row?.name || "상품"} <span className="text-sm font-normal text-muted-foreground">· {row?.supplierName}</span></DialogTitle></DialogHeader>
-        {row?.photoUrl
-          ? <img src={row.photoUrl} alt={row.nickname || row.name} className="max-h-72 w-full rounded-md border object-contain" />
-          : row && <p className="text-xs text-muted-foreground">사진 없음 — 주문 화면에서 물품 왼쪽 카메라 칸을 눌러 올릴 수 있습니다.</p>}
-
-        <div className="space-y-1">
-          <p className="text-sm font-medium">단가 변화{row?.unit ? ` (${row.unit}당)` : ""}{row && unitPriceLabel(row.lastPrice, row.pack) && <span className="ml-2 font-normal text-muted-foreground">최근 {aud(row.lastPrice)} · {unitPriceLabel(row.lastPrice, row.pack)}</span>}</p>
-          {isLoading ? <p className="text-sm text-muted-foreground">불러오는 중…</p>
-            : points.length < 2 ? <p className="text-sm text-muted-foreground">가격 기록이 {points.length}건이라 그래프를 그릴 수 없습니다.</p>
-            : (
-              <ChartContainer config={chartConfig} className="h-[220px] w-full">
-                <LineChart data={points} margin={{ left: 8, right: 16, top: 8, bottom: 0 }}>
-                  <CartesianGrid vertical={false} strokeOpacity={0.4} />
-                  <XAxis dataKey="date" tickLine={false} axisLine={false} minTickGap={32} tickFormatter={d => new Date(`${d}T00:00:00`).toLocaleDateString("ko-KR", { month: "numeric", day: "numeric" })} />
-                  <YAxis tickLine={false} axisLine={false} width={56} domain={["auto", "auto"]} tickFormatter={v => `$${Number(v).toFixed(2)}`} />
-                  <ChartTooltip content={<ChartTooltipContent labelFormatter={(_, p) => day(p?.[0]?.payload?.date)} formatter={v => aud(Number(v))} />} />
-                  <Line dataKey="unitPrice" type="monotone" stroke="var(--color-unitPrice)" strokeWidth={2} dot={{ r: 4 }} activeDot={{ r: 6 }} />
-                </LineChart>
-              </ChartContainer>
-            )}
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div><Label>우리 이름 (매장에서 부르는 이름)</Label><Input value={nickname} onChange={e => setNickname(e.target.value)} placeholder="예: Glove Small" /></div>
-          <div><Label>상품명 (공급처 이름)</Label><Input value={name} onChange={e => setName(e.target.value)} /></div>
-          <div><Label>브랜드</Label><Input value={brand} onChange={e => setBrand(e.target.value)} placeholder="예: Birch & Waite" /></div>
-          <div><Label>단위</Label><Input value={unit} onChange={e => setUnit(e.target.value)} placeholder="예: EA, KG, CTN" /></div>
-          <div><Label>공급처 품목 코드 (로봇이 이 코드로 찾음)</Label><Input value={sku} onChange={e => setSku(e.target.value)} placeholder="예: FWASCUTTX1" data-testid="input-product-sku" /></div>
-          <div className="sm:col-span-2 rounded-md border p-3 space-y-2">
-            <p className="text-sm font-medium">직원 주문 단위 <span className="text-xs font-normal text-muted-foreground">— 직원이 세는 단위가 공급처와 다를 때만 (예: 연어는 필렛으로 세고, 마리로 주문, kg로 청구)</span></p>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <div><Label className="text-xs">직원 단위</Label><Input value={staffUnit} onChange={e => setStaffUnit(e.target.value)} placeholder="Fillet" data-testid="input-staff-unit" /></div>
-              <div><Label className="text-xs">공급처 1개 = 직원 단위</Label><Input value={staffPer} onChange={e => setStaffPer(e.target.value)} inputMode="decimal" placeholder="2" data-testid="input-staff-per" /></div>
-              <div><Label className="text-xs">공급처 단위</Label><Input value={orderUnit} onChange={e => setOrderUnit(e.target.value)} placeholder="Fish" data-testid="input-order-unit" /></div>
-              <div><Label className="text-xs">공급처 1개 평균 kg</Label><Input value={unitKg} onChange={e => setUnitKg(e.target.value)} inputMode="decimal" placeholder="4.5" disabled={!weighed} data-testid="input-unit-kg" /></div>
+    <Sheet open onOpenChange={o => { if (!o && !busy) onClose(); }}>
+      <SheetContent side="right" className="flex w-full flex-col gap-0 overflow-y-auto p-0 sm:max-w-xl" data-testid="sheet-product">
+        <div className="flex-1 px-[22px] pb-6 pt-7">
+          <button type="button" onClick={onClose} className="mb-3.5 flex items-center gap-1 text-[15px] text-[#6a6a6a]" data-testid="button-product-back"><ChevronLeft className="h-[18px] w-[18px]" strokeWidth={2} />Products</button>
+          <div className="flex items-center gap-3.5">
+            {row.photoUrl ? <a href={row.photoUrl} target="_blank" rel="noreferrer" aria-label="Open the photo"><Pic url={row.photoUrl} big /></a> : <Pic url={null} big />}
+            <div className="min-w-0">
+              <SheetTitle className="text-[20px] font-bold tracking-tight text-[#222222]">{shownName(row)}</SheetTitle>
+              <SheetDescription className="mt-0.5 text-[14px] text-[#6a6a6a]">{[row.supplierShort, row.pack && `${packText(row.pack)} each`].filter(Boolean).join(" · ")}</SheetDescription>
             </div>
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={weighed} onChange={e => setWeighed(e.target.checked)} data-testid="checkbox-weighed" /> 인보이스는 무게(kg)로 청구됨</label>
-            <p className="text-[11px] text-muted-foreground">비워 두면 인보이스 단위 그대로 주문합니다.</p>
           </div>
-          <div>
-            <Label>품목 묶음</Label>
-            <Select value={groupId} onValueChange={setGroupId}>
-              <SelectTrigger data-testid="select-product-group"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="none">묶음 없음</SelectItem>
-                {groups.map(g => <SelectItem key={g.id} value={g.id}>{g.name}</SelectItem>)}
-                <SelectItem value="new">+ 새 묶음 만들기</SelectItem>
-              </SelectContent>
-            </Select>
-            {groupId === "new" && <Input className="mt-1.5" value={newGroup} onChange={e => setNewGroup(e.target.value)} placeholder="예: 마요네즈" />}
+
+          <div className="mt-4 rounded-[20px] bg-[#f7f7f7] px-[18px] py-4" data-testid="card-product-price">
+            <p className="text-[30px] font-bold leading-tight tracking-tight text-[#222222]">{aud(row.lastPrice)}<span className="ml-2 text-[13px] font-normal tracking-normal text-[#6a6a6a]">incl. GST{row.unit ? ` · per ${row.unit}` : ""}</span></p>
+            {(per || hasChange) && <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[14px] text-[#6a6a6a]">{per}{per && hasChange && "·"}<Change last={row.lastPrice} prev={row.prevPrice} long /></p>}
+            {row.lastNote && <p className="mt-1.5 flex gap-1.5 text-[13px] leading-snug text-[#b45309]"><AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />{row.lastNote}</p>}
+            {isLoading ? <p className="mt-3 text-[13px] text-[#6a6a6a]">Loading…</p>
+              : points.length < 2 ? <p className="mt-3 text-[13px] text-[#6a6a6a]">{points.length === 1 ? "One price record so far — no chart yet." : "No price records yet."}</p>
+              : (
+                <ChartContainer config={chartConfig} className="mt-3 aspect-auto h-[84px] w-full">
+                  <LineChart data={points} margin={{ left: 4, right: 8, top: 8, bottom: 4 }}>
+                    <YAxis hide domain={["auto", "auto"]} />
+                    <ChartTooltip content={<ChartTooltipContent labelFormatter={(_, p) => day(p?.[0]?.payload?.date)} formatter={v => aud(Number(v))} />} />
+                    <Line dataKey="unitPrice" type="monotone" stroke="var(--color-unitPrice)" strokeWidth={2.5} dot={false} activeDot={{ r: 5 }} />
+                  </LineChart>
+                </ChartContainer>
+              )}
+            <p className="mt-1 flex justify-between gap-2 text-[14px] text-[#6a6a6a]"><span>{points.length >= 2 ? day(points[0].date, false) : ""}</span><span>{row.lastDate ? `Last bought ${day(row.lastDate, false)} · ` : ""}{row.buyCount} {row.buyCount === 1 ? "time" : "times"}</span></p>
           </div>
-          <div>
-            <Label>포장 크기 (1{unit || "개"}에 들어 있는 양)</Label>
-            <div className="flex gap-2">
-              <Input className="w-28" inputMode="decimal" value={packQty} onChange={e => setPackQty(e.target.value)}
-                placeholder="예: 400" />
-              <Select value={packUnit} onValueChange={v => setPackUnit(v as SizeUnit)}>
-                <SelectTrigger className="w-24"><SelectValue /></SelectTrigger>
-                <SelectContent>{SIZE_UNITS.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent>
-              </Select>
-            </div>
-            <p className="text-[11px] text-muted-foreground mt-1">
-              {row?.packAuto ? "인보이스 상품명에서 읽은 값입니다. 틀리면 고치세요." : packQty ? "직접 넣은 값입니다. 비우면 상품명에서 읽은 값으로 돌아갑니다." : "인보이스에 크기가 없습니다. 넣으면 100g당 가격으로 비교됩니다."}
-            </p>
-          </div>
-          <div className="flex items-end gap-4 text-sm">
-            <label className="flex items-center gap-2"><Switch checked={hidden} onCheckedChange={setHidden} />숨기기</label>
-            <label className="flex items-center gap-2"><Switch checked={fee} onCheckedChange={setFee} />비용 항목(상품 아님)</label>
-          </div>
+
+          <Accordion type="multiple" className="mt-1">
+            <Fold value="details" title="Name and details" summary={[row.name, row.unit && `unit ${row.unit}`].filter(Boolean).join(" · ")}>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div><Label>Our name (what the shop calls it)</Label><Input value={nickname} onChange={e => setNickname(e.target.value)} placeholder="e.g. Glove Small" /></div>
+                <div><Label>Supplier's name</Label><Input value={name} onChange={e => setName(e.target.value)} /></div>
+                <div><Label>Brand</Label><Input value={brand} onChange={e => setBrand(e.target.value)} placeholder="e.g. Birch & Waite" /></div>
+                <div><Label>Unit</Label><Input value={unit} onChange={e => setUnit(e.target.value)} placeholder="e.g. EA, KG, CTN" /></div>
+                <div className="sm:col-span-2"><Label>Supplier's item code (the order robot finds it by this)</Label><Input value={sku} onChange={e => setSku(e.target.value)} placeholder="e.g. FWASCUTTX1" data-testid="input-product-sku" /></div>
+                <div className="sm:col-span-2">
+                  <Label>Pack size (how much is in 1 {unit || "unit"})</Label>
+                  <div className="flex gap-2">
+                    <Input className="w-28" inputMode="decimal" value={packQty} onChange={e => setPackQty(e.target.value)} placeholder="e.g. 400" data-testid="input-pack-qty" />
+                    <Select value={packUnit} onValueChange={v => setPackUnit(v as SizeUnit)}>
+                      <SelectTrigger className="w-24"><SelectValue /></SelectTrigger>
+                      <SelectContent>{SIZE_UNITS.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent>
+                    </Select>
+                  </div>
+                  <p className="mt-1 text-[12px] text-[#6a6a6a]" data-testid="text-pack-hint">
+                    {row.packAuto ? "Auto: read from the invoice name. Fix it here if it is wrong." : packQty ? "Typed by you. Clear it to go back to the size read from the name." : "The invoice shows no size. Add one to compare by price per 100 g."}
+                  </p>
+                </div>
+              </div>
+              <p className="text-[12px] text-[#6a6a6a]">{[row.source === "manual" && "Added by hand.", !row.photoUrl && "No photo yet — add one on the order screen (tap the camera box beside the item)."].filter(Boolean).join(" ")}</p>
+            </Fold>
+
+            <Fold value="staff" title="How staff order it" summary={row.conv.staffPer ? `In ${row.conv.staffUnit || "staff units"} · 1 ${supplierUnit} = ${row.conv.staffPer} ${row.conv.staffUnit ?? ""}`.trim() : "Same unit as the invoice"}>
+              <p className="text-[13px] text-[#6a6a6a]">Only when staff count it in a different unit from the supplier (for example salmon: counted in fillets, ordered in fish, billed by kg). Leave empty to order in the invoice unit.</p>
+              <div className="grid grid-cols-2 gap-2">
+                <div><Label className="text-xs">Staff unit</Label><Input value={staffUnit} onChange={e => setStaffUnit(e.target.value)} placeholder="Fillet" data-testid="input-staff-unit" /></div>
+                <div><Label className="text-xs">Staff units in 1 supplier unit</Label><Input value={staffPer} onChange={e => setStaffPer(e.target.value)} inputMode="decimal" placeholder="2" data-testid="input-staff-per" /></div>
+                <div><Label className="text-xs">Supplier unit</Label><Input value={orderUnit} onChange={e => setOrderUnit(e.target.value)} placeholder="Fish" data-testid="input-order-unit" /></div>
+                <div><Label className="text-xs">Average kg of 1 supplier unit</Label><Input value={unitKg} onChange={e => setUnitKg(e.target.value)} inputMode="decimal" placeholder="4.5" disabled={!weighed} data-testid="input-unit-kg" /></div>
+              </div>
+              <label className="flex items-center gap-2 text-sm"><Checkbox checked={weighed} onCheckedChange={v => setWeighed(v === true)} data-testid="checkbox-weighed" />The invoice bills it by weight (kg)</label>
+            </Fold>
+
+            <Fold value="history" title="Price history" summary={`${history.length} ${history.length === 1 ? "record" : "records"} · add a price by hand`}>
+              <div className="overflow-x-auto rounded-xl border border-[#eeeeee]">
+                <table className="w-full text-[13px]">
+                  <thead className="bg-[#f7f7f7] text-[12px] text-[#6a6a6a]">
+                    <tr className="text-left"><th className="px-3 py-1.5 font-medium">Date</th><th className="px-3 py-1.5 text-right font-medium">Price (incl. GST)</th><th className="px-3 py-1.5 text-right font-medium">Qty</th><th className="px-3 py-1.5 font-medium">Store</th><th className="px-3 py-1.5 font-medium">From</th></tr>
+                  </thead>
+                  <tbody>
+                    {[...history].reverse().map(h => (
+                      <tr key={h.id} className="border-t border-[#eeeeee]">
+                        <td className="whitespace-nowrap px-3 py-1.5">{day(h.date)}</td>
+                        <td className="px-3 py-1.5 text-right tabular-nums">{aud(h.unitPrice)}</td>
+                        <td className="whitespace-nowrap px-3 py-1.5 text-right">{h.qty ?? "—"} {h.unit ?? ""}</td>
+                        <td className="px-3 py-1.5">{h.store ?? "—"}</td>
+                        <td className="px-3 py-1.5 text-[12px] text-[#6a6a6a]">{h.source === "manual" ? `By hand${h.note ? ` · ${h.note}` : ""}` : `Invoice ${h.invoiceNumber ?? ""}${h.note ? ` · ${h.note}` : ""}`}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <div className="flex flex-wrap items-end gap-2">
+                <div><Label>Add a price by hand (incl. GST)</Label><Input className="w-28" inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} placeholder="e.g. 12.50" data-testid="input-manual-price" /></div>
+                <div><Label>Date</Label><Input type="date" value={date} onChange={e => setDate(e.target.value)} /></div>
+                <div className="min-w-[140px] flex-1"><Label>Note</Label><Input value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. phone quote" /></div>
+                <Button variant="outline" disabled={busy} onClick={addPrice} data-testid="button-manual-price-add">Add</Button>
+              </div>
+            </Fold>
+
+            <Fold value="group" title="Compare with similar" summary={row.groupName ? `Group: ${row.groupName}${sib ? ` · ${sib.items.length - 1} other ${sib.items.length === 2 ? "product" : "products"}` : ""}` : "Not in a group"}>
+              <div>
+                <Label>Group (the same item from different suppliers)</Label>
+                <Select value={groupId} onValueChange={setGroupId}>
+                  <SelectTrigger data-testid="select-product-group"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">No group</SelectItem>
+                    {groups.map(g => <SelectItem key={g.id} value={g.id}>{g.name}</SelectItem>)}
+                    <SelectItem value="new">New group…</SelectItem>
+                  </SelectContent>
+                </Select>
+                {groupId === "new" && <Input className="mt-1.5" value={newGroup} onChange={e => setNewGroup(e.target.value)} placeholder="e.g. Mayonnaise" />}
+              </div>
+              {sib && <GroupPick data={sib} productId={id} storeId={storeId} storeName={storeName} queryKey={sibKey} />}
+            </Fold>
+
+            <Fold value="hide" title="Hide from lists" summary={[hidden ? "Hidden" : "Shown now", fee && "fee line"].filter(Boolean).join(" · ")}>
+              <label className="flex items-center justify-between gap-3 text-[14.5px]"><span>Hide this product<span className="block text-[12.5px] text-[#6a6a6a]">Gone from this page and the order screen. Its prices are kept.</span></span><Switch checked={hidden} onCheckedChange={setHidden} data-testid="switch-product-hidden" /></label>
+              <label className="flex items-center justify-between gap-3 text-[14.5px]"><span>Fee line, not a product<span className="block text-[12.5px] text-[#6a6a6a]">Delivery, surcharge, subscription and the like.</span></span><Switch checked={fee} onCheckedChange={setFee} data-testid="switch-product-fee" /></label>
+            </Fold>
+          </Accordion>
         </div>
-
-        <div className="rounded-md border overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/40 text-xs text-muted-foreground">
-              <tr className="text-left"><th className="py-1.5 px-3">날짜</th><th className="py-1.5 px-3 text-right">단가 <span className="font-normal">(GST 포함)</span></th><th className="py-1.5 px-3 text-right">수량</th><th className="py-1.5 px-3">매장</th><th className="py-1.5 px-3">출처</th></tr>
-            </thead>
-            <tbody>
-              {[...history].reverse().map(h => (
-                <tr key={h.id} className="border-t">
-                  <td className="py-1.5 px-3 whitespace-nowrap">{day(h.date)}</td>
-                  <td className="py-1.5 px-3 text-right font-mono">{aud(h.unitPrice)}</td>
-                  <td className="py-1.5 px-3 text-right">{h.qty ?? "—"} {h.unit ?? ""}</td>
-                  <td className="py-1.5 px-3">{h.store ?? "—"}</td>
-                  <td className="py-1.5 px-3 text-xs text-muted-foreground">{h.source === "manual" ? `직접 입력${h.note ? ` · ${h.note}` : ""}` : `인보이스 ${h.invoiceNumber ?? ""}${h.note ? ` · ${h.note}` : ""}`}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="sticky bottom-0 bg-white px-[22px] pb-6 pt-2">
+          {dirty
+            ? <button type="button" disabled={busy} onClick={save} className="flex h-[52px] w-full items-center justify-center rounded-full bg-[#ef4444] text-[16.5px] font-semibold text-white disabled:opacity-50" data-testid="button-product-save">{busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Save changes</button>
+            : <button type="button" disabled={busy} onClick={onClose} className="h-[52px] w-full rounded-full bg-[#f1f1f1] text-[16.5px] font-semibold text-[#222222]" data-testid="button-product-done">Done</button>}
         </div>
-
-        <div className="flex flex-wrap items-end gap-2">
-          <div><Label>단가 직접 기록 (GST 포함)</Label><Input className="w-28" inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} placeholder="예: 12.50" /></div>
-          <div><Label>날짜</Label><Input type="date" value={date} onChange={e => setDate(e.target.value)} /></div>
-          <div className="flex-1 min-w-[160px]"><Label>메모</Label><Input value={note} onChange={e => setNote(e.target.value)} placeholder="예: 전화 견적" /></div>
-          <Button variant="outline" disabled={busy} onClick={addPrice}>기록 추가</Button>
-        </div>
-
-        {storeId && <GroupPick productId={id} storeId={storeId} storeName={storeName} />}
-
-        <DialogFooter>
-          <Button variant="outline" disabled={busy} onClick={onClose}>닫기</Button>
-          <Button disabled={busy} onClick={save} data-testid="button-product-save">{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : null}저장</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -409,33 +484,29 @@ function SizeEntry({ productId, onSaved }: { productId: string; onSaved: () => v
   const { toast } = useToast();
   const [qty, setQty] = useState(""); const [unit, setUnit] = useState<SizeUnit>("g"); const [busy, setBusy] = useState(false);
   const save = async () => {
-    if (!(Number(qty) > 0)) { toast({ title: "크기를 숫자로 넣어 주세요", variant: "destructive" }); return; }
+    if (!(Number(qty) > 0)) { toast({ title: "Type the size as a number", variant: "destructive" }); return; }
     setBusy(true);
     try { await apiRequest("PATCH", `/api/products/${productId}`, { pack: fromBox(qty, unit) }); invalidateProducts(); onSaved(); }
-    catch (e: any) { toast({ title: "저장에 실패했습니다", description: e?.message, variant: "destructive" }); }
+    catch (e) { fail(toast, "Could not save")(e); }
     finally { setBusy(false); }
   };
   return (
     <div className="mt-1 flex items-center gap-1.5">
-      <span className="text-xs text-amber-700 dark:text-amber-300">크기</span>
-      <Input className="h-8 w-20" inputMode="decimal" value={qty} onChange={e => setQty(e.target.value)} placeholder="예: 400" aria-label="포장 크기" />
-      <select className="h-8 rounded-md border bg-background px-1.5 text-sm" value={unit} onChange={e => setUnit(e.target.value as SizeUnit)} aria-label="크기 단위">
-        {SIZE_UNITS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-      </select>
-      <Button size="sm" variant="outline" className="h-8" disabled={busy || !qty} onClick={save}>{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "저장"}</Button>
+      <span className="text-xs text-[#b45309]">Size</span>
+      <Input className="h-8 w-20" inputMode="decimal" value={qty} onChange={e => setQty(e.target.value)} placeholder="e.g. 400" aria-label="Pack size" />
+      <Select value={unit} onValueChange={v => setUnit(v as SizeUnit)}>
+        <SelectTrigger className="h-8 w-20" aria-label="Size unit"><SelectValue /></SelectTrigger>
+        <SelectContent>{SIZE_UNITS.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent>
+      </Select>
+      <Button size="sm" variant="outline" className="h-8" disabled={busy || !qty} onClick={save}>{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Save"}</Button>
     </div>
   );
 }
 
-type Siblings = { groupId: string; groupName: string; pickId: string | null; items: ProductRow[] } | null;
-
 /** Same-group goods side by side; the owner stars the one this store should order. */
-function GroupPick({ productId, storeId, storeName }: { productId: string; storeId: string; storeName: string }) {
+function GroupPick({ data, productId, storeId, storeName, queryKey }: { data: NonNullable<Siblings>; productId: string; storeId: string; storeName: string; queryKey: string }) {
   const { toast } = useToast();
-  const key = `/api/products/${productId}/group?storeId=${storeId}`;
-  const { data } = useQuery<Siblings>({ queryKey: [key] });
   const [saving, setSaving] = useState<string | null>(null);
-  if (!data) return null;
   const prices = data.items.map(p => p.perUnitPrice).filter((v): v is number => v != null);
   const units = new Set(data.items.filter(p => p.perUnitPrice != null).map(p => p.pack?.unit));
   const cheapest = prices.length >= 2 && units.size === 1 ? Math.min(...prices) : null;
@@ -443,29 +514,28 @@ function GroupPick({ productId, storeId, storeName }: { productId: string; store
     setSaving(pid ?? data.pickId);
     try {
       await apiRequest("PUT", `/api/product-groups/${data.groupId}/pick`, { storeId, productId: pid });
-      await queryClient.invalidateQueries({ queryKey: [key] });
-    } catch (e: any) { toast({ title: "저장에 실패했습니다", description: e?.message, variant: "destructive" }); }
+      await queryClient.invalidateQueries({ queryKey: [queryKey] });
+    } catch (e) { fail(toast, "Could not save")(e); }
     finally { setSaving(null); }
   };
   return (
     <div className="space-y-1.5" data-testid="group-pick">
-      <p className="text-sm font-medium">같은 묶음 · {data.groupName} <span className="text-xs font-normal text-muted-foreground">— {storeName} 추천</span></p>
+      <p className="text-[13px] text-[#6a6a6a]">In {data.groupName} — star the one {storeName} should order.</p>
       {data.items.map(p => {
         const on = data.pickId === p.id;
         return (
-          <div key={p.id} className={`flex items-center gap-2 rounded-md border p-2 text-sm ${on ? "border-primary bg-primary/5" : ""}`}>
+          <div key={p.id} className={`flex items-center gap-2 rounded-xl border p-2.5 text-sm ${on ? "border-[#222222] bg-[#f7f7f7]" : "border-[#eeeeee]"}`}>
             <div className="min-w-0 flex-1">
-              <p className="truncate">{p.nickname || p.name}{p.id === productId && <span className="text-xs text-muted-foreground"> (이 상품)</span>}</p>
-              <p className="text-xs text-muted-foreground">
-                {p.supplierName}{p.pack ? ` · ${formatPack(p.pack)}` : ""} · {aud(p.lastPrice)}{p.unit ? `/${p.unit}` : ""}
-                {p.pack && p.lastPrice != null && <b className="font-medium text-foreground"> · {perUnit(p)}</b>}
-                {cheapest != null && p.perUnitPrice === cheapest && <span className="text-emerald-700 dark:text-emerald-300"> · 최저가</span>}
+              <p className="truncate font-medium text-[#222222]">{shownName(p)}{p.id === productId && <span className="text-xs font-normal text-[#6a6a6a]"> (this one)</span>}{cheapest != null && p.perUnitPrice === cheapest && <Cheapest />}</p>
+              <p className="text-xs text-[#6a6a6a]">
+                {[p.supplierShort, packText(p.pack), `${aud(p.lastPrice)}${p.unit ? `/${p.unit}` : ""}`].filter(Boolean).join(" · ")}
+                {perLabel(p.lastPrice, p.pack) && <b className="font-medium text-[#222222]"> · {perLabel(p.lastPrice, p.pack)}</b>}
               </p>
-              {!p.pack && <SizeEntry productId={p.id} onSaved={() => queryClient.invalidateQueries({ queryKey: [key] })} />}
+              {!p.pack && <SizeEntry productId={p.id} onSaved={() => queryClient.invalidateQueries({ queryKey: [queryKey] })} />}
             </div>
-            <Button size="sm" variant={on ? "default" : "outline"} className="shrink-0" disabled={saving !== null}
+            <Button size="sm" variant={on ? "default" : "outline"} className="shrink-0 gap-1.5" disabled={saving !== null} aria-pressed={on}
               onClick={() => pick(on ? null : p.id)} data-testid={`button-pick-${p.id}`}>
-              {saving === p.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : on ? "★ 추천" : "추천"}
+              {saving === p.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Star className="h-3.5 w-3.5" fill={on ? "currentColor" : "none"} />}{on ? "Recommended" : "Recommend"}
             </Button>
           </div>
         );
@@ -474,6 +544,8 @@ function GroupPick({ productId, storeId, storeName }: { productId: string; store
   );
 }
 
+const Cheapest = () => <span className="ml-1.5 rounded-[10px] bg-[#e7f6ec] px-2 py-0.5 text-[12px] font-semibold text-[#15803d]">Cheapest</span>;
+
 function AddProductDialog({ suppliers, onClose }: { suppliers: Supplier[]; onClose: () => void }) {
   const { toast } = useToast();
   const [supplierId, setSupplierId] = useState("");
@@ -481,48 +553,51 @@ function AddProductDialog({ suppliers, onClose }: { suppliers: Supplier[]; onClo
   const [price, setPrice] = useState(""); const [date, setDate] = useState("");
   const [busy, setBusy] = useState(false);
   const submit = async () => {
-    if (!supplierId || !name.trim()) { toast({ title: "공급처와 상품명을 넣어 주세요", variant: "destructive" }); return; }
+    if (!supplierId || !name.trim()) { toast({ title: "Choose a supplier and type a name", variant: "destructive" }); return; }
     setBusy(true);
     try {
       await apiRequest("POST", "/api/products", { supplierId, name, brand, unit, price: price === "" ? null : Number(price), priceDate: date || null });
-      invalidateProducts(); toast({ title: "상품을 추가했습니다" }); onClose();
-    } catch (e: any) { toast({ title: "추가에 실패했습니다", description: e?.message, variant: "destructive" }); }
+      invalidateProducts(); toast({ title: "Product added" }); onClose();
+    } catch (e) { fail(toast, "Could not add it")(e); }
     finally { setBusy(false); }
   };
   return (
     <Dialog open onOpenChange={o => { if (!o && !busy) onClose(); }}>
       <DialogContent className="max-w-md">
-        <DialogHeader><DialogTitle>상품 직접 추가</DialogTitle></DialogHeader>
-        <p className="text-xs text-muted-foreground">인보이스가 오지 않는 공급처(예: Yangzi River, Cn Paultry)의 상품을 등록합니다. 나중에 인보이스가 오면 그 가격도 함께 쌓입니다.</p>
+        <DialogHeader><DialogTitle>Add a product</DialogTitle></DialogHeader>
+        <p className="text-xs text-muted-foreground">For a product from a supplier whose invoices do not reach Crew (for example Yangzi River, Cn Paultry).</p>
         <div className="space-y-3">
           <div>
-            <Label>공급처</Label>
+            <Label>Supplier</Label>
             <Select value={supplierId} onValueChange={setSupplierId}>
-              <SelectTrigger data-testid="select-add-product-supplier"><SelectValue placeholder="공급처 선택" /></SelectTrigger>
+              <SelectTrigger data-testid="select-add-product-supplier"><SelectValue placeholder="Choose a supplier" /></SelectTrigger>
               <SelectContent>{suppliers.map(s => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectContent>
             </Select>
           </div>
-          <div><Label>상품명</Label><Input value={name} onChange={e => setName(e.target.value)} placeholder="예: 간장 1.8L" /></div>
+          <div><Label>Name</Label><Input value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Soy sauce 1.8L" /></div>
           <div className="grid grid-cols-2 gap-2">
-            <div><Label>브랜드</Label><Input value={brand} onChange={e => setBrand(e.target.value)} /></div>
-            <div><Label>단위</Label><Input value={unit} onChange={e => setUnit(e.target.value)} placeholder="예: EA, CTN" /></div>
+            <div><Label>Brand</Label><Input value={brand} onChange={e => setBrand(e.target.value)} /></div>
+            <div><Label>Unit</Label><Input value={unit} onChange={e => setUnit(e.target.value)} placeholder="e.g. EA, CTN" /></div>
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <div><Label>단가 (GST 포함, 선택)</Label><Input inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} /></div>
-            <div><Label>날짜</Label><Input type="date" value={date} onChange={e => setDate(e.target.value)} /></div>
+            <div><Label>Price (incl. GST, optional)</Label><Input inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} /></div>
+            <div><Label>Date</Label><Input type="date" value={date} onChange={e => setDate(e.target.value)} /></div>
           </div>
         </div>
         <DialogFooter>
-          <Button variant="outline" disabled={busy} onClick={onClose}>취소</Button>
-          <Button disabled={busy} onClick={submit} data-testid="button-add-product-confirm">{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : null}추가</Button>
+          <Button variant="outline" disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button disabled={busy} onClick={submit} data-testid="button-add-product-confirm">{busy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}Add</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
   );
 }
 
-// Item groups: the same item across brands/suppliers, compared per kg / L / each.
-function GroupsView({ storeId, onOpen }: { storeId?: string; onOpen: (id: string) => void }) {
+const card = "rounded-[20px] bg-[#f7f7f7] px-4 py-3.5";
+const cardRow = "flex w-full items-center gap-3 border-t border-[#e9e9e9] py-2.5 text-left";
+
+// Item groups: the same item across brands/suppliers, compared per 100 g / 100 ml / each.
+function GroupsView({ storeId, onOpen }: { storeId?: string; onOpen: (p: ProductRow) => void }) {
   const { toast } = useToast();
   const qs = storeId ? `?storeId=${storeId}` : "";
   const { data: groups = [], isLoading } = useQuery<Group[]>({ queryKey: [`/api/product-groups${qs}`] });
@@ -532,139 +607,177 @@ function GroupsView({ storeId, onOpen }: { storeId?: string; onOpen: (id: string
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [target, setTarget] = useState("new"); // "new" or an existing group id
   const [busy, setBusy] = useState(false);
+  const [renaming, setRenaming] = useState<Group | null>(null);
+  const [newName, setNewName] = useState("");
+  const [deleting, setDeleting] = useState<Group | null>(null);
+  const [showHidden, setShowHidden] = useState(false);
   const { data: allGroups = [] } = useQuery<Group[]>({ queryKey: ["/api/product-groups"] });
   const { data: hiddenWords = [] } = useQuery<string[]>({ queryKey: ["/api/product-groups/suggestions/hidden"] });
+  const word = (w: string) => w.charAt(0) + w.slice(1).toLowerCase();
+  const free = (sg: Suggestion) => sg.items.filter(i => !i.groupId);
 
   const createFrom = async () => {
-    if ((target === "new" && !pickName.trim()) || picked.size < 1) { toast({ title: "묶음 이름과 상품을 골라 주세요", variant: "destructive" }); return; }
+    if ((target === "new" && !pickName.trim()) || picked.size < 1) { toast({ title: "Give the group a name and tick the products", variant: "destructive" }); return; }
     setBusy(true);
     try {
       if (target === "new") {
         await apiRequest("POST", "/api/product-groups", { name: pickName.trim(), productIds: Array.from(picked) });
-        toast({ title: "묶음을 만들었습니다", description: `${pickName.trim()} · 상품 ${picked.size}개` });
+        toast({ title: "Group made", description: `${pickName.trim()} · ${picked.size} products` });
       } else {
         for (const id of Array.from(picked)) await apiRequest("PATCH", `/api/products/${id}`, { groupId: target });
-        toast({ title: "기존 묶음에 넣었습니다", description: `${allGroups.find(g => g.id === target)?.name ?? ""} · 상품 ${picked.size}개` });
+        toast({ title: "Added to the group", description: `${allGroups.find(g => g.id === target)?.name ?? ""} · ${picked.size} products` });
       }
       invalidateProducts(); setPick(null);
-    } catch (e: any) { toast({ title: "묶지 못했습니다", description: e?.message, variant: "destructive" }); invalidateProducts(); }
+    } catch (e) { fail(toast, "Could not group them")(e); invalidateProducts(); }
     finally { setBusy(false); }
   };
-  const setHidden = async (word: string, hidden: boolean) => {
-    try { await apiRequest("POST", "/api/product-groups/suggestions/hidden", { word, hidden }); invalidateProducts(); if (hidden) setPick(null); }
-    catch (e: any) { toast({ title: hidden ? "숨기지 못했습니다" : "되돌리지 못했습니다", description: e?.message, variant: "destructive" }); }
+  const setHidden = async (w: string, hidden: boolean) => {
+    try { await apiRequest("POST", "/api/product-groups/suggestions/hidden", { word: w, hidden }); invalidateProducts(); if (hidden) setPick(null); }
+    catch (e) { fail(toast, hidden ? "Could not hide it" : "Could not bring it back")(e); }
   };
-  const rename = async (g: Group) => {
-    const name = window.prompt("새 묶음 이름", g.name)?.trim();
-    if (!name || name === g.name) return;
-    try { await apiRequest("PATCH", `/api/product-groups/${g.id}`, { name }); invalidateProducts(); }
-    catch (e: any) { toast({ title: "이름을 바꾸지 못했습니다", description: e?.message, variant: "destructive" }); }
+  const rename = async () => {
+    const g = renaming, name = newName.trim();
+    if (!g || !name) return;
+    if (name === g.name) { setRenaming(null); return; }
+    setBusy(true);
+    try { await apiRequest("PATCH", `/api/product-groups/${g.id}`, { name }); invalidateProducts(); setRenaming(null); }
+    catch (e) { fail(toast, "Could not rename it")(e); }
+    finally { setBusy(false); }
   };
-  const remove = async (g: Group) => {
-    if (!window.confirm(`'${g.name}' 묶음을 지울까요? 상품은 그대로 남고 묶음에서만 빠집니다.`)) return;
+  const remove = async () => {
+    const g = deleting;
+    if (!g) return;
     try { await apiRequest("DELETE", `/api/product-groups/${g.id}`); invalidateProducts(); }
-    catch (e: any) { toast({ title: "지우지 못했습니다", description: e?.message, variant: "destructive" }); }
+    catch (e) { fail(toast, "Could not delete it")(e); }
+    finally { setDeleting(null); }
   };
 
   return (
-    <div className="space-y-4">
-      {suggestions.length > 0 && (
-        <div className="rounded-md border border-blue-300/50 bg-blue-50 dark:bg-blue-950/20 p-3 space-y-2">
-          <p className="text-xs text-blue-800 dark:text-blue-200"><strong>추천 묶음</strong> — 같은 단어가 들어간 상품이 여러 공급처에 있습니다. 눌러서 같은 품목끼리 묶으세요.</p>
-          <div className="flex flex-wrap gap-1.5">
-            {suggestions.slice(0, 30).map(sg => (
-              <Button key={sg.word} size="sm" variant="outline" className="h-7 text-xs"
-                onClick={() => { setPick(sg); setTarget("new"); setPickName(sg.word.charAt(0) + sg.word.slice(1).toLowerCase()); setPicked(new Set(sg.items.filter(i => !i.groupId).map(i => i.id))); }}
-                data-testid={`button-suggest-${sg.word}`}>
-                {sg.word} <span className="ml-1 text-muted-foreground">상품 {sg.items.filter(i => !i.groupId).length}</span>
-              </Button>
-            ))}
-          </div>
-        </div>
-      )}
-      {hiddenWords.length > 0 && (
-        <details className="text-xs text-muted-foreground">
-          <summary className="cursor-pointer">숨긴 추천 {hiddenWords.length}개</summary>
-          <div className="flex flex-wrap gap-1.5 mt-1.5">
-            {hiddenWords.map(w => <Button key={w} size="sm" variant="ghost" className="h-6 text-xs" onClick={() => setHidden(w, false)} title="다시 추천에 보이기">{w} ↺</Button>)}
-          </div>
-        </details>
-      )}
-
-      {isLoading ? <p className="text-sm text-muted-foreground">불러오는 중…</p>
-        : groups.length === 0 ? <p className="text-sm text-muted-foreground">아직 묶음이 없습니다. 위의 추천 묶음을 누르거나, 상품 창에서 묶음을 정하세요.</p>
-        : groups.map(g => {
-          const priced = g.items.filter(i => i.perUnitPrice != null);
-          const best = priced[0]?.perUnitPrice ?? null;
-          const units = new Set(priced.map(i => i.pack?.unit));
-          return (
-            <div key={g.id} className="rounded-md border">
-              <div className="flex items-center justify-between px-3 py-2 border-b bg-muted/30">
-                <p className="text-sm font-medium">{g.name} <span className="text-muted-foreground">({g.items.length})</span></p>
-                <div className="flex gap-1">
-                  <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => rename(g)}>이름 바꾸기</Button>
-                  <Button size="sm" variant="ghost" className="h-7 px-2" onClick={() => remove(g)}>묶음 지우기</Button>
+    <div data-testid="view-compare">
+      <p className="mt-3.5 text-[13.5px] leading-snug text-[#6a6a6a]">Same item from different suppliers, by price per 100 g or each.</p>
+      <div className="grid items-start gap-3 pt-3 md:grid-cols-2">
+        {isLoading ? <p className="text-[14px] text-[#6a6a6a]">Loading…</p>
+          : groups.length === 0 ? <p className="text-[14px] text-[#6a6a6a]">No groups yet. Use an idea below, or set a group inside a product.</p>
+          : groups.map(g => {
+            const priced = g.items.filter(i => i.perUnitPrice != null);
+            const best = priced[0]?.perUnitPrice ?? null;
+            const units = new Set(priced.map(i => i.pack?.unit));
+            return (
+              <section key={g.id} className={card} data-testid={`card-group-${g.id}`}>
+                <div className="flex items-center gap-2 pb-2.5">
+                  <h2 className="min-w-0 flex-1 truncate text-[16px] font-bold text-[#222222]">{g.name}</h2>
+                  <span className="text-[13px] text-[#6a6a6a]">{g.items.length} {g.items.length === 1 ? "product" : "products"}</span>
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild><button type="button" aria-label={`Rename or delete ${g.name}`} className="-mr-1.5 grid h-8 w-8 place-items-center rounded-full text-[#6a6a6a]" data-testid={`button-group-menu-${g.id}`}><MoreHorizontal className="h-[18px] w-[18px]" /></button></DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onSelect={() => { setNewName(g.name); setRenaming(g); }}>Rename</DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => setDeleting(g)}>Delete group</DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </div>
-              </div>
-              {units.size > 1 && <p className="px-3 pt-2 text-xs text-amber-700 dark:text-amber-300">단위가 섞여 있습니다(kg·L·개). 같은 단위끼리만 비교하세요 — 상품 창에서 포장 크기를 맞추면 됩니다.</p>}
-              <table className="w-full text-sm">
-                <thead className="text-xs text-muted-foreground">
-                  <tr className="text-left"><th className="py-1.5 px-3">상품</th><th className="py-1.5 px-3">공급처</th><th className="py-1.5 px-3">포장</th><th className="py-1.5 px-3 text-right">최근 단가 <span className="font-normal">(GST 포함)</span></th><th className="py-1.5 px-3 text-right">100g·100ml·개당</th><th className="py-1.5 px-3">최근 구매</th></tr>
-                </thead>
-                <tbody>
-                  {g.items.map(i => (
-                    <tr key={i.id} className="border-t cursor-pointer hover:bg-muted/30" onClick={() => onOpen(i.id)}>
-                      <td className="py-1.5 px-3">{i.nickname || i.name}{i.brand ? <span className="text-xs text-muted-foreground"> · {i.brand}</span> : null}</td>
-                      <td className="py-1.5 px-3">{i.supplierName}</td>
-                      <td className="py-1.5 px-3 whitespace-nowrap">{formatPack(i.pack)}{i.packAuto && <span className="ml-1 text-[10px] text-muted-foreground">자동</span>}</td>
-                      <td className="py-1.5 px-3 text-right font-mono">{aud(i.lastPrice)}</td>
-                      <td className="py-1.5 px-3 text-right font-mono whitespace-nowrap">
-                        {perUnit(i)}{best != null && i.perUnitPrice === best && units.size === 1 && priced.length > 1 && <span className="ml-1.5 rounded px-1 text-[10px] font-sans bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200">가장 쌈</span>}
-                      </td>
-                      <td className="py-1.5 px-3 whitespace-nowrap">{day(i.lastDate)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          );
-        })}
+                {units.size > 1 && <p className="pb-2 text-[12.5px] leading-snug text-[#b45309]">Sizes are mixed here (weight, volume, each), so no cheapest is marked. Set matching pack sizes inside the products.</p>}
+                {g.items.map(i => (
+                  <button key={i.id} type="button" className={`${cardRow} ${i.hidden ? "opacity-55" : ""}`} onClick={() => onOpen(i)} data-testid={`row-group-item-${i.id}`}>
+                    <span className="min-w-0 flex-1">
+                      <b className="block text-[14.5px] font-semibold text-[#222222]">{shownName(i)}{best != null && i.perUnitPrice === best && units.size === 1 && priced.length > 1 && <Cheapest />}</b>
+                      <span className="block truncate text-[13px] text-[#6a6a6a]">{[i.supplierShort, packText(i.pack), aud(i.lastPrice), i.hidden && "Hidden"].filter(Boolean).join(" · ")}</span>
+                    </span>
+                    <span className={`shrink-0 text-right ${perLabel(i.lastPrice, i.pack) ? "text-[15px] font-semibold text-[#222222]" : "text-[13px] text-[#6a6a6a]"}`}>{perLabel(i.lastPrice, i.pack) ?? "No size"}</span>
+                  </button>
+                ))}
+              </section>
+            );
+          })}
+      </div>
+
+      {(suggestions.length > 0 || hiddenWords.length > 0) && (
+        <section className={`${card} mt-3 md:max-w-[calc(50%-0.375rem)]`} data-testid="card-suggestions">
+          <div className="flex items-center justify-between pb-2.5">
+            <h2 className="text-[16px] font-bold text-[#222222]">Could be the same item</h2>
+            <span className="text-[13px] text-[#6a6a6a]">{suggestions.length} {suggestions.length === 1 ? "idea" : "ideas"}</span>
+          </div>
+          {suggestions.slice(0, 30).map(sg => (
+            <button key={sg.word} type="button" className={cardRow} data-testid={`button-suggest-${sg.word}`}
+              onClick={() => { setPick(sg); setTarget("new"); setPickName(word(sg.word)); setPicked(new Set(free(sg).map(i => i.id))); }}>
+              <span className="min-w-0 flex-1">
+                <b className="block text-[14.5px] font-semibold text-[#222222]">{word(sg.word)}</b>
+                <span className="block text-[13px] text-[#6a6a6a]">{free(sg).length} {free(sg).length === 1 ? "product looks" : "products look"} alike</span>
+              </span>
+              <ChevronRight className="h-5 w-5 shrink-0 text-[#b0b0b0]" />
+            </button>
+          ))}
+          {hiddenWords.length > 0 && <>
+            <button type="button" className={`${cardRow} text-[13px] text-[#6a6a6a]`} aria-expanded={showHidden} onClick={() => setShowHidden(v => !v)} data-testid="button-hidden-ideas">
+              <span className="flex-1">Hidden ideas · {hiddenWords.length}</span><ChevronDown className={`h-4 w-4 transition-transform ${showHidden ? "rotate-180" : ""}`} />
+            </button>
+            {showHidden && <div className="flex flex-wrap gap-1.5 pb-1">
+              {hiddenWords.map(w => <button key={w} type="button" onClick={() => setHidden(w, false)} title="Show this idea again" className="flex h-8 items-center gap-1.5 rounded-full border border-[#dddddd] bg-white px-3 text-[13px] text-[#222222]">{word(w)}<RotateCcw className="h-3.5 w-3.5 text-[#6a6a6a]" aria-label="show again" /></button>)}
+            </div>}
+          </>}
+        </section>
+      )}
 
       <Dialog open={pick !== null} onOpenChange={o => { if (!o && !busy) setPick(null); }}>
-        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
-          <DialogHeader><DialogTitle>묶음 만들기</DialogTitle></DialogHeader>
+        <DialogContent className="max-h-[85vh] max-w-lg overflow-y-auto">
+          <DialogHeader><DialogTitle>Group these products</DialogTitle></DialogHeader>
           <div className="space-y-3">
             <div>
-              <Label>어디에 묶을까요?</Label>
+              <Label>Which group?</Label>
               <Select value={target} onValueChange={setTarget}>
                 <SelectTrigger data-testid="select-group-target"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="new">+ 새 묶음 만들기</SelectItem>
-                  {allGroups.map(g => <SelectItem key={g.id} value={g.id}>기존 묶음: {g.name} ({g.items.length})</SelectItem>)}
+                  <SelectItem value="new">New group…</SelectItem>
+                  {allGroups.map(g => <SelectItem key={g.id} value={g.id}>{g.name} ({g.items.length})</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
-            {target === "new" && <div><Label>묶음 이름</Label><Input value={pickName} onChange={e => setPickName(e.target.value)} /></div>}
-            <p className="text-xs text-muted-foreground">같은 품목만 남기고 나머지는 체크를 빼세요.</p>
+            {target === "new" && <div><Label>Group name</Label><Input value={pickName} onChange={e => setPickName(e.target.value)} /></div>}
+            <p className="text-xs text-muted-foreground">Keep only the ones that are the same item; untick the rest.</p>
             <div className="space-y-1.5">
               {pick?.items.map(i => (
                 <label key={i.id} className={`flex items-start gap-2 text-sm ${i.groupId ? "opacity-50" : "cursor-pointer"}`}>
-                  <Checkbox disabled={!!i.groupId} checked={picked.has(i.id)} onCheckedChange={v => setPicked(prev => { const n = new Set(prev); v ? n.add(i.id) : n.delete(i.id); return n; })} />
-                  <span>{i.nickname || i.name} <span className="text-xs text-muted-foreground">· {i.supplierName} · {formatPack(i.pack)} · {perUnit(i)}</span>
-                    {i.groupId && <span className="ml-1 text-xs">· 이미 '{i.groupName}' 묶음에 있음</span>}</span>
+                  <Checkbox className="mt-0.5" disabled={!!i.groupId} checked={picked.has(i.id)} onCheckedChange={v => setPicked(prev => { const n = new Set(prev); v ? n.add(i.id) : n.delete(i.id); return n; })} />
+                  <span>{shownName(i)} <span className="text-xs text-muted-foreground">· {[i.supplierShort, packText(i.pack), perLabel(i.lastPrice, i.pack)].filter(Boolean).join(" · ")}</span>
+                    {i.groupId && <span className="ml-1 text-xs">· already in "{i.groupName}"</span>}</span>
                 </label>
               ))}
             </div>
           </div>
-          <DialogFooter className="sm:justify-between gap-2">
-            <Button variant="ghost" disabled={busy} onClick={() => pick && setHidden(pick.word, true)} data-testid="button-suggest-hide">이 추천 숨기기</Button>
+          <DialogFooter className="gap-2 sm:justify-between">
+            <Button variant="ghost" disabled={busy} onClick={() => pick && setHidden(pick.word, true)} data-testid="button-suggest-hide">Hide this idea</Button>
             <div className="flex gap-2">
-              <Button variant="outline" disabled={busy} onClick={() => setPick(null)}>취소</Button>
-              <Button disabled={busy || picked.size === 0} onClick={createFrom} data-testid="button-group-create">{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" /> : null}{target === "new" ? "묶음 만들기" : "묶음에 넣기"} ({picked.size})</Button>
+              <Button variant="outline" disabled={busy} onClick={() => setPick(null)}>Cancel</Button>
+              <Button disabled={busy || picked.size === 0} onClick={createFrom} data-testid="button-group-create">{busy ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : null}{target === "new" ? "Make group" : "Add to group"} ({picked.size})</Button>
             </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <Dialog open={renaming !== null} onOpenChange={o => { if (!o && !busy) setRenaming(null); }}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader><DialogTitle>Rename group</DialogTitle></DialogHeader>
+          <form onSubmit={e => { e.preventDefault(); rename(); }} className="space-y-4">
+            <div><Label htmlFor="group-name">Group name</Label><Input id="group-name" autoFocus value={newName} onChange={e => setNewName(e.target.value)} data-testid="input-group-rename" /></div>
+            <DialogFooter>
+              <Button type="button" variant="outline" disabled={busy} onClick={() => setRenaming(null)}>Cancel</Button>
+              <Button type="submit" disabled={busy || !newName.trim()} data-testid="button-group-rename">Save</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog open={deleting !== null} onOpenChange={o => { if (!o) setDeleting(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete the group "{deleting?.name}"?</AlertDialogTitle>
+            <AlertDialogDescription>The products stay; they are only taken out of the group.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={remove} data-testid="button-group-delete">Delete group</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
