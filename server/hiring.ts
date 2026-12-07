@@ -7,6 +7,7 @@ import { db } from "./db";
 import { storage, generateSecureToken } from "./storage";
 import { sendSms } from "./sms";
 import { notify } from "./notify";
+import { keptFrom, ownerOnlyNow } from "./fieldRules";
 import { FORM_DAYS, WELCOME_DEF, firstNameOf, hireText, welcomeOk, type Welcome } from "@shared/hireText";
 
 const rows = async (q: any) => ((await db.execute(q)) as any).rows as any[];
@@ -80,13 +81,17 @@ export async function officeFor(req: Request, c: { desiredRate: any; interviewNo
   const token = /^Bearer\s+(\S+)/.exec(String(req.headers.authorization ?? ""))?.[1];
   const session = token ? await storage.getPortalSession(token) : null;
   const who = session ? await storage.getEmployee(session.employeeId) : null;
-  if (!who || !["ADMIN", "MANAGER"].includes(String(who.role ?? "").toUpperCase())) return null;
+  const role = String(who?.role ?? "").toUpperCase();
+  if (!who || !["ADMIN", "MANAGER"].includes(role) || (role !== "ADMIN" && ownerOnlyNow().includes("office"))) return null; // "Only me": the owner alone
   const { desiredRate, interviewNotes, hasExperience, experience, availabilityDays, availability, availabilityCommitment } = c;
   return { desiredRate, interviewNotes, hasExperience, experience, availabilityDays, availability, availabilityCommitment };
 }
 
 /** The new starter ticked "I have read and agree to the house rules" on the joining form: when. */
 export const rulesAgreed = (employeeId: string) => db.execute(sql`UPDATE employees SET rules_agreed_at = now() WHERE id = ${employeeId}`);
+
+// an uploaded document follows the "Only me" switch of the field it fills
+const DOC_FIELD: Record<string, string> = { SELFIE: "selfieUrl", PASSPORT_COVER: "passportUrl", FHC: "fhc" };
 
 export function registerHiring(app: Express) {
   const fail = (res: Response, e: any) => { console.error("hiring:", e); res.status(500).json({ error: e?.message ?? "Failed" }); };
@@ -96,7 +101,7 @@ export function registerHiring(app: Express) {
   // were agreed. Role: whoever may open Employees (Access Control) — a sub-route of /api/employees.
   app.get("/api/employees/:id/documents", async (req, res) => {
     try {
-      const docs = (await storage.getEmployeeDocuments(req.params.id)).map(d => ({ docType: d.docType, url: `/uploads/${d.filePath.split(/[\\/]/).pop()}`, createdAt: d.createdAt }));
+      const docs = (await storage.getEmployeeDocuments(req.params.id)).filter(d => !keptFrom(req, DOC_FIELD[d.docType] ?? "")).map(d => ({ docType: d.docType, url: `/uploads/${d.filePath.split(/[\\/]/).pop()}`, createdAt: d.createdAt }));
       const [e] = await rows(sql`SELECT rules_agreed_at FROM employees WHERE id = ${req.params.id}`);
       res.json({ docs, rulesAgreedAt: e?.rules_agreed_at ?? null });
     } catch (e) { fail(res, e); }

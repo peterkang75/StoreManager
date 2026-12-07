@@ -11,6 +11,7 @@ export const PHONE_ADMIN_PAGES = [
   "/admin/products",
   "/admin/settings/notifications",
   "/admin/settings/welcome-text",
+  "/admin/settings/employee-fields",
   // older narrow layouts (a card list instead of the table, a fixed Save bar) — not the new phone design, but built for a phone
   "/admin/employees",              // also /admin/employees/:id
   "/admin/candidates",

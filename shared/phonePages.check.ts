@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { phoneTarget } from "./phonePages";
 
 // phone pages and everything outside /admin stay as they are (query kept)
-for (const l of ["/m/portal?dest=order", "/m/daily-close", "/admin/login?redirect=x", "/admin/products", "/admin/cash?n=12", "/admin/employees/abc-1", "/admin/settings/notifications", "/admin/settings/welcome-text"])
+for (const l of ["/m/portal?dest=order", "/m/daily-close", "/admin/login?redirect=x", "/admin/products", "/admin/cash?n=12", "/admin/employees/abc-1", "/admin/settings/notifications", "/admin/settings/welcome-text", "/admin/settings/employee-fields"])
   assert.equal(phoneTarget(l), l);
 // the phone version lives in the portal
 assert.equal(phoneTarget("/admin/ordering?n=5"), "/m/portal?dest=order");

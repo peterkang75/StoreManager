@@ -4,7 +4,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { phoneTarget } from "@shared/phonePages";
-import { Bell, MessageSquareText, CalendarDays, LayoutDashboard, ChevronRight, ClipboardCheck, FileText, History, Megaphone, Package, Store, Truck, UserCheck, Users, Wallet, type LucideIcon } from "lucide-react";
+import { Bell, MessageSquareText, SlidersHorizontal, CalendarDays, LayoutDashboard, ChevronRight, ClipboardCheck, FileText, History, Megaphone, Package, Store, Truck, UserCheck, Users, Wallet, type LucideIcon } from "lucide-react";
 import { getPayrollCycleStart, shiftDate } from "@shared/payrollCycle";
 import { CARD_SHADOW } from "@/pages/admin/Ordering";
 
@@ -30,6 +30,7 @@ const GROUPS: { label: string; rows: Row[] }[] = [
     { title: "Store settings", url: "/admin/settings/store-config", icon: Store, ownerOnly: true },
     { title: "Notification settings", url: "/admin/settings/notifications", icon: Bell, ownerOnly: true },
     { title: "Welcome text", url: "/admin/settings/welcome-text", icon: MessageSquareText, ownerOnly: true, sub: "What a new starter is texted when hired" },
+    { title: "Employee fields", url: "/admin/settings/employee-fields", icon: SlidersHorizontal, ownerOnly: true, sub: "What staff must fill in, and what only you see" },
   ] },
 ];
 const DASHBOARD: Row = { title: "Dashboard", url: "/admin", icon: LayoutDashboard, sub: "Today's sales, labour, what needs you" };

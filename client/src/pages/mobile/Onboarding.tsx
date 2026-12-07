@@ -16,7 +16,7 @@ import { GENDERS, VISAS } from "@/pages/mobile/Interview";
 import { OfficeOnly, type Office } from "@/components/OfficeOnly";
 
 type Known = { name: string; phone: string | null; dob: string | null; gender: string | null; visaType: string | null; visaExpiry: string | null; nationality: string | null };
-type Data = { candidate: Known; stores: { id: string; name: string; active?: boolean }[]; store: { id: string; name: string } | null; office: Office | null };
+type Data = { candidate: Known; stores: { id: string; name: string; active?: boolean }[]; store: { id: string; name: string } | null; office: Office | null; /** what the owner marked "Required" (Settings → Employee fields); it comes with the form because a new starter has no sign-in */ requiredFields?: string[] };
 type Field = { name: string; label: string; span: 2 | 3 | 4 | 6; type?: string; mode?: "numeric" | "tel" | "email" | "decimal"; ph?: string; options?: readonly (readonly [string, string])[] };
 const pairs = (...v: string[]) => v.map(x => [x, x] as const);
 
@@ -251,9 +251,6 @@ export function MobileOnboarding() {
   const [, params] = useRoute("/m/onboarding/:token");
   const token = params?.token ?? "";
   const { data, isLoading, error } = useQuery<Data>({ queryKey: ["/api/onboarding", token], enabled: !!token, retry: false });
-  // the admin's required fields — the same setting the staff record and the portal profile read (public, read-only)
-  const { data: req } = useQuery<{ requiredFields: string[] }>({ queryKey: ["/api/admin/employee-field-requirements"], queryFn: () => fetch("/api/admin/employee-field-requirements").then(r => r.json()), staleTime: 60000 });
-
   if (isLoading) return <div className="flex min-h-[100dvh] items-center justify-center text-[#6a6a6a]"><Loader2 className="h-6 w-6 animate-spin" /></div>;
   if (!data) {
     const why = String((error as Error | null)?.message ?? "");
@@ -261,5 +258,5 @@ export function MobileOnboarding() {
     if (/expired/i.test(why)) return <Plain icon={Clock} tone="bg-[#fff1cc] text-[#8a5a00]" title="This link has run out" testId="page-link-expired">A joining-form link stays open for 14 days. Ask your manager to text you a new one.</Plain>;
     return <Plain icon={CircleAlert} tone="bg-[#f1f1f1] text-[#222222]" title="This link does not work" testId="page-link-invalid">Check that you opened the whole link from your text message. If it still does not open, ask your manager to send it again.</Plain>;
   }
-  return <Form token={token} data={data} required={req?.requiredFields ?? []} />;
+  return <Form token={token} data={data} required={data.requiredFields ?? []} />;
 }

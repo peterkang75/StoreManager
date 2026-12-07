@@ -161,6 +161,8 @@ const STATEMENTS: string[] = [
    )`,
   `INSERT INTO employee_field_requirements (id, required_fields) VALUES (1, '[]'::jsonb)
    ON CONFLICT (id) DO NOTHING`,
+  // the owner's "Only me" fields: not sent to a manager (shared/employeeFields.ts)
+  `ALTER TABLE employee_field_requirements ADD COLUMN IF NOT EXISTS owner_only_fields jsonb NOT NULL DEFAULT '[]'::jsonb`,
 
   // Extra envelopes printed with every Envelopes run (bank-deposit envelopes etc).
   // One row; envelopes = [{ id, text, enabled }].

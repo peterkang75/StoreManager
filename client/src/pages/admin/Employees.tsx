@@ -1,335 +1,121 @@
-import { useState, useCallback, useMemo } from "react";
+// Employees (owner, 2026-12-07; mockup data/mockups/employees.png phone 1): everyone by store, the name they go by large,
+// the pay on the right, and a tag only where something needs the owner — a visa ending, details missing, no pay rate,
+// VEVO not checked (lib/employeeNeeds.ts). Making someone inactive is on their own screen behind a confirm, not here.
+import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AdminLayout } from "@/components/layouts/AdminLayout";
-import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Badge } from "@/components/ui/badge";
-import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { UserCheck, Search } from "lucide-react";
 import { useLocation } from "wouter";
-import { useToast } from "@/hooks/use-toast";
-import { apiRequest, queryClient } from "@/lib/queryClient";
-import type { Employee, Store, EmployeeStoreAssignment } from "@shared/schema";
-import { STORE_COLORS as STORE_BRAND } from "@shared/storeColors";
+import { ChevronDown, Search, SlidersHorizontal } from "lucide-react";
+import { AdminLayout } from "@/components/layouts/AdminLayout";
+import { AppHeader, HEADER_ROUND } from "@/components/AppHeader";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { useAdminRole } from "@/contexts/AdminRoleContext";
+import { needsOf, payOf, tagOf } from "@/lib/employeeNeeds";
+import { FIELD_RULES, type FieldRules } from "./EmployeeFields";
+import type { Employee, Store, EmployeeStoreAssignment } from "@shared/schema";
+
+const ORDER: Record<string, number> = { Sushi: 0, Sandwich: 1, HO: 2 };
+const STATUS = [["ACTIVE", "Active"], ["INACTIVE", "Inactive"], ["all", "Everyone"]] as const;
+export const ROLE_NAME: Record<string, string> = { ADMIN: "Owner", MANAGER: "Manager", STAFF: "Staff", EMPLOYEE: "Staff" };
+export const TONE = { red: "bg-[#fdeaea] text-[#c81e1e]", amber: "bg-[#fff7e6] text-[#9a5b00]" };
+export const initials = (e: { firstName?: string | null; lastName?: string | null }) => ((e.firstName?.[0] ?? "") + (e.lastName?.[0] ?? "")).toUpperCase() || "?";
+
+export function Face({ e, size = 44 }: { e: Pick<Employee, "firstName" | "lastName" | "selfieUrl">; size?: number }) {
+  const [broken, setBroken] = useState(false);
+  const box = { width: size, height: size, fontSize: size / 3 };
+  return e.selfieUrl && !broken
+    ? <img src={e.selfieUrl} alt="" onError={() => setBroken(true)} style={box} className="shrink-0 rounded-full object-cover" />
+    : <span style={box} className="flex shrink-0 items-center justify-center rounded-full bg-[#f1f1f1] font-semibold text-[#6a6a6a]">{initials(e)}</span>;
+}
 
 export function AdminEmployees() {
   const { currentRole } = useAdminRole();
-  const isManager = currentRole === "MANAGER";
-  const [, setLocation] = useLocation();
-  const [searchTerm, setSearchTerm] = useState("");
-  const [storeFilter, setStoreFilter] = useState<string>("all");
-  const [statusFilter, setStatusFilter] = useState<string>("ACTIVE");
-  const { toast } = useToast();
+  const [, go] = useLocation();
+  const [q, setQ] = useState("");
+  const [store, setStore] = useState("all");
+  const [status, setStatus] = useState("ACTIVE");
+  const { data: employees, isLoading } = useQuery<Employee[]>({ queryKey: ["/api/employees"] });
+  const { data: allStores = [] } = useQuery<Store[]>({ queryKey: ["/api/stores"] });
+  const { data: assignments = [] } = useQuery<EmployeeStoreAssignment[]>({ queryKey: ["/api/employee-store-assignments"] });
+  const { data: rules } = useQuery<FieldRules>({ queryKey: [FIELD_RULES] });
 
-  const { data: employees, isLoading: employeesLoading } = useQuery<Employee[]>({
-    queryKey: ["/api/employees"],
-  });
-
-  const { data: stores } = useQuery<Store[]>({
-    queryKey: ["/api/stores"],
-  });
-
-  const { data: assignments } = useQuery<EmployeeStoreAssignment[]>({
-    queryKey: ["/api/employee-store-assignments"],
-  });
-
-  const storeMap = new Map(stores?.map(s => [s.id, s]) ?? []);
-
-  const empStoreMap = useMemo(() => {
-    const map = new Map<string, string[]>();
-    if (!assignments) return map;
-    for (const a of assignments) {
-      const list = map.get(a.employeeId) || [];
-      list.push(a.storeId);
-      map.set(a.employeeId, list);
-    }
-    return map;
+  // the shops, in the usual order; a manager's list has only the two shops, as before
+  const stores = useMemo(() => allStores.filter(s => s.active && (currentRole !== "MANAGER" || /sushi|sandwich/i.test(s.name))).sort((a, b) => (ORDER[a.name] ?? 3) - (ORDER[b.name] ?? 3)), [allStores, currentRole]);
+  const storesOf = useMemo(() => {
+    const m = new Map<string, string[]>();
+    for (const a of assignments) m.set(a.employeeId, [...(m.get(a.employeeId) ?? []), a.storeId]);
+    return m;
   }, [assignments]);
+  const nameOf = (id: string) => allStores.find(s => s.id === id)?.name ?? "";
+  // where someone is listed: the first of their shops in the usual order
+  const homeOf = (e: Employee) => [...(storesOf.get(e.id) ?? [])].sort((a, b) => (ORDER[nameOf(a)] ?? 3) - (ORDER[nameOf(b)] ?? 3))[0] ?? "";
 
-  const getStoreNames = (employeeId: string) => {
-    const storeIds = empStoreMap.get(employeeId);
-    if (!storeIds || storeIds.length === 0) return "—";
-    return storeIds
-      .map(sid => storeMap.get(sid)?.name ?? "Unknown")
-      .join(", ");
-  };
+  const needle = q.trim().toLowerCase();
+  const inStatus = (employees ?? []).filter(e => status === "all" || e.status === status);
+  const shown = inStatus
+    .filter(e => (store === "all" || (storesOf.get(e.id) ?? []).includes(store)) && (!needle || `${e.nickname ?? ""} ${e.firstName} ${e.lastName} ${e.email ?? ""}`.toLowerCase().includes(needle)))
+    .sort((a, b) => (a.nickname || a.firstName).localeCompare(b.nickname || b.firstName));
+  const groups = store === "all"
+    ? [...stores.map(s => ({ id: s.id, title: s.name })), { id: "", title: "Other" }].map(g => ({ ...g, list: shown.filter(e => (stores.some(s => s.id === homeOf(e)) ? homeOf(e) : "") === g.id) }))
+    : [{ id: store, title: nameOf(store), list: shown }];
 
-  const STORE_ORDER: Record<string, number> = { Sushi: 0, Sandwich: 1, HO: 2 };
-
-  const getStorePriority = (employeeId: string): number => {
-    const storeIds = empStoreMap.get(employeeId) || [];
-    if (storeIds.length === 0) return 99;
-    const priorities = storeIds.map(sid => {
-      const name = storeMap.get(sid)?.name ?? "";
-      return STORE_ORDER[name] ?? 3;
-    });
-    return Math.min(...priorities);
-  };
-
-  const filteredEmployees = employees?.filter((e) => {
-    const matchesSearch =
-      e.firstName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      e.lastName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      e.nickname?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      e.email?.toLowerCase().includes(searchTerm.toLowerCase());
-    const empStores = empStoreMap.get(e.id) || [];
-    const matchesStore = storeFilter === "all" || empStores.includes(storeFilter);
-    const matchesStatus = statusFilter === "all" || e.status === statusFilter;
-    return matchesSearch && matchesStore && matchesStatus;
-  }).sort((a, b) => {
-    const pa = getStorePriority(a.id);
-    const pb = getStorePriority(b.id);
-    if (pa !== pb) return pa - pb;
-    return (a.nickname || a.firstName).localeCompare(b.nickname || b.firstName);
-  });
-
-  const handleRowClick = (employee: Employee) => {
-    setLocation(`/admin/employees/${employee.id}`);
-  };
-
-  const toggleStatus = useCallback(
-    async (e: React.MouseEvent, employee: Employee) => {
-      e.stopPropagation();
-      const newStatus = employee.status === "ACTIVE" ? "INACTIVE" : "ACTIVE";
-      try {
-        await apiRequest("PUT", `/api/employees/${employee.id}`, {
-          status: newStatus,
-        });
-        queryClient.invalidateQueries({ queryKey: ["/api/employees"] });
-      } catch {
-        toast({
-          title: "Error",
-          description: isManager
-            ? "Failed to update status."
-            : "Failed to update status.",
-          variant: "destructive",
-        });
-      }
-    },
-    [toast, isManager]
+  const chip = (on: boolean) => `flex h-10 shrink-0 items-center gap-1.5 rounded-full border-[1.5px] px-3.5 text-[14.5px] font-semibold ${on ? "border-[#222222] bg-[#222222] text-white" : "border-[#dddddd] bg-white text-[#222222]"}`;
+  const count = (on: boolean) => on ? "font-medium text-white/70" : "font-medium text-[#6a6a6a]";
+  const settings = currentRole === "ADMIN" && (
+    <button type="button" onClick={() => go("/admin/settings/employee-fields")} aria-label="Employee fields" title="Employee fields: required, only me" className={HEADER_ROUND} data-testid="button-employee-fields"><SlidersHorizontal className="h-5 w-5" strokeWidth={1.8} /></button>
   );
 
   return (
-    <AdminLayout title="Employee Management">
-      <div className="space-y-6">
-        <div>
-          <h2 className="text-xl font-semibold">Employees</h2>
-          <p className="text-sm text-muted-foreground">
-            {isManager
-              ? "View and manage employee details."
-              : "View and manage employee details."}
-          </p>
-        </div>
-
-        <div className="flex flex-col sm:flex-row gap-4">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input
-              placeholder="Search by name or email..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-10"
-              data-testid="input-search-employees"
-            />
-          </div>
-          <Select value={storeFilter} onValueChange={setStoreFilter}>
-            <SelectTrigger className="w-full sm:w-[180px]" data-testid="select-store-filter">
-              <SelectValue placeholder="Filter by store" />
+    <AdminLayout title="Employees">
+      <div className="mx-auto w-full max-w-xl" data-testid="page-employees">
+        <AppHeader barOnly actions={settings || undefined} />
+        {settings && <div className="mb-3 flex justify-end max-md:hidden">{settings}</div>}{/* the page's name is already in the bar above: one title only */}
+        <label className="flex h-12 items-center gap-2.5 rounded-full bg-white px-4 shadow-[0_0_0_1px_rgba(0,0,0,0.08)]">
+          <Search className="h-[18px] w-[18px] text-[#6a6a6a]" />
+          <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search by name" aria-label="Search employees" className="min-w-0 flex-1 bg-transparent text-[16px] text-[#222222] outline-none placeholder:text-[#9a9a9a]" data-testid="input-search-employees" />
+        </label>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" aria-pressed={store === "all"} onClick={() => setStore("all")} className={chip(store === "all")} data-testid="chip-store-all">All <span className={count(store === "all")}>{inStatus.length}</span></button>
+          {stores.map(s => (
+            <button key={s.id} type="button" aria-pressed={store === s.id} onClick={() => setStore(store === s.id ? "all" : s.id)} className={chip(store === s.id)} data-testid={`chip-store-${s.name.toLowerCase()}`}>
+              {s.name} <span className={count(store === s.id)}>{inStatus.filter(e => (storesOf.get(e.id) ?? []).includes(s.id)).length}</span>
+            </button>
+          ))}
+          <Select value={status} onValueChange={setStatus}>
+            <SelectTrigger aria-label="Status" className={`${chip(false)} ml-auto w-auto shadow-none focus:ring-0 [&>svg]:hidden`} data-testid="select-status-filter">
+              {STATUS.find(([v]) => v === status)?.[1]}<ChevronDown className="!block h-4 w-4" strokeWidth={2} />
             </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Stores</SelectItem>
-              {stores
-                ?.filter(s => s.active && (!isManager || /sushi|sandwich/i.test(s.name)))
-                .map((store) => (
-                  <SelectItem key={store.id} value={store.id}>
-                    {store.name}
-                  </SelectItem>
-                ))}
-            </SelectContent>
-          </Select>
-          <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className="w-full sm:w-[150px]" data-testid="select-status-filter">
-              <SelectValue placeholder="Status" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Status</SelectItem>
-              <SelectItem value="ACTIVE">Active</SelectItem>
-              <SelectItem value="INACTIVE">Inactive</SelectItem>
-            </SelectContent>
+            <SelectContent>{STATUS.map(([v, text]) => <SelectItem key={v} value={v}>{text}</SelectItem>)}</SelectContent>
           </Select>
         </div>
 
-        <Card>
-          <CardContent className="p-0">
-            {employeesLoading ? (
-              <div className="p-6 space-y-3">
-                {[...Array(5)].map((_, i) => (
-                  <Skeleton key={i} className="h-12 w-full" />
-                ))}
-              </div>
-            ) : filteredEmployees?.length === 0 ? (
-              <div className="p-12 text-center">
-                <UserCheck className="w-12 h-12 mx-auto text-muted-foreground mb-4" />
-                <h3 className="text-lg font-medium mb-2">No employees found</h3>
-                <p className="text-sm text-muted-foreground">
-                  {employees?.length === 0
-                    ? isManager
-                      ? "Onboarded employees will appear here."
-                      : "Onboarded employees will appear here."
-                    : isManager
-                      ? "Try adjusting the search term or filter."
-                      : "Try adjusting the search term or filter."}
-                </p>
-              </div>
-            ) : (
-              <>
-                {/* Mobile: card list */}
-                <div className="md:hidden divide-y">
-                  {filteredEmployees?.map((employee) => {
-                    const storeIds = empStoreMap.get(employee.id) ?? [];
-                    const initials = (
-                      (employee.firstName?.[0] ?? "") + (employee.lastName?.[0] ?? "")
-                    ).toUpperCase() || "?";
-                    return (
-                      <div
-                        key={employee.id}
-                        className="flex items-center gap-3 p-3 cursor-pointer hover-elevate active-elevate-2 transition-all"
-                        onClick={() => handleRowClick(employee)}
-                        data-testid={`row-employee-${employee.id}`}
-                      >
-                        {employee.selfieUrl ? (
-                          <img
-                            src={employee.selfieUrl}
-                            alt={employee.firstName}
-                            className="h-12 w-12 rounded-full object-cover shrink-0 border border-border/40"
-                          />
-                        ) : (
-                          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted shrink-0 text-sm font-semibold text-muted-foreground">
-                            {initials}
-                          </div>
-                        )}
-                        <div className="flex-1 min-w-0">
-                          <div
-                            className="font-semibold text-sm truncate"
-                            data-testid={`text-employee-name-${employee.id}`}
-                          >
-                            {employee.firstName} {employee.lastName}
-                          </div>
-                          <div className="text-xs text-muted-foreground truncate">
-                            {employee.nickname && `"${employee.nickname}" • `}
-                            {employee.rate ? `${employee.rate}/h` : "Rate —"}
-                          </div>
-                          <div className="flex flex-wrap gap-1 mt-1.5" data-testid={`text-store-${employee.id}`}>
-                            {storeIds.length === 0 ? (
-                              <span className="text-[10px] text-muted-foreground">No stores</span>
-                            ) : (
-                              storeIds.map((sid) => {
-                                const name = storeMap.get(sid)?.name ?? "Unknown";
-                                const color = STORE_BRAND[name];
-                                return (
-                                  <span
-                                    key={sid}
-                                    className="text-[10px] font-semibold px-2 py-0.5 rounded-full text-white"
-                                    style={{ backgroundColor: color ?? "#6366f1" }}
-                                  >
-                                    {name}
-                                  </span>
-                                );
-                              })
-                            )}
-                          </div>
-                        </div>
-                        <Badge
-                          variant={employee.status === "ACTIVE" ? "default" : "secondary"}
-                          className="cursor-pointer select-none text-xs shrink-0"
-                          onClick={(e) => toggleStatus(e, employee)}
-                          data-testid={`badge-status-${employee.id}`}
-                        >
-                          {employee.status === "ACTIVE" ? "Active" : "Inactive"}
-                        </Badge>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* Desktop: table */}
-                <Table className="hidden md:table">
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Nickname</TableHead>
-                      <TableHead>Stores</TableHead>
-                      <TableHead>Rate</TableHead>
-                      <TableHead className="text-center">Status</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {filteredEmployees?.map((employee) => (
-                      <TableRow
-                        key={employee.id}
-                        className="cursor-pointer"
-                        onClick={() => handleRowClick(employee)}
-                        data-testid={`row-employee-desktop-${employee.id}`}
-                      >
-                        <TableCell
-                          className="font-medium"
-                          title={`${employee.firstName} ${employee.lastName}`}
-                        >
-                          {employee.nickname || `${employee.firstName} ${employee.lastName}`}
-                        </TableCell>
-                        <TableCell>
-                          <div className="flex flex-wrap gap-1">
-                            {(empStoreMap.get(employee.id) ?? []).map(sid => {
-                              const name = storeMap.get(sid)?.name ?? "Unknown";
-                              const color = STORE_BRAND[name];
-                              return (
-                                <span
-                                  key={sid}
-                                  className="text-[10px] font-semibold px-2 py-0.5 rounded-full text-white"
-                                  style={{ backgroundColor: color ?? "#6366f1" }}
-                                >
-                                  {name}
-                                </span>
-                              );
-                            })}
-                            {(empStoreMap.get(employee.id) ?? []).length === 0 && <span className="text-muted-foreground">—</span>}
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          {employee.rate || "—"}
-                        </TableCell>
-                        <TableCell className="text-center">
-                          <Badge
-                            variant={employee.status === "ACTIVE" ? "default" : "secondary"}
-                            className="cursor-pointer select-none text-xs"
-                            onClick={(e) => toggleStatus(e, employee)}
-                          >
-                            {employee.status === "ACTIVE" ? "Active" : "Inactive"}
-                          </Badge>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </>
-            )}
-          </CardContent>
-        </Card>
+        {groups.map(g => g.list.length ? (
+          <section key={g.id || "none"}>
+            <p className="mb-1.5 mt-6 text-[13px] text-[#6a6a6a]">{g.title}</p>
+            <div className="overflow-hidden rounded-2xl bg-white">
+              {g.list.map(e => {
+                const full = `${e.firstName} ${e.lastName}`.trim();
+                const also = (storesOf.get(e.id) ?? []).filter(id => id !== g.id).map(nameOf).filter(Boolean);
+                const sub = [e.nickname ? full : "", ["ADMIN", "MANAGER"].includes(e.role) ? ROLE_NAME[e.role] : "", also.length ? `also ${also.join(", ")}` : "", e.status !== "ACTIVE" ? "Inactive" : ""].filter(Boolean).join(" · ");
+                const tag = e.status === "ACTIVE" ? tagOf(needsOf(e, rules?.requiredFields ?? [])) : null;
+                const pay = payOf(e);
+                return (
+                  <button key={e.id} type="button" onClick={() => go(`/admin/employees/${e.id}`)} className="flex w-full items-center gap-3 border-b border-[#eeeeee] px-3.5 py-2.5 text-left last:border-0" data-testid={`row-employee-${e.id}`}>
+                    <Face e={e} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[16px] font-semibold text-[#222222]" data-testid={`text-employee-name-${e.id}`}>{e.nickname || full}</span>
+                      {sub && <span className="block text-[13.5px] leading-snug text-[#6a6a6a]">{sub}</span>}
+                    </span>
+                    <span className="flex shrink-0 flex-col items-end gap-1">
+                      {"rate" in e && <span className={`text-[15.5px] font-semibold ${pay ? "text-[#222222]" : "text-[#9a9a9a]"}`}>{pay ?? "No rate"}</span>}
+                      {tag && <span className={`rounded-[10px] px-2 py-0.5 text-[12px] font-semibold ${TONE[tag.tone]}`} data-testid={`tag-employee-${e.id}`}>{tag.text}</span>}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        ) : null)}
+        {!isLoading && !shown.length && <p className="mt-12 text-center text-[15px] text-[#6a6a6a]" data-testid="text-employees-empty">{employees?.length ? "Nobody matches." : "Nobody here yet. New starters appear once they are hired."}</p>}
       </div>
     </AdminLayout>
   );

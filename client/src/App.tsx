@@ -41,6 +41,7 @@ import { AdminStoreConfig } from "@/pages/admin/StoreConfig";
 import { AdminAutomations } from "@/pages/admin/Automations";
 import { AdminNotifySettings } from "@/pages/admin/NotifySettings";
 import { AdminWelcomeText } from "@/pages/admin/WelcomeText";
+import { AdminEmployeeFields } from "@/pages/admin/EmployeeFields";
 import StorageInventory from "@/pages/admin/StorageInventory";
 
 import { MobileInterview } from "@/pages/mobile/Interview";
@@ -111,6 +112,7 @@ function Router() {
       <Route path="/admin/automations"><Admin allowed={["ADMIN"]}><AdminAutomations /></Admin></Route>
       <Route path="/admin/settings/notifications"><Admin allowed={["ADMIN"]}><AdminNotifySettings /></Admin></Route>
       <Route path="/admin/settings/welcome-text"><Admin allowed={["ADMIN"]}><AdminWelcomeText /></Admin></Route>
+      <Route path="/admin/settings/employee-fields"><Admin allowed={["ADMIN"]}><AdminEmployeeFields /></Admin></Route>
       <Route path="/admin/storage"><Admin><StorageInventory /></Admin></Route>
 
       {/* filled in by the owner or a manager, so behind the same sign-in as Candidates (it used to open for anyone; only its save was refused) */}

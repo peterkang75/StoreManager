@@ -74,6 +74,8 @@ import path from "path";
 import fs from "fs";
 import bcrypt from "bcryptjs";
 import { filterEmployeeUpdate, coworkerView } from "./employeeAccess";
+import { forViewer, keptFrom, loadOwnerOnly, ownerOnlyNow, saveOwnerOnly } from "./fieldRules";
+import { cleanFieldRules, withoutOwnerOnly } from "@shared/employeeFields";
 
 // ── PIN rate limiting (in-memory) ─────────────────────────────────────────────
 const pinAttempts = new Map<string, { count: number; lockedUntil: number | null }>();
@@ -172,6 +174,8 @@ export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
+
+  await loadOwnerOnly(); // the owner's "Only me" fields, before any answer can be sent
 
   // staff personal files are not open to whoever has the address: server/uploadGuard.ts decides, per file
   app.use(rememberLogin);
@@ -551,7 +555,9 @@ export async function registerRoutes(
       // Only what the interview and the joining form share travels to the form. What was noted at the interview for
       // the owner (experience, availability, pay talked about, memo) is never sent to the new starter's phone.
       const { name, phone, dob, birthYear, gender, nationality, visaType, visaExpiry, visaExpiryMonth } = candidate;
-      res.json({ candidate: { name, phone, dob, birthYear, gender, nationality, visaType, visaExpiry, visaExpiryMonth }, stores, store: await hireStore(candidate.id), office: await officeFor(req, candidate) });
+      res.json({ candidate: { name, phone, dob, birthYear, gender, nationality, visaType, visaExpiry, visaExpiryMonth }, stores, store: await hireStore(candidate.id), office: await officeFor(req, candidate),
+        // what the owner marked "Required": sent with the form itself, because a new starter has no sign-in to ask the settings with
+        requiredFields: await storage.getEmployeeFieldRequirements() });
     } catch (error) {
       console.error("Error fetching onboarding data:", error);
       res.status(500).json({ error: "Failed to fetch onboarding data" });
@@ -791,14 +797,15 @@ export async function registerRoutes(
   // Bank/TFN scoping stays Phase B.1.
   function sanitizeEmployee(emp: any, viewerRole: string | undefined, viewerId?: string, viewerRoutes: string[] = []) {
     if (!emp) return emp;
-    const { passwordHash, ...rest } = emp;
+    // The stored PIN is scrambled and is nobody's to read (owner, 2026-12-07: his PIN box showed it): only whether one is set.
+    const { passwordHash, pin, ...rest } = emp;
+    rest.pinSet = !!pin;
     const isSelf = viewerId && emp.id === viewerId;
     const isAdmin = (viewerRole ?? "").toUpperCase() === "ADMIN";
     if (!isAdmin && !isSelf) {
       // Without Employees-page access (portal, most STAFF) a coworker is just a name — never bank/TFN/visa/pay.
       if (!viewerRoutes.includes("/admin/employees")) return coworkerView(rest);
-      const { pin, ...safeRest } = rest;
-      return safeRest;
+      return withoutOwnerOnly(rest, ownerOnlyNow()); // the owner's "Only me" fields are not sent to a manager at all
     }
     return rest;
   }
@@ -847,7 +854,7 @@ export async function registerRoutes(
   // employee detail page can show the original interview answers.
   app.get("/api/employees/:id/interview", async (req: Request, res: Response) => {
     try {
-      const candidate = await storage.getCandidateByEmployeeId(req.params.id);
+      const candidate = keptFrom(req, "office") ? null : await storage.getCandidateByEmployeeId(req.params.id); // "Only me": as if there were none
       if (!candidate) return res.status(404).json({ error: "No interview on file" });
       res.json(candidate);
     } catch (error) {
@@ -865,7 +872,8 @@ export async function registerRoutes(
       }
       const decision = filterEmployeeUpdate(req.user!, target, req.body);
       if (!decision.ok) return res.status(decision.status).json({ error: decision.error });
-      const body: any = decision.body;
+      // a manager's save neither changes nor blanks an "Only me" field: it is dropped from what is written
+      const body: any = target.id === req.user!.id ? decision.body : forViewer(req, decision.body);
       // Email is the password-login ID and isn't unique in the DB: refuse a duplicate so nobody can shadow another login.
       if (body.email && body.email !== target.email) {
         const owner = await storage.findEmployeeByEmail(String(body.email));
@@ -1103,7 +1111,11 @@ export async function registerRoutes(
       const { store_id } = req.query as Record<string, string>;
       if (!store_id) return res.status(400).json({ error: "store_id is required" });
       const assignedEmps = await storage.getEmployeesByStoreAssignment(store_id, "ACTIVE");
-      res.json(assignedEmps);
+      // Never the password or the PIN, and not the owner's "Only me" fields — except the pay, which the roster's cost is
+      // worked out from on the screen (left as it is; reported to the owner as a place a manager still sees the rate).
+      const hide = ownerOnlyNow().filter(n => n !== "rate" && n !== "fixedAmount");
+      const owner = String(req.user?.role ?? "").toUpperCase() === "ADMIN";
+      res.json(assignedEmps.map(({ employee: { passwordHash, pin, ...employee }, ...row }: any) => ({ ...row, employee: owner ? employee : withoutOwnerOnly(employee, hide) })));
     } catch (error) {
       console.error("Error fetching roster employees:", error);
       res.status(500).json({ error: "Failed to fetch roster employees" });
@@ -2450,7 +2462,7 @@ export async function registerRoutes(
       if (employee_id) filters.employeeId = employee_id;
       if (store_id) filters.storeId = store_id;
       const assignments = await storage.getEmployeeStoreAssignments(filters);
-      res.json(assignments);
+      res.json(assignments.map(a => forViewer(req, a))); // the pay per store follows the "Only me" switch of Rate / Fixed amount
     } catch (error) {
       console.error("Error fetching store assignments:", error);
       res.status(500).json({ error: "Failed to fetch store assignments" });
@@ -2468,16 +2480,20 @@ export async function registerRoutes(
       if (!employee) {
         return res.status(404).json({ error: "Employee not found" });
       }
+      // a store that stays keeps its own pay: changing which stores someone works at used to wipe every per-store rate
+      const before = await storage.getEmployeeStoreAssignments({ employeeId: id });
       await storage.deleteEmployeeStoreAssignments(id);
       const created = [];
       for (const storeId of storeIds) {
+        const was = before.find(a => a.storeId === storeId);
         const assignment = await storage.createEmployeeStoreAssignment({
           employeeId: id,
           storeId,
+          ...(was ? { rate: was.rate, fixedAmount: was.fixedAmount } : {}),
         });
         created.push(assignment);
       }
-      res.json(created);
+      res.json(created.map(a => forViewer(req, a)));
     } catch (error) {
       console.error("Error updating store assignments:", error);
       res.status(500).json({ error: "Failed to update store assignments" });
@@ -2488,10 +2504,11 @@ export async function registerRoutes(
     try {
       const { id } = req.params;
       const { rate, fixedAmount } = req.body;
-      const fields: { rate?: string; fixedAmount?: string } = {};
+      let fields: { rate?: string; fixedAmount?: string } = {};
       if (rate !== undefined) fields.rate = rate;
       if (fixedAmount !== undefined) fields.fixedAmount = fixedAmount;
-      await storage.updateStoreAssignmentFields(id, fields);
+      fields = forViewer(req, fields); // "Only me" pay is not a manager's to change
+      if (Object.keys(fields).length) await storage.updateStoreAssignmentFields(id, fields);
       res.json({ success: true });
     } catch (error) {
       console.error("Error updating store assignment:", error);
@@ -6605,7 +6622,7 @@ export async function registerRoutes(
   app.get("/api/admin/employee-field-requirements", async (_req: Request, res: Response) => {
     try {
       const requiredFields = await storage.getEmployeeFieldRequirements();
-      res.json({ requiredFields });
+      res.json({ requiredFields, ownerOnlyFields: ownerOnlyNow() });
     } catch (error) {
       console.error("Error fetching employee field requirements:", error);
       res.status(500).json({ error: "Failed to fetch employee field requirements" });
@@ -6618,12 +6635,14 @@ export async function registerRoutes(
       if ((req.user?.role ?? "").toUpperCase() !== "ADMIN") {
         return res.status(403).json({ error: "FORBIDDEN_ADMIN_ONLY", message: "Admin role required" });
       }
-      const { requiredFields } = req.body as { requiredFields?: unknown };
-      if (!Array.isArray(requiredFields) || !requiredFields.every((s) => typeof s === "string")) {
-        return res.status(400).json({ error: "requiredFields must be a string array" });
+      // { requiredFields, ownerOnlyFields } — both lists whole; only fields of shared/employeeFields.ts are kept
+      if (!Array.isArray(req.body?.requiredFields) || !Array.isArray(req.body?.ownerOnlyFields)) {
+        return res.status(400).json({ error: "requiredFields and ownerOnlyFields must be arrays" });
       }
-      const saved = await storage.setEmployeeFieldRequirements(requiredFields);
-      res.json({ requiredFields: saved });
+      const rules = cleanFieldRules(req.body);
+      await storage.setEmployeeFieldRequirements(rules.requiredFields);
+      await saveOwnerOnly(rules.ownerOnlyFields);
+      res.json(rules);
     } catch (error) {
       console.error("Error setting employee field requirements:", error);
       res.status(500).json({ error: "Failed to set employee field requirements" });
