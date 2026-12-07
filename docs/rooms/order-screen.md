@@ -431,6 +431,14 @@
     - 홈 화면 앱 범위: manifest에 `"scope": "/"` — 예전엔 범위가 /m/ 이라 관리자 화면이 아이폰의 임시 브라우저 창으로 열렸다. 이미 설치한 아이콘은 예전 범위를 기억할 수 있어, 그대로면 아이콘을 지우고 다시 추가.
     - 한계: 직원 포털의 탭·안쪽 화면은 주소가 하나(/m/portal)라 브라우저 기록에 남지 않는다 → 아이폰 가장자리 밀기는 포털 안에서 한 칸씩 돌아가지 않는다(화면의 뒤로 가기 버튼은 됨). 관리자 화면은 주소가 따로라 밀기가 된다. Products의 큰 제목과 상품 상세의 자체 뒤로 가기, Employee detail·Payroll 등의 자체 뒤로 링크는 그대로(다른 방 화면).
 
+74. **Cash & close 새 단장 + 직원 마감 화면** (12-07, 사장님 시안 승인 "직원화면도 같이 바꿔. 그대로 진행": data/mockups/cash-close.png). 계산식·보내는 값·알림은 그대로.
+    - 이름(사장님 교정, 어디서나 이것만): POS sales / Card / Cash / Uber Eats / DoorDash / Float at the start / Float left for tomorrow / **Cash out** / Should be in the envelope / **Counted cash** / Short · Over · Cash right / Waiting. "Credit", "Credit Amount", "Cash Amount", "Uber", "Till sales", "Paid out in cash", "Cash counted"는 쓰지 않는다.
+    - 관리자 /admin/cash (pages/admin/Cash.tsx): 매장 고르기 + 주 넘기기 → 이번 주 총수입(평일/주말) → 하루 한 줄(날짜, Closed by, 총수입, 현금 상태 꼬리표: Cash right / $x short 빨강 / $x over 초록 / Waiting — 오늘까지만). 누르면 그날: 총수입, Sales, Cash check 한 줄씩 → 차액 크게 → 접힌 칸(센 지폐, Cash out 목록, 직원 메모) → Edit this day + 삭제(확인 창 그대로). PC는 주와 하루를 나란히.
+    - 예전 "Cash Details" 탭은 없어지고 접힌 칸의 "Notes counted"가 됨. 매니저는 예전처럼 못 본다(같은 역할 규칙; Cash out 목록과 메모는 예전에도 보였음).
+    - **하루 한 번만 센다** (shared/latestClose.ts + check): 같은 매장·같은 날 마감이 여러 번 들어와 있으면 **가장 나중에 보낸 것**만 목록과 합계에 넣는다(서버 알림·daily_sales와 같은 규칙). 아무것도 지우지 않음. 그날 화면에 "This day was sent N times. The last one is shown and counted."
+    - 직원 /m/daily-close: 한 화면 — Sales today(POS sales, of that cash, Uber Eats, DoorDash) · Float · Cash out(+ Add something paid in cash → 공급처, 금액, GST 추정, 메모) · Count the notes · Should be in the envelope / Counted cash / 차액 · Send daily close. 검증은 그대로(필수 4칸은 0도 직접 입력, Other는 메모 3자 이상, $20 넘게 모자라면 매니저 보고 경고). 도움말은 한 줄 안내로.
+    - 한계: 같은 날 두 번 보내면 Cash out 줄도 두 번 저장됐을 수 있다(목록에 겹쳐 보임, 합계 계산과는 무관 — 건드리지 않음). 나중 것이 앞의 것보다 빠진 값이 있을 수 있다(예: Sandwich 6-8 재입력에 Uber Eats $87.70 없음).
+
 ## 진행 중 · 미결
 - Yangzi 문자 번호 임시 변경은 끝남 (12-03 저녁): 사장님 시험 두 번(6:09, 6:22) 뒤 원래 번호(끝 373)로 되돌렸고, 시험 주문은 사본(`data/deleted-test-orders-2026-12-03*.json`)을 뜬 뒤 지움. 지금 Sushi 최근 주문은 Nippon 537641 하나.
 - **거래처 답장이 갈 곳** — 사장님 결정 대기. 지금은 보내는 메일함으로 감(Reply-To 설정 안 함). 문자 답장은 Crew가 못 읽음.

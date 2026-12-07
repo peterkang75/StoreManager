@@ -1,64 +1,37 @@
-import { useState, useMemo, useEffect, Fragment } from "react";
+// Cash & close (owner's approved mockup data/mockups/cash-close.png, 2026-12-07): the week — every day and whether its cash
+// was right — then one day: sales, the cash check line by line down to the difference, and a fold with the notes counted,
+// the cash-out list and the staff note. Phone first; on a computer the week and the day sit side by side.
+import { useState, useMemo, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { AdminLayout } from "@/components/layouts/AdminLayout";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { AppHeader } from "@/components/AppHeader";
 import { Button } from "@/components/ui/button";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from "@/components/ui/dialog";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Wallet, Receipt, AlertTriangle, ChevronLeft, ChevronRight, ChevronDown, Pencil, Trash2, Loader2 } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ChevronLeft, ChevronRight, ChevronDown, Trash2, Loader2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { apiRequest } from "@/lib/queryClient";
 import type { Store, DailyClosing, DailyCloseForm, CashExpense, Supplier } from "@shared/schema";
-import { STORE_COLORS as STORE_BRAND } from "@shared/storeColors";
+import { latestPerDay } from "@shared/latestClose";
 import { useAdminRole } from "@/contexts/AdminRoleContext";
 
 // ─── Date helpers (local-calendar, no UTC drift) ────────────────────────────
 function toYMD(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 function getMonday(date: Date): string {
-  const d = new Date(date);
-  const day = d.getDay();
-  const diff = day === 0 ? -6 : 1 - day;
-  d.setDate(d.getDate() + diff);
+  const d = new Date(date), day = d.getDay();
+  d.setDate(d.getDate() + (day === 0 ? -6 : 1 - day));
   return toYMD(d);
 }
 function addDays(dateStr: string, n: number): string {
@@ -67,706 +40,347 @@ function addDays(dateStr: string, n: number): string {
   d.setDate(d.getDate() + n);
   return toYMD(d);
 }
-function fmtWeekLabel(dateStr: string): string {
-  const d = new Date(dateStr + "T00:00:00");
-  return d.toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" });
-}
-function fmtRowDate(dateStr: string): string {
-  const d = new Date(dateStr + "T00:00:00");
-  const dd = String(d.getDate()).padStart(2, "0");
-  const mm = String(d.getMonth() + 1).padStart(2, "0");
-  const yy = String(d.getFullYear()).slice(2);
-  const dow = d.toLocaleDateString("en-AU", { weekday: "short" });
-  return `${dd}/${mm}/${yy}, ${dow}`;
-}
-
-// Edit form mirrors the editable surface of a DailyClosing. Numeric fields
-// are kept as strings while typing; we coerce on submit. creditAmount and
-// differenceAmount are recomputed live from the inputs on save.
-type EditFields = {
-  date: string;
-  storeId: string;
-  staffNames: string;
-  previousFloat: string;
-  salesTotal: string;
-  cashSales: string;
-  cashOut: string;
-  actualCashCounted: string;
-  nextFloat: string;
-  ubereatsAmount: string;
-  doordashAmount: string;
-  notes: string;
+const at = (ymd: string) => new Date(ymd + "T00:00:00");
+const dayLabel = (ymd: string) => at(ymd).toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" }).replace(",", "");
+const weekLabel = (a: string, b: string) => {
+  const A = at(a), B = at(b), mon = (d: Date) => d.toLocaleDateString("en-AU", { month: "short" });
+  return A.getMonth() === B.getMonth() ? `${A.getDate()} – ${B.getDate()} ${mon(B)}` : `${A.getDate()} ${mon(A)} – ${B.getDate()} ${mon(B)}`;
 };
+const money = (n: number) => `$${n.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+// Edit form mirrors the editable surface of a DailyClosing. Numeric fields are kept as strings while typing;
+// creditAmount and differenceAmount are recomputed from the inputs on save.
+type EditFields = {
+  date: string; storeId: string; staffNames: string; previousFloat: string; salesTotal: string; cashSales: string; cashOut: string;
+  actualCashCounted: string; nextFloat: string; ubereatsAmount: string; doordashAmount: string; notes: string;
+};
 function closingToEditFields(c: DailyClosing): EditFields {
   return {
-    date: c.date,
-    storeId: c.storeId,
-    staffNames: c.staffNames ?? "",
-    previousFloat: String(c.previousFloat ?? 0),
-    salesTotal: String(c.salesTotal ?? 0),
-    cashSales: String(c.cashSales ?? 0),
-    cashOut: String(c.cashOut ?? 0),
-    actualCashCounted: String(c.actualCashCounted ?? 0),
-    nextFloat: String(c.nextFloat ?? 0),
-    ubereatsAmount: String(c.ubereatsAmount ?? 0),
-    doordashAmount: String(c.doordashAmount ?? 0),
-    notes: c.notes ?? "",
+    date: c.date, storeId: c.storeId, staffNames: c.staffNames ?? "",
+    previousFloat: String(c.previousFloat ?? 0), salesTotal: String(c.salesTotal ?? 0), cashSales: String(c.cashSales ?? 0),
+    cashOut: String(c.cashOut ?? 0), actualCashCounted: String(c.actualCashCounted ?? 0), nextFloat: String(c.nextFloat ?? 0),
+    ubereatsAmount: String(c.ubereatsAmount ?? 0), doordashAmount: String(c.doordashAmount ?? 0), notes: c.notes ?? "",
   };
 }
-
 const num = (s: string): number => {
   const n = parseFloat(s);
   return Number.isFinite(n) ? n : 0;
 };
 
-// One labelled $-amount line in the expanded detail panel. `muted` softens
-// the row (used for sub-components that roll up into a parent total),
-// `bold` highlights the rolled-up total itself.
-function DetailRow({ label, value, muted, bold }: { label: string; value: number; muted?: boolean; bold?: boolean }) {
+// the cash state of a close: short (red) when less was counted than should be there, over (green) when more
+const gap = (diff: number) => (diff > 0.005 ? "short" : diff < -0.005 ? "over" : "right") as "short" | "over" | "right";
+const TAG = "inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-[12.5px] font-semibold";
+function CashTag({ diff }: { diff: number | null }) {
+  if (diff === null) return <span className={`${TAG} bg-amber-100 text-amber-800`}>Waiting</span>;
+  const g = gap(diff);
+  if (g === "short") return <span className={`${TAG} bg-red-100 text-red-700`}>{money(Math.abs(diff))} short</span>;
+  if (g === "over") return <span className={`${TAG} bg-green-100 text-green-700`}>{money(Math.abs(diff))} over</span>;
+  return <span className={`${TAG} bg-[#f0f0f0] text-[#555555]`}>Cash right</span>;
+}
+function Line({ label, value, sub, bold, sign }: { label: React.ReactNode; value: number; sub?: boolean; bold?: boolean; sign?: "+" | "–" }) {
   return (
-    <div className="flex items-baseline justify-between gap-3 text-sm">
-      <span className={muted ? "text-muted-foreground" : "text-foreground"}>{label}</span>
-      <span className={`tabular-nums whitespace-nowrap ${bold ? "font-bold" : muted ? "text-muted-foreground" : "font-medium"}`}>
-        ${value.toFixed(2)}
-      </span>
+    <div className={`flex items-baseline justify-between gap-3 border-b border-black/[0.08] py-2.5 ${sub ? "pl-4 text-[15px] text-[#555555]" : "text-[16px]"} ${bold ? "font-semibold" : ""}`}>
+      <span>{label}</span>
+      <span className="whitespace-nowrap tabular-nums">{sign ? `${sign} ` : ""}{money(value)}</span>
     </div>
   );
 }
+const HEAD = "mb-1 mt-6 text-[13.5px] text-[#6a6a6a]";
 
 export function AdminCash() {
   const { currentRole } = useAdminRole();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  // §7 Wave 1 Day 6: page is single-store now (no "All Stores" aggregation).
-  // Empty initial value gets resolved to the Sushi store once /api/stores
-  // loads; falling back to the first eligible store keeps the UI usable
-  // even on a non-Sushi tenant.
+  const phone = useIsMobile() || window.innerWidth < 768;
   const [storeFilter, setStoreFilter] = useState<string>("");
   const [weekStart, setWeekStart] = useState<string>(() => getMonday(new Date()));
   const weekEnd = addDays(weekStart, 6);
-  const startDate = weekStart;
-  const endDate = weekEnd;
-
+  const [day, setDay] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ id: string; fields: EditFields } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<DailyClosing | null>(null);
-  const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
 
-  const { data: stores } = useQuery<Store[]>({
-    queryKey: ["/api/stores"],
-  });
-
-  // Cash & Daily Close is only relevant to Sushi + Sandwich operations.
-  const activeStores = useMemo(
-    () => (stores ?? []).filter(s => s.active && /sushi|sandwich/i.test(s.name)),
-    [stores],
-  );
-
-  // Default the filter to the Sushi store the moment the list arrives.
+  const { data: stores } = useQuery<Store[]>({ queryKey: ["/api/stores"] });
+  // Cash & close is only relevant to Sushi + Sandwich operations.
+  const activeStores = useMemo(() => (stores ?? []).filter(s => s.active && /sushi|sandwich/i.test(s.name)), [stores]);
   useEffect(() => {
     if (storeFilter !== "" || activeStores.length === 0) return;
-    const sushi = activeStores.find(s => /sushi/i.test(s.name));
-    setStoreFilter((sushi ?? activeStores[0]).id);
+    setStoreFilter((activeStores.find(s => /sushi/i.test(s.name)) ?? activeStores[0]).id);
   }, [activeStores, storeFilter]);
+  const storeName = stores?.find(s => s.id === storeFilter)?.name ?? "";
 
-  const { data: dailyClosings, isLoading: closingsLoading } = useQuery<DailyClosing[]>({
-    queryKey: ["/api/daily-closings", storeFilter, startDate, endDate],
-    queryFn: async () => {
-      const params = new URLSearchParams();
-      params.append("store_id", storeFilter);
-      params.append("start_date", startDate);
-      params.append("end_date", endDate);
-      const res = await fetch(`/api/daily-closings?${params.toString()}`);
-      if (!res.ok) throw new Error("Failed to fetch");
-      return res.json();
-    },
+  const range = (a: string, b: string, c: string) => new URLSearchParams({ [a]: storeFilter, [b]: weekStart, [c]: weekEnd }).toString();
+  const get = async (url: string) => {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error("Failed to fetch");
+    return res.json();
+  };
+  const { data: dailyClosings, isLoading } = useQuery<DailyClosing[]>({
+    queryKey: ["/api/daily-closings", storeFilter, weekStart, weekEnd],
+    queryFn: () => get(`/api/daily-closings?${range("store_id", "start_date", "end_date")}`),
     enabled: storeFilter !== "",
   });
-
-  // Cash Details now reads from daily_close_forms — the same record the
-  // mobile flow already writes (denominations + envelope + counted). No
-  // separate cashSalesDetails write path is needed.
-  const { data: closeForms, isLoading: cashLoading } = useQuery<DailyCloseForm[]>({
-    queryKey: ["/api/daily-close-forms", storeFilter, startDate, endDate],
-    queryFn: async () => {
-      const params = new URLSearchParams();
-      params.append("storeId", storeFilter);
-      params.append("startDate", startDate);
-      params.append("endDate", endDate);
-      const res = await fetch(`/api/daily-close-forms?${params.toString()}`);
-      if (!res.ok) throw new Error("Failed to fetch");
-      return res.json();
-    },
-    enabled: currentRole !== "MANAGER" && storeFilter !== "",
+  // The notes counted (daily_close_forms). Managers did not see the old "Cash Details" tab: the same rule, so they do not get this.
+  const seesNotes = currentRole !== "MANAGER";
+  const { data: closeForms } = useQuery<DailyCloseForm[]>({
+    queryKey: ["/api/daily-close-forms", storeFilter, weekStart, weekEnd],
+    queryFn: () => get(`/api/daily-close-forms?${range("storeId", "startDate", "endDate")}`),
+    enabled: seesNotes && storeFilter !== "",
   });
-
-  // §7 Wave 1 Day 6: per-supplier cash out breakdown for the expanded row.
-  // Same store + week window so the join in render is just a date lookup.
   const { data: cashExpenses } = useQuery<CashExpense[]>({
-    queryKey: ["/api/cash-expenses", storeFilter, startDate, endDate],
-    queryFn: async () => {
-      const params = new URLSearchParams();
-      params.append("storeId", storeFilter);
-      params.append("from", startDate);
-      params.append("to", endDate);
-      const res = await fetch(`/api/cash-expenses?${params.toString()}`);
-      if (!res.ok) throw new Error("Failed to fetch");
-      return res.json();
-    },
+    queryKey: ["/api/cash-expenses", storeFilter, weekStart, weekEnd],
+    queryFn: () => get(`/api/cash-expenses?${range("storeId", "from", "to")}`),
     enabled: storeFilter !== "",
   });
+  const { data: suppliers } = useQuery<Supplier[]>({ queryKey: ["/api/suppliers"] });
+  const supplierName = (id: string) => suppliers?.find(s => s.id === id)?.name ?? "(unknown)";
 
-  // Supplier names for the cash-out breakdown labels. Admin-side already so
-  // /api/suppliers (admin-gated) is fine here.
-  const { data: suppliers } = useQuery<Supplier[]>({
-    queryKey: ["/api/suppliers"],
-  });
-
-  const supplierNameById = useMemo(() => {
-    const m = new Map<string, string>();
-    for (const s of suppliers ?? []) m.set(s.id, s.name);
-    return m;
-  }, [suppliers]);
-
-  // Group cash expenses by date for fast per-row lookup.
-  const cashExpensesByDate = useMemo(() => {
-    const m = new Map<string, CashExpense[]>();
-    for (const e of cashExpenses ?? []) {
-      const arr = m.get(e.expenseDate) ?? [];
-      arr.push(e);
-      m.set(e.expenseDate, arr);
-    }
-    return m;
-  }, [cashExpenses]);
-
-  // §6.3.13 Per-week totals row — weekday (Mon–Fri), weekend (Sat–Sun), total.
-  // Caps inclusion at "today" so a mid-week view shows running totals, not
-  // projected ones from days that haven't happened yet.
+  // One close per day — the one sent last (shared/latestClose.ts). A day sent twice used to be counted twice in the totals.
   const todayStr = toYMD(new Date());
-  const weeklyTotals = useMemo(() => {
-    type Bucket = { totalIncome: number; posSales: number; delivery: number; eftpos: number; cashSales: number; credit: number };
-    const init = (): Bucket => ({ totalIncome: 0, posSales: 0, delivery: 0, eftpos: 0, cashSales: 0, credit: 0 });
-    const weekday = init();
-    const weekend = init();
-    const total = init();
-    for (const c of dailyClosings ?? []) {
-      if (c.date > todayStr) continue;
-      const delivery = c.ubereatsAmount + c.doordashAmount;
-      const eftpos = Math.max(0, c.salesTotal - c.cashSales);
-      const totalIncome = c.salesTotal + delivery;
-      const credit = c.actualCashCounted;
-      const dow = new Date(c.date + "T00:00:00").getDay(); // 0=Sun, 6=Sat
-      const bucket = dow === 0 || dow === 6 ? weekend : weekday;
-      bucket.totalIncome += totalIncome;
-      bucket.posSales += c.salesTotal;
-      bucket.delivery += delivery;
-      bucket.eftpos += eftpos;
-      bucket.cashSales += c.cashSales;
-      bucket.credit += credit;
-      total.totalIncome += totalIncome;
-      total.posSales += c.salesTotal;
-      total.delivery += delivery;
-      total.eftpos += eftpos;
-      total.cashSales += c.cashSales;
-      total.credit += credit;
-    }
-    return { weekday, weekend, total };
-  }, [dailyClosings, todayStr]);
-
-  const getStoreName = (storeId: string) => {
-    return stores?.find(s => s.id === storeId)?.name || "-";
-  };
-
-  const toggleRow = (id: string) => {
-    setExpandedRows(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
+  const closes = useMemo(() => new Map(latestPerDay(dailyClosings ?? []).map(c => [c.date, c])), [dailyClosings]);
+  const forms = useMemo(() => new Map(latestPerDay(closeForms ?? []).map(f => [f.date, f])), [closeForms]);
+  const income = (c: DailyClosing) => c.salesTotal + c.ubereatsAmount + c.doordashAmount;
+  const totals = useMemo(() => {
+    let weekdays = 0, weekend = 0;
+    closes.forEach(c => {
+      if (c.date > todayStr) return; // running totals, not days that have not happened
+      const dow = at(c.date).getDay();
+      if (dow === 0 || dow === 6) weekend += income(c); else weekdays += income(c);
     });
-  };
+    return { weekdays, weekend, all: weekdays + weekend };
+  }, [closes, todayStr]);
+  // newest first; a day with no close shows as waiting, but only up to today
+  const days = Array.from({ length: 7 }, (_, i) => addDays(weekStart, 6 - i)).filter(d => d <= todayStr || closes.has(d));
 
+  const done = (what: string, close?: boolean) => () => {
+    queryClient.invalidateQueries({ queryKey: ["/api/daily-closings"] });
+    queryClient.invalidateQueries({ queryKey: ["/api/daily-close-forms"] });
+    setEditing(null); setConfirmDelete(null);
+    if (close) setDay(null);
+    toast({ title: what });
+  };
   const updateMutation = useMutation({
     mutationFn: async (vars: { id: string; fields: EditFields }) => {
       const f = vars.fields;
-      const previousFloat = num(f.previousFloat);
-      const salesTotal = num(f.salesTotal);
-      const cashSales = num(f.cashSales);
-      const cashOut = num(f.cashOut);
-      const nextFloat = num(f.nextFloat);
-      const actualCashCounted = num(f.actualCashCounted);
+      const previousFloat = num(f.previousFloat), salesTotal = num(f.salesTotal), cashSales = num(f.cashSales), cashOut = num(f.cashOut);
+      const nextFloat = num(f.nextFloat), actualCashCounted = num(f.actualCashCounted);
       const creditAmount = previousFloat + cashSales - cashOut - nextFloat;
       const differenceAmount = creditAmount - actualCashCounted;
-      const body = {
-        date: f.date,
-        storeId: f.storeId,
-        staffNames: f.staffNames || null,
-        previousFloat,
-        salesTotal,
-        cashSales,
-        cashOut,
-        nextFloat,
-        actualCashCounted,
-        creditAmount,
-        differenceAmount,
-        ubereatsAmount: num(f.ubereatsAmount),
-        doordashAmount: num(f.doordashAmount),
-        notes: f.notes || null,
-      };
-      await apiRequest("PUT", `/api/daily-closings/${vars.id}`, body);
+      await apiRequest("PUT", `/api/daily-closings/${vars.id}`, {
+        date: f.date, storeId: f.storeId, staffNames: f.staffNames || null, previousFloat, salesTotal, cashSales, cashOut, nextFloat,
+        actualCashCounted, creditAmount, differenceAmount, ubereatsAmount: num(f.ubereatsAmount), doordashAmount: num(f.doordashAmount), notes: f.notes || null,
+      });
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/daily-closings"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/daily-close-forms"] });
-      setEditing(null);
-      toast({ title: "Daily closing updated" });
-    },
-    onError: () => {
-      toast({ title: "Failed to update entry", variant: "destructive" });
-    },
+    onSuccess: done("Day updated"),
+    onError: () => toast({ title: "Could not save the change", variant: "destructive" }),
   });
-
   const deleteMutation = useMutation({
-    mutationFn: async (id: string) => {
-      await apiRequest("DELETE", `/api/daily-closings/${id}`);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/daily-closings"] });
-      queryClient.invalidateQueries({ queryKey: ["/api/daily-close-forms"] });
-      setConfirmDelete(null);
-      toast({ title: "Daily closing deleted" });
-    },
-    onError: () => {
-      toast({ title: "Failed to delete entry", variant: "destructive" });
-    },
+    mutationFn: async (id: string) => { await apiRequest("DELETE", `/api/daily-closings/${id}`); },
+    onSuccess: done("Day deleted", true),
+    onError: () => toast({ title: "Could not delete the day", variant: "destructive" }),
   });
 
-  const isLoading = closingsLoading || cashLoading;
-
-  if (isLoading) {
-    return (
-      <AdminLayout title="Cash & Daily Close">
-        <div className="space-y-4">
-          <Skeleton className="h-10 w-full" />
-          <Skeleton className="h-96 w-full" />
-        </div>
-      </AdminLayout>
-    );
-  }
-
-  // Live-computed credit + difference inside the edit dialog so the user
-  // can see the impact of their edits before saving.
   const editPreview = (() => {
     if (!editing) return null;
     const f = editing.fields;
     const credit = num(f.previousFloat) + num(f.cashSales) - num(f.cashOut) - num(f.nextFloat);
-    const diff = credit - num(f.actualCashCounted);
-    return { credit, diff };
+    return { credit, diff: credit - num(f.actualCashCounted) };
+  })();
+  const setField = (key: keyof EditFields, v: string) => setEditing(prev => prev && { ...prev, fields: { ...prev.fields, [key]: v } });
+
+  const open = day ? closes.get(day) ?? null : null;
+  const closedBy = (c: DailyClosing) => `Closed by ${c.staffNames || "—"}`;
+  const closedAt = (c: DailyClosing) => new Date(c.createdAt).toLocaleTimeString("en-AU", { hour: "numeric", minute: "2-digit" }).toLowerCase();
+
+  // ── one day ──
+  const dayView = open && (() => {
+    const c = open, g = gap(c.differenceAmount), form = forms.get(c.date), spent = (cashExpenses ?? []).filter(e => e.expenseDate === c.date);
+    const notes = form ? ([["$100", form.note100Count], ["$50", form.note50Count], ["$20", form.note20Count], ["$10", form.note10Count], ["$5", form.note5Count]] as const) : null;
+    const foldName = [seesNotes && "Notes counted", "cash-out list", "staff note"].filter(Boolean).join(", ");
+    return (
+      <div data-testid={`day-${c.date}`}>
+        {phone
+          ? <AppHeader title={dayLabel(c.date)} sub={`${closedBy(c)} · ${closedAt(c)}`} onBack={() => setDay(null)} />
+          : <div className="mb-4"><p className="text-[20px] font-bold tracking-tight">{dayLabel(c.date)}</p><p className="text-[13.5px] text-[#6a6a6a]">{closedBy(c)} · {closedAt(c)}</p></div>}
+        <div className="rounded-[20px] bg-[#f5f5f5] px-5 py-4">
+          <p className="text-[13.5px] text-[#555555]">Total income</p>
+          <p className="text-[30px] font-bold leading-tight tracking-[-0.5px] tabular-nums" data-testid="text-day-income">{money(income(c))}</p>
+        </div>
+        {c.sent > 1 && <p className="mt-2 text-[12.5px] text-[#6a6a6a]" data-testid="text-sent-twice">This day was sent {c.sent} times. The last one is shown and counted.</p>}
+
+        <p className={HEAD}>Sales</p>
+        <Line label="POS sales" value={c.salesTotal} />
+        <Line label="Card" value={Math.max(0, c.salesTotal - c.cashSales)} sub />
+        <Line label="Cash" value={c.cashSales} sub />
+        <Line label="Uber Eats" value={c.ubereatsAmount} />
+        <Line label="DoorDash" value={c.doordashAmount} />
+
+        <p className={HEAD}>Cash check</p>
+        <Line label="Float at the start" value={c.previousFloat} />
+        <Line label="Cash sales" value={c.cashSales} sign="+" />
+        <Line label={spent.length ? `Cash out · ${spent.length}` : "Cash out"} value={c.cashOut} sign="–" />
+        <Line label="Float left for tomorrow" value={c.nextFloat} sign="–" />
+        <Line label="Should be in the envelope" value={c.creditAmount} bold />
+        <Line label="Counted cash" value={c.actualCashCounted} bold />
+        <div className={`mt-4 flex items-center justify-between rounded-[20px] px-5 py-4 ${g === "short" ? "bg-red-50 text-red-700" : g === "over" ? "bg-green-50 text-green-700" : "bg-[#f5f5f5] text-[#222222]"}`} data-testid="text-day-diff">
+          <span className="text-[15px] font-semibold">{g === "short" ? "Short" : g === "over" ? "Over" : "Cash right"}</span>
+          <span className="text-[26px] font-bold tracking-[-0.4px] tabular-nums">{money(Math.abs(c.differenceAmount))}</span>
+        </div>
+
+        <Collapsible>
+          <CollapsibleTrigger className="group mt-3 flex w-full items-center justify-between gap-3 py-3 text-left text-[15px] font-medium text-[#555555]" data-testid="button-day-more">
+            <span>{foldName.charAt(0).toUpperCase() + foldName.slice(1)}</span>
+            <ChevronDown className="h-5 w-5 shrink-0 transition-transform group-data-[state=open]:rotate-180" />
+          </CollapsibleTrigger>
+          <CollapsibleContent className="space-y-4 pb-2 text-[14.5px]">
+            {seesNotes && (
+              <div>
+                <p className="mb-1.5 text-[13px] text-[#6a6a6a]">Notes counted</p>
+                {notes ? (
+                  <div className="grid grid-cols-5 gap-1.5" data-testid="notes-counted">
+                    {notes.map(([l, n]) => <div key={l} className="rounded-xl bg-[#f5f5f5] py-2 text-center"><p className="text-[12px] text-[#6a6a6a]">{l}</p><p className="text-[17px] font-semibold tabular-nums">{n}</p></div>)}
+                  </div>
+                ) : <p className="text-[#6a6a6a]">No note count was sent with this close.</p>}
+              </div>
+            )}
+            <div>
+              <p className="mb-1.5 text-[13px] text-[#6a6a6a]">Cash out</p>
+              {spent.length ? spent.map(e => (
+                <div key={e.id} className="flex items-baseline justify-between gap-3 py-1">
+                  <span className="min-w-0">
+                    {supplierName(e.supplierId)}
+                    {e.reviewStatus === "PENDING" && <span className={`${TAG} ml-2 bg-amber-100 !text-[11.5px] text-amber-800`}>Pending</span>}
+                    {e.memo && <span className="block text-[13px] text-[#6a6a6a]">{e.memo}</span>}
+                  </span>
+                  <span className="whitespace-nowrap tabular-nums">{money(e.amount)}</span>
+                </div>
+              )) : <p className="text-[#6a6a6a]">Nothing was paid out in cash.</p>}
+            </div>
+            <div>
+              <p className="mb-1.5 text-[13px] text-[#6a6a6a]">Staff note</p>
+              <p className={c.notes ? "whitespace-pre-wrap" : "text-[#6a6a6a]"}>{c.notes || "No note."}</p>
+            </div>
+          </CollapsibleContent>
+        </Collapsible>
+
+        <div className="mt-3 flex gap-2">
+          <button type="button" className="h-12 flex-1 rounded-full bg-[#ececec] text-[16px] font-semibold text-[#222222] transition-transform active:scale-[0.98]" onClick={() => setEditing({ id: c.id, fields: closingToEditFields(c) })} data-testid={`button-edit-${c.id}`}>Edit this day</button>
+          <button type="button" className="flex h-12 w-12 items-center justify-center rounded-full bg-[#ececec] text-red-700 transition-transform active:scale-[0.98]" aria-label="Delete this day" title="Delete this day" onClick={() => setConfirmDelete(c)} data-testid={`button-delete-${c.id}`}><Trash2 className="h-5 w-5" /></button>
+        </div>
+      </div>
+    );
   })();
 
-  return (
-    <AdminLayout title="Cash & Daily Close">
-      <div className="space-y-6">
-        <Card>
-          <CardHeader>
-            <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
-              <CardTitle className="text-sm sm:text-base">Filter</CardTitle>
-              <div className="flex flex-wrap items-center gap-2 sm:gap-4 w-full sm:w-auto">
-                <div className="flex items-center gap-1 flex-wrap">
-                  {activeStores.map(store => {
-                    const isActive = storeFilter === store.id;
-                    const brandColor = STORE_BRAND[store.name] ?? null;
-                    return (
-                      <button
-                        key={store.id}
-                        onClick={() => setStoreFilter(store.id)}
-                        className={`px-2.5 sm:px-3 py-1 sm:py-1.5 rounded-md text-xs sm:text-sm font-medium border transition-colors ${
-                          isActive ? "text-white border-transparent" : "border-border text-muted-foreground hover:text-foreground hover:border-foreground/40"
-                        }`}
-                        style={isActive ? { backgroundColor: brandColor ?? "#1a1a1a" } : {}}
-                        data-testid={`button-store-filter-${store.id}`}
-                      >
-                        {store.name}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="flex items-center border rounded-md ml-auto sm:ml-0">
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className="h-8 w-8 sm:h-10 sm:w-10"
-                    onClick={() => setWeekStart(addDays(weekStart, -7))}
-                    data-testid="button-prev-week"
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                  </Button>
-                  <span className="px-1.5 sm:px-2 text-xs sm:text-sm font-medium whitespace-nowrap" data-testid="text-week-range">
-                    {fmtWeekLabel(weekStart)} – {fmtWeekLabel(weekEnd)}
-                  </span>
-                  <Button
-                    size="icon"
-                    variant="ghost"
-                    className="h-8 w-8 sm:h-10 sm:w-10"
-                    onClick={() => setWeekStart(addDays(weekStart, 7))}
-                    data-testid="button-next-week"
-                  >
-                    <ChevronRight className="h-4 w-4" />
-                  </Button>
-                </div>
+  // ── the week ──
+  const weekView = (
+    <div>
+      {phone && <AppHeader title="Cash & close" sub={storeName} />}
+      <div className="flex items-center justify-between gap-3">
+        <Select value={storeFilter} onValueChange={v => { setStoreFilter(v); setDay(null); }}>
+          <SelectTrigger className="h-11 w-auto gap-2 rounded-full border-0 bg-[#222222] px-5 text-[16px] font-semibold text-white" data-testid="select-store"><SelectValue /></SelectTrigger>
+          <SelectContent>{activeStores.map(s => <SelectItem key={s.id} value={s.id} data-testid={`option-store-${s.id}`}>{s.name}</SelectItem>)}</SelectContent>
+        </Select>
+        <div className="flex items-center">
+          <Button size="icon" variant="ghost" className="h-10 w-10 rounded-full" aria-label="Previous week" onClick={() => { setWeekStart(addDays(weekStart, -7)); setDay(null); }} data-testid="button-prev-week"><ChevronLeft className="h-5 w-5" /></Button>
+          <span className="whitespace-nowrap px-1 text-[16px] font-semibold" data-testid="text-week-range">{weekLabel(weekStart, weekEnd)}</span>
+          <Button size="icon" variant="ghost" className="h-10 w-10 rounded-full" aria-label="Next week" onClick={() => { setWeekStart(addDays(weekStart, 7)); setDay(null); }} data-testid="button-next-week"><ChevronRight className="h-5 w-5" /></Button>
+        </div>
+      </div>
+      <div className="mt-4 rounded-[20px] bg-[#f5f5f5] px-5 py-4" data-testid="card-week-total">
+        <p className="text-[13.5px] text-[#555555]">Total income this week</p>
+        <p className="text-[30px] font-bold leading-tight tracking-[-0.5px] tabular-nums" data-testid="text-week-income">{money(totals.all)}</p>
+        <p className="mt-1.5 flex flex-wrap gap-x-5 text-[14px] text-[#555555]">
+          <span>Weekdays <b className="font-semibold text-[#222222] tabular-nums">{money(totals.weekdays)}</b></span>
+          <span>Weekend <b className="font-semibold text-[#222222] tabular-nums">{money(totals.weekend)}</b></span>
+        </p>
+      </div>
+      {isLoading || storeFilter === "" ? <Skeleton className="mt-4 h-72 w-full rounded-[20px]" /> : (
+        <div className="mt-2" data-testid="list-days">
+          {days.length === 0 && <p className="py-10 text-center text-[14.5px] text-[#6a6a6a]">Nothing in this week yet.</p>}
+          {days.map(d => {
+            const c = closes.get(d);
+            if (!c) return (
+              <div key={d} className="flex items-center justify-between gap-3 border-b border-black/[0.08] px-1 py-3.5 text-[#8a8a8a]" data-testid={`row-day-${d}`}>
+                <div><p className="text-[16.5px] font-semibold">{dayLabel(d)}</p><p className="text-[13.5px]">Not closed yet</p></div>
+                <CashTag diff={null} />
               </div>
-            </div>
-          </CardHeader>
-        </Card>
+            );
+            return (
+              <button key={d} type="button" onClick={() => setDay(d)} data-testid={`row-day-${d}`}
+                className={`flex w-full items-center gap-2 border-b border-black/[0.08] px-1 py-3.5 text-left transition-colors hover:bg-black/[0.02] ${day === d ? "md:bg-black/[0.04]" : ""}`}>
+                <div className="min-w-0 flex-1"><p className="text-[16.5px] font-semibold">{dayLabel(d)}</p><p className="truncate text-[13.5px] text-[#6a6a6a]">{closedBy(c)}</p></div>
+                <div className="flex flex-col items-end gap-1 md:flex-row md:items-center md:gap-4">
+                  <span className="text-[16.5px] font-semibold tabular-nums">{money(income(c))}</span>
+                  <CashTag diff={c.differenceAmount} />
+                </div>
+                <ChevronRight className="h-5 w-5 shrink-0 text-[#9a9a9a]" />
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
 
-        <Tabs defaultValue="closings">
-          <TabsList>
-            <TabsTrigger value="closings" data-testid="tab-closings">
-              <Receipt className="w-4 h-4 mr-2" />
-              Daily Closings
-            </TabsTrigger>
-            {currentRole !== "MANAGER" && (
-              <TabsTrigger value="cash" data-testid="tab-cash">
-                <Wallet className="w-4 h-4 mr-2" />
-                Cash Details
-              </TabsTrigger>
-            )}
-          </TabsList>
-
-          <TabsContent value="closings">
-            <Card>
-              <CardContent className="pt-6">
-                {!dailyClosings?.length ? (
-                  <div className="text-center py-12 text-muted-foreground">
-                    <Receipt className="w-12 h-12 mx-auto mb-4 opacity-50" />
-                    <p>
-                      {currentRole === "MANAGER"
-                        ? "No daily closings yet."
-                        : "No daily closings yet."}
-                    </p>
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead className="w-8" />
-                          <TableHead>Date</TableHead>
-                          <TableHead>Staff</TableHead>
-                          <TableHead className="text-right">Total Income</TableHead>
-                          <TableHead className="text-right">POS Sales Total</TableHead>
-                          <TableHead className="text-right">Delivery Total</TableHead>
-                          <TableHead className="text-right">EFTPOS Total</TableHead>
-                          <TableHead className="text-right">Cash Sales Total</TableHead>
-                          <TableHead className="text-right">Credit</TableHead>
-                          <TableHead className="text-right">Actions</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {/* §6.3.13 Weekly running totals — weekday / weekend / total, capped at today */}
-                        {([
-                          { label: "Weekday Total", bucket: weeklyTotals.weekday, testid: "row-totals-weekday" },
-                          { label: "Weekend Total", bucket: weeklyTotals.weekend, testid: "row-totals-weekend" },
-                          { label: "Grand Total",   bucket: weeklyTotals.total,   testid: "row-totals-all"     },
-                        ] as const).map((t, idx) => (
-                          <TableRow
-                            key={t.testid}
-                            data-testid={t.testid}
-                            className={`bg-muted/40 hover:bg-muted/40 ${idx === 2 ? "border-b-2" : ""}`}
-                          >
-                            <TableCell className="w-8 px-2" />
-                            <TableCell
-                              colSpan={2}
-                              className={`text-xs uppercase tracking-wide text-muted-foreground ${idx === 2 ? "font-semibold text-foreground" : ""}`}
-                            >
-                              {t.label}
-                            </TableCell>
-                            <TableCell className={`text-right tabular-nums ${idx === 2 ? "font-semibold" : ""}`}>
-                              ${t.bucket.totalIncome.toFixed(2)}
-                            </TableCell>
-                            <TableCell className="text-right tabular-nums">${t.bucket.posSales.toFixed(2)}</TableCell>
-                            <TableCell className="text-right tabular-nums">${t.bucket.delivery.toFixed(2)}</TableCell>
-                            <TableCell className="text-right tabular-nums">${t.bucket.eftpos.toFixed(2)}</TableCell>
-                            <TableCell className="text-right tabular-nums">${t.bucket.cashSales.toFixed(2)}</TableCell>
-                            <TableCell className={`text-right tabular-nums ${idx === 2 ? "font-semibold" : ""}`}>
-                              ${t.bucket.credit.toFixed(2)}
-                            </TableCell>
-                            <TableCell />
-                          </TableRow>
-                        ))}
-                        {[...dailyClosings].sort((a, b) => a.date.localeCompare(b.date)).map(closing => {
-                          const isShortage = closing.differenceAmount > 0.005;
-                          const isOverage = closing.differenceAmount < -0.005;
-                          // POS Sales Total already aggregates cash + EFTPOS at the
-                          // till; isolate the EFTPOS portion by subtracting the cash
-                          // half so each table column is independent.
-                          const eftposTotal = Math.max(0, closing.salesTotal - closing.cashSales);
-                          const deliveryTotal = closing.ubereatsAmount + closing.doordashAmount;
-                          const totalIncome = closing.salesTotal + deliveryTotal;
-                          const isExpanded = expandedRows.has(closing.id);
-                          const expenses = cashExpensesByDate.get(closing.date) ?? [];
-                          return (
-                            <Fragment key={closing.id}>
-                              <TableRow
-                                data-testid={`row-closing-${closing.id}`}
-                                className="cursor-pointer hover:bg-muted/30"
-                                onClick={() => toggleRow(closing.id)}
-                              >
-                                <TableCell className="w-8 px-2">
-                                  <ChevronDown
-                                    className={`h-4 w-4 text-muted-foreground transition-transform ${isExpanded ? "" : "-rotate-90"}`}
-                                  />
-                                </TableCell>
-                                <TableCell className="whitespace-nowrap">{fmtRowDate(closing.date)}</TableCell>
-                                <TableCell className="max-w-[150px] truncate">{closing.staffNames || "-"}</TableCell>
-                                <TableCell className="text-right font-semibold tabular-nums">${totalIncome.toFixed(2)}</TableCell>
-                                <TableCell className="text-right tabular-nums">${closing.salesTotal.toFixed(2)}</TableCell>
-                                <TableCell className="text-right tabular-nums">${deliveryTotal.toFixed(2)}</TableCell>
-                                <TableCell className="text-right tabular-nums">${eftposTotal.toFixed(2)}</TableCell>
-                                <TableCell className="text-right tabular-nums">${closing.cashSales.toFixed(2)}</TableCell>
-                                <TableCell className="text-right font-medium tabular-nums">${closing.actualCashCounted.toFixed(2)}</TableCell>
-                                <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
-                                  <div className="inline-flex gap-1">
-                                    <Button
-                                      size="icon"
-                                      variant="ghost"
-                                      className="h-8 w-8"
-                                      onClick={() => setEditing({ id: closing.id, fields: closingToEditFields(closing) })}
-                                      data-testid={`button-edit-${closing.id}`}
-                                      aria-label="Edit"
-                                    >
-                                      <Pencil className="h-4 w-4" />
-                                    </Button>
-                                    <Button
-                                      size="icon"
-                                      variant="ghost"
-                                      className="h-8 w-8 text-destructive hover:text-destructive"
-                                      onClick={() => setConfirmDelete(closing)}
-                                      data-testid={`button-delete-${closing.id}`}
-                                      aria-label="Delete"
-                                    >
-                                      <Trash2 className="h-4 w-4" />
-                                    </Button>
-                                  </div>
-                                </TableCell>
-                              </TableRow>
-                              {isExpanded && (
-                                <TableRow className="bg-muted/30 hover:bg-muted/30">
-                                  <TableCell colSpan={10} className="p-0">
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 px-6 py-4" data-testid={`detail-${closing.id}`}>
-                                      {/* Sales breakdown */}
-                                      <div className="space-y-2">
-                                        <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">Sales Breakdown</p>
-                                        <DetailRow label="POS Sales (cash + EFTPOS)" value={closing.salesTotal} />
-                                        <DetailRow label="EFTPOS portion" value={eftposTotal} muted />
-                                        <DetailRow label="Cash Sales portion" value={closing.cashSales} muted />
-                                        <DetailRow label="UberEats" value={closing.ubereatsAmount} muted />
-                                        <DetailRow label="DoorDash" value={closing.doordashAmount} muted />
-                                        <DetailRow label="Total Income" value={totalIncome} bold />
-                                      </div>
-
-                                      {/* Cash flow */}
-                                      <div className="space-y-2">
-                                        <p className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wide">Cash Flow</p>
-                                        <DetailRow label="Previous Float" value={closing.previousFloat} />
-                                        <DetailRow label="+ Cash Sales (in)" value={closing.cashSales} muted />
-                                        <div className="space-y-1">
-                                          <DetailRow label="− Cash Out" value={closing.cashOut} />
-                                          {expenses.length > 0 && (
-                                            <ul className="ml-4 space-y-0.5 text-xs text-muted-foreground">
-                                              {expenses.map(e => (
-                                                <li key={e.id} className="flex items-baseline justify-between gap-3">
-                                                  <span className="truncate">
-                                                    {supplierNameById.get(e.supplierId) ?? "(unknown)"}
-                                                    {e.reviewStatus === "PENDING" && (
-                                                      <span className="ml-1.5 text-[10px] uppercase text-amber-700 dark:text-amber-400">pending</span>
-                                                    )}
-                                                    {e.memo && <span className="ml-1.5 italic">"{e.memo}"</span>}
-                                                  </span>
-                                                  <span className="tabular-nums whitespace-nowrap">${e.amount.toFixed(2)}</span>
-                                                </li>
-                                              ))}
-                                            </ul>
-                                          )}
-                                        </div>
-                                        <DetailRow label="− Next Float" value={closing.nextFloat} muted />
-                                        <DetailRow label="= Expected Cash" value={closing.creditAmount} />
-                                        <DetailRow label="Counted (Credit)" value={closing.actualCashCounted} bold />
-                                        <div className="flex items-baseline justify-between pt-1 border-t" data-testid={`text-diff-${closing.id}`}>
-                                          <span className="text-sm font-medium">Difference</span>
-                                          {isShortage ? (
-                                            <span className="inline-flex items-center gap-1 text-red-600 font-bold tabular-nums">
-                                              <AlertTriangle className="w-3 h-3" />
-                                              ${closing.differenceAmount.toFixed(2)} <span className="text-xs font-normal">(shortage)</span>
-                                            </span>
-                                          ) : isOverage ? (
-                                            <span className="text-green-600 font-medium tabular-nums">
-                                              +${Math.abs(closing.differenceAmount).toFixed(2)} <span className="text-xs font-normal">(overage)</span>
-                                            </span>
-                                          ) : (
-                                            <span className="text-muted-foreground tabular-nums">$0.00</span>
-                                          )}
-                                        </div>
-                                      </div>
-                                    </div>
-                                  </TableCell>
-                                </TableRow>
-                              )}
-                            </Fragment>
-                          );
-                        })}
-                      </TableBody>
-                    </Table>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </TabsContent>
-
-          {currentRole !== "MANAGER" && (
-          <TabsContent value="cash">
-            <Card>
-              <CardContent className="pt-6">
-                {!closeForms?.length ? (
-                  <div className="text-center py-12 text-muted-foreground">
-                    <Wallet className="w-12 h-12 mx-auto mb-4 opacity-50" />
-                    <p>No cash sales records found.</p>
-                  </div>
-                ) : (
-                  <div className="overflow-x-auto">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Date</TableHead>
-                          <TableHead>Submitter</TableHead>
-                          <TableHead className="text-right">Envelope</TableHead>
-                          <TableHead className="text-right">$100</TableHead>
-                          <TableHead className="text-right">$50</TableHead>
-                          <TableHead className="text-right">$20</TableHead>
-                          <TableHead className="text-right">$10</TableHead>
-                          <TableHead className="text-right">$5</TableHead>
-                          <TableHead className="text-right">Counted</TableHead>
-                          <TableHead className="text-right">Diff</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {[...closeForms].sort((a, b) => a.date.localeCompare(b.date)).map(f => {
-                          const envelope = f.envelopeAmount ?? 0;
-                          const counted = f.totalCalculated ?? 0;
-                          const diff = counted - envelope;
-                          return (
-                            <TableRow key={f.id} data-testid={`row-cash-${f.id}`}>
-                              <TableCell>{f.date}</TableCell>
-                              <TableCell className="max-w-[150px] truncate">{f.submitterName || "-"}</TableCell>
-                              <TableCell className="text-right">${envelope.toFixed(2)}</TableCell>
-                              <TableCell className="text-right">{f.note100Count}</TableCell>
-                              <TableCell className="text-right">{f.note50Count}</TableCell>
-                              <TableCell className="text-right">{f.note20Count}</TableCell>
-                              <TableCell className="text-right">{f.note10Count}</TableCell>
-                              <TableCell className="text-right">{f.note5Count}</TableCell>
-                              <TableCell className="text-right">${counted.toFixed(2)}</TableCell>
-                              <TableCell className={`text-right font-medium ${diff !== 0 ? (diff > 0 ? 'text-green-600' : 'text-red-600') : ''}`}>
-                                {diff !== 0 && (diff > 0 ? '+' : '')}${diff.toFixed(2)}
-                              </TableCell>
-                            </TableRow>
-                          );
-                        })}
-                      </TableBody>
-                    </Table>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </TabsContent>
-          )}
-        </Tabs>
+  return (
+    <AdminLayout title="Cash & close">
+      <div className="mx-auto w-full max-w-5xl px-4 pb-16 pt-4 text-[#222222] md:px-6 md:pt-6" data-testid="page-cash">
+        {phone ? (dayView || weekView) : (
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,400px)] gap-10">
+            {weekView}
+            <div>{dayView || <p className="mt-24 text-center text-[14.5px] text-[#6a6a6a]">Pick a day to see its sales and cash check.</p>}</div>
+          </div>
+        )}
       </div>
 
       {/* Edit dialog */}
-      <Dialog open={editing !== null} onOpenChange={(open) => { if (!open) setEditing(null); }}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Edit Daily Closing</DialogTitle>
-          </DialogHeader>
+      <Dialog open={editing !== null} onOpenChange={(o) => { if (!o) setEditing(null); }}>
+        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+          <DialogHeader><DialogTitle>Edit this day</DialogTitle></DialogHeader>
           {editing && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 py-2">
+            <div className="grid grid-cols-1 gap-4 py-2 md:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="edit-date">Date</Label>
-                <Input
-                  id="edit-date"
-                  type="date"
-                  value={editing.fields.date}
-                  onChange={(e) => setEditing(prev => prev && { ...prev, fields: { ...prev.fields, date: e.target.value } })}
-                  data-testid="input-edit-date"
-                />
+                <Input id="edit-date" type="date" value={editing.fields.date} onChange={(e) => setField("date", e.target.value)} data-testid="input-edit-date" />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="edit-store">Store</Label>
-                <Select
-                  value={editing.fields.storeId}
-                  onValueChange={(v) => setEditing(prev => prev && { ...prev, fields: { ...prev.fields, storeId: v } })}
-                >
-                  <SelectTrigger id="edit-store" data-testid="select-edit-store">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {(stores ?? []).map(s => (
-                      <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
-                    ))}
-                  </SelectContent>
+                <Select value={editing.fields.storeId} onValueChange={(v) => setField("storeId", v)}>
+                  <SelectTrigger id="edit-store" data-testid="select-edit-store"><SelectValue /></SelectTrigger>
+                  <SelectContent>{(stores ?? []).map(s => <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
               <div className="space-y-1.5 md:col-span-2">
-                <Label htmlFor="edit-staff">Staff</Label>
-                <Input
-                  id="edit-staff"
-                  value={editing.fields.staffNames}
-                  onChange={(e) => setEditing(prev => prev && { ...prev, fields: { ...prev.fields, staffNames: e.target.value } })}
-                  data-testid="input-edit-staff"
-                />
+                <Label htmlFor="edit-staff">Closed by</Label>
+                <Input id="edit-staff" value={editing.fields.staffNames} onChange={(e) => setField("staffNames", e.target.value)} data-testid="input-edit-staff" />
               </div>
               {([
-                ["previousFloat", "Previous Float"],
-                ["salesTotal", "POS Sales Total"],
-                ["cashSales", "Cash Amount"],
-                ["cashOut", "Cash Out"],
-                ["actualCashCounted", "Credit"],
-                ["nextFloat", "Next Float"],
-                ["ubereatsAmount", "Uber"],
+                ["salesTotal", "POS sales"],
+                ["cashSales", "Cash (part of POS sales)"],
+                ["ubereatsAmount", "Uber Eats"],
                 ["doordashAmount", "DoorDash"],
+                ["previousFloat", "Float at the start"],
+                ["nextFloat", "Float left for tomorrow"],
+                ["cashOut", "Cash out"],
+                ["actualCashCounted", "Counted cash"],
               ] as const).map(([key, label]) => (
                 <div key={key} className="space-y-1.5">
                   <Label htmlFor={`edit-${key}`}>{label}</Label>
-                  <Input
-                    id={`edit-${key}`}
-                    type="text"
-                    inputMode="decimal"
-                    value={editing.fields[key]}
-                    onChange={(e) => setEditing(prev => prev && { ...prev, fields: { ...prev.fields, [key]: e.target.value } })}
-                    data-testid={`input-edit-${key}`}
-                  />
+                  <Input id={`edit-${key}`} type="text" inputMode="decimal" value={editing.fields[key]} onChange={(e) => setField(key, e.target.value)} data-testid={`input-edit-${key}`} />
                 </div>
               ))}
               <div className="space-y-1.5 md:col-span-2">
-                <Label htmlFor="edit-notes">Notes</Label>
-                <Textarea
-                  id="edit-notes"
-                  value={editing.fields.notes}
-                  onChange={(e) => setEditing(prev => prev && { ...prev, fields: { ...prev.fields, notes: e.target.value } })}
-                  data-testid="input-edit-notes"
-                />
+                <Label htmlFor="edit-notes">Staff note</Label>
+                <Textarea id="edit-notes" value={editing.fields.notes} onChange={(e) => setField("notes", e.target.value)} data-testid="input-edit-notes" />
               </div>
               {editPreview && (
-                <div className="md:col-span-2 grid grid-cols-2 gap-3 rounded-md border bg-muted/40 p-3">
+                <div className="grid grid-cols-2 gap-3 rounded-md border bg-muted/40 p-3 md:col-span-2">
                   <div>
-                    <p className="text-xs text-muted-foreground">Expected Cash (computed)</p>
-                    <p className="text-base font-semibold">${editPreview.credit.toFixed(2)}</p>
+                    <p className="text-xs text-muted-foreground">Should be in the envelope</p>
+                    <p className="text-base font-semibold tabular-nums">{money(editPreview.credit)}</p>
                   </div>
                   <div>
-                    <p className="text-xs text-muted-foreground">Difference (computed)</p>
-                    <p className={`text-base font-semibold ${editPreview.diff > 0.005 ? "text-red-600" : editPreview.diff < -0.005 ? "text-green-600" : ""}`}>
-                      ${editPreview.diff.toFixed(2)}
-                    </p>
+                    <p className="text-xs text-muted-foreground">{{ short: "Short", over: "Over", right: "Cash right" }[gap(editPreview.diff)]}</p>
+                    <p className={`text-base font-semibold tabular-nums ${{ short: "text-red-600", over: "text-green-600", right: "" }[gap(editPreview.diff)]}`}>{money(Math.abs(editPreview.diff))}</p>
                   </div>
                 </div>
               )}
@@ -774,12 +388,8 @@ export function AdminCash() {
           )}
           <DialogFooter>
             <Button variant="ghost" onClick={() => setEditing(null)} data-testid="button-edit-cancel">Cancel</Button>
-            <Button
-              onClick={() => editing && updateMutation.mutate(editing)}
-              disabled={!editing || updateMutation.isPending}
-              data-testid="button-edit-save"
-            >
-              {updateMutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+            <Button onClick={() => editing && updateMutation.mutate(editing)} disabled={!editing || updateMutation.isPending} data-testid="button-edit-save">
+              {updateMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Save
             </Button>
           </DialogFooter>
@@ -787,27 +397,19 @@ export function AdminCash() {
       </Dialog>
 
       {/* Delete confirmation */}
-      <AlertDialog open={confirmDelete !== null} onOpenChange={(open) => { if (!open) setConfirmDelete(null); }}>
+      <AlertDialog open={confirmDelete !== null} onOpenChange={(o) => { if (!o) setConfirmDelete(null); }}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete this daily closing?</AlertDialogTitle>
+            <AlertDialogTitle>Delete this day?</AlertDialogTitle>
             <AlertDialogDescription>
-              {confirmDelete && (
-                <>
-                  This will permanently remove the {confirmDelete.date} entry for {getStoreName(confirmDelete.storeId)} and the matching cash-detail row. This action cannot be undone.
-                </>
-              )}
+              {confirmDelete && <>This permanently removes the {dayLabel(confirmDelete.date)} close for {stores?.find(s => s.id === confirmDelete.storeId)?.name || "-"} and its note count. This cannot be undone.</>}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel data-testid="button-delete-cancel">Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => confirmDelete && deleteMutation.mutate(confirmDelete.id)}
-              disabled={deleteMutation.isPending}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-              data-testid="button-delete-confirm"
-            >
-              {deleteMutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+            <AlertDialogAction onClick={() => confirmDelete && deleteMutation.mutate(confirmDelete.id)} disabled={deleteMutation.isPending}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90" data-testid="button-delete-confirm">
+              {deleteMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Delete
             </AlertDialogAction>
           </AlertDialogFooter>

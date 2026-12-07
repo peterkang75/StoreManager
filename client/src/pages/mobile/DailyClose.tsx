@@ -1,66 +1,26 @@
+// Daily close, the staff form (owner's approved mockup data/mockups/cash-close.png, 2026-12-07): one screen, the same names
+// as the admin Cash & close page — sales today, float, cash out, count the notes, then what should be in the envelope
+// against what was counted. The numbers and what is sent are unchanged; only the look and the names moved.
 import { useState, useMemo, useEffect } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { MobileLayout } from "@/components/layouts/MobileLayout";
+import { AppHeader } from "@/components/AppHeader";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
-import {
-  Wallet,
-  CheckCircle2,
-  Loader2,
-  AlertTriangle,
-  Info,
-  Plus,
-  Trash2,
-  ChevronsUpDown,
-  Check,
-  DollarSign,
-  Receipt,
-  Banknote,
-  Scale,
-} from "lucide-react";
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetDescription,
-} from "@/components/ui/sheet";
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command";
+import { CheckCircle2, Loader2, AlertTriangle, Plus, Trash2, ChevronsUpDown, Check } from "lucide-react";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import type { Store } from "@shared/schema";
-import { storeColorFor } from "@shared/storeColors";
 
 // §7 Wave 1: cash expense picker — minimal supplier fields exposed via
 // /api/cash-expenses/suppliers (employee-safe, no bsb/account leak).
 type CashExpenseSupplier = { id: string; name: string; defaultGstRate: number };
 const OTHER_UNKNOWN_NAME = "Other / Unknown";
 
-type CashExpenseDraftRow = {
-  supplierId: string;
-  supplierName: string;
-  defaultGstRate: number;
-  amount: number;
-  memo: string;
-  gstEstimate: number;
-};
-
-const A = {
-  font: "'Airbnb Cereal VF', Circular, -apple-system, system-ui, 'Helvetica Neue', sans-serif",
-  shadow: "rgba(0,0,0,0.02) 0px 0px 0px 1px, rgba(0,0,0,0.04) 0px 2px 6px, rgba(0,0,0,0.1) 0px 4px 8px",
-};
+type CashExpenseDraftRow = { supplierId: string; supplierName: string; defaultGstRate: number; amount: number; memo: string; gstEstimate: number };
 
 const NOTE_DENOMS = [
   { key: "note100Count", label: "$100", value: 100 },
@@ -69,123 +29,41 @@ const NOTE_DENOMS = [
   { key: "note10Count",  label: "$10",  value: 10 },
   { key: "note5Count",   label: "$5",   value: 5 },
 ] as const;
-
 type NoteDenomKey = typeof NOTE_DENOMS[number]["key"];
 type NoteCounts = Record<NoteDenomKey, number>;
 
-// User-facing copy shown in the bottom-sheet info popover beside each field.
-const INFO_TEXT: Record<string, { title: string; body: string }> = {
-  previousFloat:    { title: "Previous Float",    body: "Float carried over from yesterday's close." },
-  salesTotal:       { title: "Sales Total",       body: "Today's total sales — cash and EFTPOS combined." },
-  cashSales:        { title: "Cash Sales",        body: "Cash portion of today's sales (excluding EFTPOS)." },
-  nextFloat:        { title: "Next Float",        body: "Float carried forward to tomorrow." },
-};
-
-interface PortalSession {
-  id: string;
-  nickname: string | null;
-  firstName: string;
-  storeId: string | null;
-  storeIds: string[];
-  role: string | null;
-}
-
+interface PortalSession { id: string; nickname: string | null; firstName: string; storeId: string | null; storeIds: string[]; role: string | null }
 function loadPortalSession(): PortalSession | null {
   try {
-    // Current key (set by EmployeePortal); falls back to the v4 legacy key for
-    // sessions that haven't been migrated yet.
-    const raw =
-      localStorage.getItem("ep_session_v5") ??
-      sessionStorage.getItem("ep_session_v4");
+    // Current key (set by EmployeePortal); falls back to the v4 legacy key for sessions that haven't been migrated yet.
+    const raw = localStorage.getItem("ep_session_v5") ?? sessionStorage.getItem("ep_session_v4");
     if (!raw) return null;
     const s = JSON.parse(raw);
     return { id: s.id, nickname: s.nickname ?? null, firstName: s.firstName ?? "", storeId: s.storeId ?? null, storeIds: s.storeIds ?? [], role: s.role ?? null };
   } catch { return null; }
 }
-
 function emptyNotes(): NoteCounts {
   return { note100Count: 0, note50Count: 0, note20Count: 0, note10Count: 0, note5Count: 0 };
 }
-
 const num = (s: string): number => {
   const n = parseFloat(s);
   return Number.isFinite(n) ? n : 0;
 };
+const money = (n: number) => `$${n.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
-// Colored icon badge in front of the section title — adds visual hierarchy
-// without violating the "no extra brand colors" rule (we only use Rausch,
-// Luxe, Plus, and Legal Blue, all listed in DESIGN.md §2). `iconColor`
-// drives both the icon stroke and the 10%-tint badge background.
-function SectionCard({
-  title,
-  icon: Icon,
-  iconColor,
-  children,
-}: {
-  title?: string;
-  icon?: React.ElementType;
-  iconColor?: string;
-  children: React.ReactNode;
-}) {
+const HEAD = "mb-2 text-[13.5px] text-[#6a6a6a]";
+const HINT = "mt-2 text-[12.5px] leading-snug text-[#6a6a6a]";
+/** One grey tile: a small label over a big money box to type in. */
+function Tile({ label, value, onChange, testId }: { label: string; value: string; onChange: (v: string) => void; testId: string }) {
   return (
-    // Border-based card to match the admin Rosters / Schedule style the
-    // owner approved — keeps visual consistency with the rest of the app
-    // and avoids the "floating cards" look the shadow version had.
-    <div style={{ background: "#ffffff", borderRadius: 20, padding: "16px 20px", border: "1px solid #c1c1c1" }}>
-      {title && (
-        <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 16 }}>
-          {Icon && iconColor && (
-            <div
-              style={{
-                width: 32,
-                height: 32,
-                borderRadius: 10,
-                background: `${iconColor}1A`, // ~10% alpha tint
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                flexShrink: 0,
-              }}
-            >
-              <Icon style={{ width: 16, height: 16, color: iconColor }} strokeWidth={2.2} />
-            </div>
-          )}
-          <p style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: "#6a6a6a", margin: 0 }}>{title}</p>
-        </div>
-      )}
-      {children}
-    </div>
-  );
-}
-
-function FieldLabel({ children, onInfoClick }: { children: React.ReactNode; onInfoClick?: () => void }) {
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 6 }}>
-      <p style={{ fontSize: 13, fontWeight: 500, color: "#222222", margin: 0 }}>{children}</p>
-      {onInfoClick && (
-        <button
-          type="button"
-          onClick={onInfoClick}
-          aria-label="More info"
-          data-testid="button-field-info"
-          style={{
-            width: 18, height: 18, borderRadius: 9,
-            display: "flex", alignItems: "center", justifyContent: "center",
-            border: "none", background: "transparent", cursor: "pointer", padding: 0,
-          }}
-        >
-          <Info style={{ width: 14, height: 14, color: "#6a6a6a" }} />
-        </button>
-      )}
-    </div>
-  );
-}
-
-function LockedField({ value }: { value: string }) {
-  return (
-    <div style={{ height: 44, display: "flex", alignItems: "center", padding: "0 12px", borderRadius: 8, border: "1px solid #c1c1c1", background: "#f2f2f2", fontSize: 15, color: "#222222" }}>
-      {value}
-    </div>
+    <label className="block rounded-2xl bg-[#f5f5f5] px-3.5 pb-2 pt-2.5">
+      <span className="block text-[13px] text-[#555555]">{label}</span>
+      <span className="flex items-center text-[20px] font-bold text-[#222222]">
+        <span className={value === "" ? "text-[#b0b0b0]" : ""}>$</span>
+        <Input type="text" inputMode="decimal" value={value} onChange={(e) => onChange(e.target.value)} placeholder="0.00" data-testid={testId}
+          className="h-9 border-0 bg-transparent px-0.5 text-[20px] font-bold tabular-nums shadow-none placeholder:text-[#b0b0b0] focus-visible:ring-0 focus-visible:ring-offset-0" />
+      </span>
+    </label>
   );
 }
 
@@ -197,7 +75,7 @@ export function MobileDailyClose() {
   const [storeId, setStoreId] = useState<string>("");
   const [date, setDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [submitted, setSubmitted] = useState(false);
-  const [infoField, setInfoField] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false); // the "add something paid in cash" form is open
 
   // String state — empty string ("") means "not entered"; "0" is a valid entry.
   // We require explicit "0" for zero values rather than treating empty as zero.
@@ -322,6 +200,7 @@ export function MobileDailyClose() {
     setDraftSupplierId("");
     setDraftAmount("");
     setDraftMemo("");
+    setAdding(false);
   };
 
   const removeCashExpense = (index: number) => {
@@ -391,16 +270,16 @@ export function MobileDailyClose() {
       setSubmitted(true);
       if (cashFailures.length > 0) {
         toast({
-          title: "Daily close submitted with cash-expense errors",
-          description: `Failed to save: ${cashFailures.join(", ")}. Re-enter these from the admin screen.`,
+          title: "Daily close sent, but some cash-out lines were not saved",
+          description: `Not saved: ${cashFailures.join(", ")}. Tell your manager so they can be added.`,
           variant: "destructive",
         });
       } else {
-        toast({ title: "Daily close submitted successfully!" });
+        toast({ title: "Daily close sent" });
       }
     },
     onError: () => {
-      toast({ title: "Failed to submit daily close", variant: "destructive" });
+      toast({ title: "Could not send the daily close. Try again.", variant: "destructive" });
     },
   });
 
@@ -415,13 +294,12 @@ export function MobileDailyClose() {
     if (assignedStores.length !== 1) setStoreId("");
   };
 
+
   if (storesLoading) {
     return (
-      <MobileLayout title="Daily Close" backUrl="/m/portal">
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {[0, 1].map(i => (
-            <div key={i} style={{ height: 80, background: "#f2f2f2", borderRadius: 20 }} className="animate-pulse" />
-          ))}
+      <MobileLayout title="Daily close" backUrl="/m/portal">
+        <div className="flex flex-col gap-3">
+          {[0, 1].map(i => <div key={i} className="h-20 animate-pulse rounded-2xl bg-[#f2f2f2]" />)}
         </div>
       </MobileLayout>
     );
@@ -429,254 +307,101 @@ export function MobileDailyClose() {
 
   if (submitted) {
     return (
-      <MobileLayout title="Daily Close" backUrl="/m/portal">
-        <div style={{ background: "#ffffff", borderRadius: 20, padding: 32, textAlign: "center", boxShadow: A.shadow }}>
-          <CheckCircle2 style={{ width: 64, height: 64, color: "#222222", margin: "0 auto 16px" }} />
-          <h2 style={{ fontSize: 24, fontWeight: 700, color: "#222222", letterSpacing: "-0.44px", marginBottom: 8 }} data-testid="text-success-title">Submitted!</h2>
-          <p style={{ fontSize: 14, color: "#6a6a6a", marginBottom: 24 }}>Daily close has been successfully recorded.</p>
-          <button
-            type="button"
-            onClick={resetForm}
-            style={{ width: "100%", height: 48, background: "#222222", color: "#ffffff", border: "none", borderRadius: 8, fontSize: 16, fontWeight: 500, cursor: "pointer", fontFamily: A.font }}
-            data-testid="button-new-close"
-          >
-            Submit Another
-          </button>
+      <MobileLayout title="Daily close" backUrl="/m/portal">
+        <div className="rounded-[20px] bg-[#f5f5f5] px-6 py-10 text-center text-[#222222]">
+          <CheckCircle2 className="mx-auto mb-4 h-14 w-14" strokeWidth={1.6} />
+          <h2 className="mb-2 text-[24px] font-bold tracking-[-0.44px]" data-testid="text-success-title">Sent</h2>
+          <p className="mb-6 text-[14.5px] text-[#6a6a6a]">The daily close has been recorded.</p>
+          <button type="button" className="h-12 w-full rounded-full bg-[#222222] text-[16px] font-semibold text-white" onClick={resetForm} data-testid="button-new-close">Send another</button>
         </div>
       </MobileLayout>
     );
   }
 
-  const isSingleStore = assignedStores.length === 1;
   const isMultiStore = assignedStores.length >= 2;
+  const storeName = assignedStores.find(s => s.id === storeId)?.name ?? (assignedStores.length === 0 ? "No store assigned" : "");
+  const dateLabel = date ? new Date(date + "T00:00:00").toLocaleDateString("en-AU", { weekday: "short", day: "numeric", month: "short" }).replace(",", "") : "";
 
-  // Required: store, date, and the core monetary fields. Empty string is not
-  // allowed even for zero — the user must explicitly type "0". Cash-out and
-  // receipts are no longer required fields; cash payments now flow through
-  // the Cash Expenses section (§7 Wave 1 Day 6).
-  const requiredFilled =
-    form.previousFloat !== "" &&
-    form.salesTotal !== "" &&
-    form.cashSales !== "" &&
-    form.nextFloat !== "";
+  // Required: store, date, and the core money fields. An empty box is not zero — the person must type "0".
+  // Cash out is not required; it comes from the list below.
+  const requiredFilled = form.previousFloat !== "" && form.salesTotal !== "" && form.cashSales !== "" && form.nextFloat !== "";
   const canSubmit = !!storeId && !!date && requiredFilled && !submitMutation.isPending;
+  const state = differenceAmount > 0.005 ? "short" : differenceAmount < -0.005 ? "over" : "right";
 
   return (
-    <MobileLayout title="Daily Close" backUrl="/m/portal">
-      <div style={{ display: "flex", flexDirection: "column", gap: 16, paddingBottom: 96, fontFamily: A.font }}>
+    <MobileLayout title="Daily close" backUrl="/m/portal">
+      <AppHeader title="Daily close" sub={[storeName, dateLabel].filter(Boolean).join(" · ")} />
+      <div className="flex flex-col gap-7 pb-28 text-[#222222]">
 
-        {/* Greeting */}
-        {displayName !== "—" && (
-          <div>
-            <p style={{ fontSize: 22, fontWeight: 700, color: "#222222", letterSpacing: "-0.44px", margin: 0 }} data-testid="text-greeting">
-              Hello, {displayName}
-            </p>
-            {portalSession?.role && (
-              <p style={{ fontSize: 12, color: "#6a6a6a", marginTop: 2, textTransform: "capitalize" }}>{portalSession.role.toLowerCase()}</p>
-            )}
+        {/* Store (only when the person works at more than one) and the day being closed */}
+        <div className="flex flex-wrap items-center gap-2">
+          {isMultiStore && assignedStores.map(store => (
+            <button key={store.id} type="button" onClick={() => setStoreId(store.id)} data-testid={`button-store-${store.id}`}
+              className={`h-10 rounded-full px-4 text-[15px] font-semibold transition-colors ${storeId === store.id ? "bg-[#222222] text-white" : "bg-[#f2f2f2] text-[#555555]"}`}>
+              {store.name}
+            </button>
+          ))}
+          <Input id="date" type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Date" data-testid="input-date"
+            className="ml-auto h-10 w-auto rounded-full border-0 bg-[#f2f2f2] px-4 text-[15px] font-medium" />
+        </div>
+
+        <section>
+          <p className={HEAD}>Sales today</p>
+          <div className="grid grid-cols-2 gap-2.5">
+            <Tile label="POS sales" value={form.salesTotal} onChange={v => updateForm("salesTotal", v)} testId="input-salesTotal" />
+            <Tile label="of that, cash" value={form.cashSales} onChange={v => updateForm("cashSales", v)} testId="input-cashSales" />
+            <Tile label="Uber Eats" value={form.ubereatsAmount} onChange={v => updateForm("ubereatsAmount", v)} testId="input-ubereats" />
+            <Tile label="DoorDash" value={form.doordashAmount} onChange={v => updateForm("doordashAmount", v)} testId="input-doordash" />
           </div>
-        )}
+          <p className={HINT}>POS sales is today's total on the till, cash and card together. "Of that, cash" is only the cash part.</p>
+        </section>
 
-        {/* Store & Date */}
-        <SectionCard>
-          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            {/* Store */}
-            <div>
-              <FieldLabel>Store</FieldLabel>
-              {isSingleStore && (
-                <LockedField value={assignedStores[0].name} />
-              )}
-              {isMultiStore && (
-                <div style={{ display: "flex", gap: 8 }}>
-                  {assignedStores.map(store => {
-                    const active = storeId === store.id;
-                    return (
-                      <button
-                        key={store.id}
-                        type="button"
-                        onClick={() => setStoreId(store.id)}
-                        style={{
-                          flex: 1, height: 44, borderRadius: 8, border: "none", cursor: "pointer",
-                          background: active ? storeColorFor(store.name) : "#f2f2f2",
-                          color: active ? "#ffffff" : "#6a6a6a",
-                          fontSize: 15, fontWeight: active ? 600 : 500,
-                          transition: "background 160ms, color 160ms",
-                          fontFamily: A.font,
-                        }}
-                        data-testid={`button-store-${store.id}`}
-                      >
-                        {store.name}
-                      </button>
-                    );
-                  })}
+        <section>
+          <p className={HEAD}>Float</p>
+          <div className="grid grid-cols-2 gap-2.5">
+            <Tile label="At the start" value={form.previousFloat} onChange={v => updateForm("previousFloat", v)} testId="input-previousFloat" />
+            <Tile label="Left for tomorrow" value={form.nextFloat} onChange={v => updateForm("nextFloat", v)} testId="input-nextFloat" />
+          </div>
+          <p className={HINT}>At the start is the float carried over from yesterday's close. Left for tomorrow stays in the till.</p>
+        </section>
+
+        <section>
+          <p className={HEAD}>Cash out</p>
+          {cashExpenses.map((row, i) => (
+            <div key={i} className="flex items-start gap-2 border-b border-black/[0.08] py-2.5" data-testid={`cash-expense-row-${i}`}>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="truncate text-[15.5px] font-semibold">{row.supplierName}</span>
+                  <span className="text-[15.5px] font-semibold tabular-nums">{money(row.amount)}</span>
                 </div>
-              )}
-              {!isSingleStore && !isMultiStore && (
-                <LockedField value="No store assigned" />
-              )}
-            </div>
-
-            {/* Date */}
-            <div style={{ width: "100%", minWidth: 0 }}>
-              <FieldLabel>Date</FieldLabel>
-              <input
-                id="date"
-                type="date"
-                value={date}
-                onChange={(e) => setDate(e.target.value)}
-                data-testid="input-date"
-                style={{
-                  display: "block",
-                  width: "100%",
-                  maxWidth: "100%",
-                  boxSizing: "border-box",
-                  height: 44,
-                  padding: "0 12px",
-                  fontSize: 15,
-                  lineHeight: "44px",
-                  border: "1px solid #c1c1c1",
-                  borderRadius: 8,
-                  background: "#ffffff",
-                  color: "#222222",
-                  fontFamily: A.font,
-                  WebkitAppearance: "none",
-                  appearance: "none",
-                }}
-              />
-            </div>
-
-          </div>
-        </SectionCard>
-
-        {/* Sales & Float */}
-        <SectionCard title="Sales & Float" icon={DollarSign} iconColor="#ef4444">
-          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-            <div>
-              <FieldLabel onInfoClick={() => setInfoField("previousFloat")}>Previous Float</FieldLabel>
-              <Input id="previousFloat" type="text" inputMode="decimal" value={form.previousFloat} onChange={(e) => updateForm("previousFloat", e.target.value)} className="h-12 text-base" data-testid="input-previousFloat" />
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
-              <div>
-                <FieldLabel onInfoClick={() => setInfoField("salesTotal")}>Sales Total</FieldLabel>
-                <Input id="salesTotal" type="text" inputMode="decimal" value={form.salesTotal} onChange={(e) => updateForm("salesTotal", e.target.value)} className="h-12 text-base" data-testid="input-salesTotal" />
+                {row.memo && <p className="text-[13px] text-[#6a6a6a]">{row.memo}</p>}
+                <p className="text-[12px] text-[#6a6a6a] tabular-nums">GST estimate {money(row.gstEstimate)} ({row.defaultGstRate}%)</p>
               </div>
-              <div>
-                <FieldLabel onInfoClick={() => setInfoField("cashSales")}>Cash Sales</FieldLabel>
-                <Input id="cashSales" type="text" inputMode="decimal" value={form.cashSales} onChange={(e) => updateForm("cashSales", e.target.value)} className="h-12 text-base" data-testid="input-cashSales" />
-              </div>
+              <button type="button" onClick={() => removeCashExpense(i)} aria-label="Remove" data-testid={`button-remove-cash-expense-${i}`}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#6a6a6a]"><Trash2 className="h-4 w-4" /></button>
             </div>
-            <div>
-              <FieldLabel onInfoClick={() => setInfoField("nextFloat")}>Next Float</FieldLabel>
-              <Input id="nextFloat" type="text" inputMode="decimal" value={form.nextFloat} onChange={(e) => updateForm("nextFloat", e.target.value)} className="h-12 text-base" data-testid="input-nextFloat" />
-            </div>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
-              <div>
-                <FieldLabel>UberEats</FieldLabel>
-                <Input id="ubereats" type="text" inputMode="decimal" value={form.ubereatsAmount} onChange={(e) => updateForm("ubereatsAmount", e.target.value)} className="h-12 text-base" data-testid="input-ubereats" />
-              </div>
-              <div>
-                <FieldLabel>DoorDash</FieldLabel>
-                <Input id="doordash" type="text" inputMode="decimal" value={form.doordashAmount} onChange={(e) => updateForm("doordashAmount", e.target.value)} className="h-12 text-base" data-testid="input-doordash" />
-              </div>
-            </div>
-          </div>
-        </SectionCard>
-
-        {/* Cash Expenses — §7 Wave 1 */}
-        <SectionCard title="Cash Expenses" icon={Receipt} iconColor="#460479">
-          <p style={{ fontSize: 12, color: "#6a6a6a", marginTop: -8, marginBottom: 14, lineHeight: 1.5 }}>
-            Items you bought today using cash from the till. The owner reviews these for GST.
-          </p>
-
-          {/* Existing rows */}
+          ))}
           {cashExpenses.length > 0 && (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8, marginBottom: 16 }}>
-              {cashExpenses.map((row, i) => {
-                const isOther = row.supplierName === OTHER_UNKNOWN_NAME;
-                return (
-                  <div
-                    key={i}
-                    style={{
-                      display: "flex",
-                      alignItems: "flex-start",
-                      gap: 10,
-                      padding: "10px 12px",
-                      background: isOther ? "rgba(245,158,11,0.08)" : "#f7f7f7",
-                      border: isOther ? "1px solid rgba(245,158,11,0.4)" : "1px solid transparent",
-                      borderRadius: 10,
-                    }}
-                    data-testid={`cash-expense-row-${i}`}
-                  >
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
-                        <span style={{ fontSize: 14, fontWeight: 600, color: "#222222", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                          {row.supplierName}
-                        </span>
-                        <span style={{ fontSize: 15, fontWeight: 700, color: "#222222", fontVariantNumeric: "tabular-nums" }}>
-                          ${row.amount.toFixed(2)}
-                        </span>
-                      </div>
-                      {row.memo && (
-                        <p style={{ fontSize: 12, color: "#6a6a6a", marginTop: 2, lineHeight: 1.4 }}>
-                          {row.memo}
-                        </p>
-                      )}
-                      <p style={{ fontSize: 11, color: "#6a6a6a", marginTop: 4, fontVariantNumeric: "tabular-nums" }}>
-                        GST estimate: ${row.gstEstimate.toFixed(2)} ({row.defaultGstRate}%)
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => removeCashExpense(i)}
-                      aria-label="Remove"
-                      data-testid={`button-remove-cash-expense-${i}`}
-                      style={{ flexShrink: 0, width: 32, height: 32, borderRadius: 8, border: "none", background: "transparent", cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center" }}
-                    >
-                      <Trash2 style={{ width: 16, height: 16, color: "#6a6a6a" }} />
-                    </button>
-                  </div>
-                );
-              })}
-              <div style={{ marginTop: 4, padding: "8px 12px", background: "#f2f2f2", borderRadius: 8, display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-                <span style={{ fontSize: 13, color: "#6a6a6a" }}>{cashExpenses.length} item{cashExpenses.length === 1 ? "" : "s"} • GST ~${cashExpenseGstTotal.toFixed(2)}</span>
-                <span style={{ fontSize: 16, fontWeight: 700, color: "#222222", fontVariantNumeric: "tabular-nums" }}>${cashExpenseTotal.toFixed(2)}</span>
-              </div>
-            </div>
+            <p className="flex justify-between py-2.5 text-[14px] text-[#555555]">
+              <span>{cashExpenses.length} item{cashExpenses.length === 1 ? "" : "s"} · GST about {money(cashExpenseGstTotal)}</span>
+              <b className="text-[15.5px] font-semibold text-[#222222] tabular-nums">{money(cashExpenseTotal)}</b>
+            </p>
           )}
 
-          {/* Draft entry */}
-          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-            <div>
-              <FieldLabel>Supplier</FieldLabel>
+          {!adding ? (
+            <button type="button" onClick={() => setAdding(true)} data-testid="button-open-cash-expense"
+              className="flex w-full items-center gap-3 border-b border-black/[0.08] py-3 text-left text-[16px] font-semibold">
+              <Plus className="h-5 w-5" />Add something paid in cash
+            </button>
+          ) : (
+            <div className="mt-1 flex flex-col gap-3 rounded-2xl bg-[#f5f5f5] p-3.5">
               <Popover open={supplierPickerOpen} onOpenChange={setSupplierPickerOpen}>
                 <PopoverTrigger asChild>
-                  <button
-                    type="button"
-                    role="combobox"
-                    aria-expanded={supplierPickerOpen}
-                    data-testid="button-cash-expense-supplier"
-                    style={{
-                      width: "100%",
-                      height: 44,
-                      padding: "0 12px",
-                      borderRadius: 8,
-                      border: "1px solid #c1c1c1",
-                      background: "#ffffff",
-                      color: draftSupplier ? "#222222" : "#9a9a9a",
-                      fontSize: 15,
-                      fontFamily: A.font,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      cursor: "pointer",
-                      textAlign: "left",
-                    }}
-                  >
-                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                      {draftSupplier ? draftSupplier.name : "Choose a supplier…"}
-                    </span>
-                    <ChevronsUpDown style={{ width: 14, height: 14, color: "#6a6a6a", flexShrink: 0 }} />
-                  </button>
+                  <Button type="button" variant="outline" role="combobox" aria-expanded={supplierPickerOpen} data-testid="button-cash-expense-supplier"
+                    className={`h-11 w-full justify-between bg-white px-3 text-[15px] font-normal ${draftSupplier ? "" : "text-[#9a9a9a]"}`}>
+                    <span className="truncate">{draftSupplier ? draftSupplier.name : "Choose a supplier…"}</span>
+                    <ChevronsUpDown className="h-4 w-4 shrink-0 text-[#6a6a6a]" />
+                  </Button>
                 </PopoverTrigger>
                 <PopoverContent className="p-0" style={{ width: "var(--radix-popover-trigger-width)" }}>
                   <Command>
@@ -687,22 +412,10 @@ export function MobileDailyClose() {
                         {sortedSuppliers.map(s => {
                           const isOther = s.name === OTHER_UNKNOWN_NAME;
                           return (
-                            <CommandItem
-                              key={s.id}
-                              value={s.name}
-                              onSelect={() => {
-                                setDraftSupplierId(s.id);
-                                setSupplierPickerOpen(false);
-                              }}
-                              data-testid={`option-cash-expense-supplier-${s.id}`}
-                            >
-                              <Check
-                                className={`mr-2 h-4 w-4 ${draftSupplierId === s.id ? "opacity-100" : "opacity-0"}`}
-                              />
-                              <span style={{ fontWeight: isOther ? 600 : 400 }}>{s.name}</span>
-                              {isOther && (
-                                <span style={{ marginLeft: "auto", fontSize: 11, color: "#b45309" }}>requires note</span>
-                              )}
+                            <CommandItem key={s.id} value={s.name} onSelect={() => { setDraftSupplierId(s.id); setSupplierPickerOpen(false); }} data-testid={`option-cash-expense-supplier-${s.id}`}>
+                              <Check className={`mr-2 h-4 w-4 ${draftSupplierId === s.id ? "opacity-100" : "opacity-0"}`} />
+                              <span className={isOther ? "font-semibold" : ""}>{s.name}</span>
+                              {isOther && <span className="ml-auto text-[11px] text-amber-700">needs a note</span>}
                             </CommandItem>
                           );
                         })}
@@ -711,268 +424,77 @@ export function MobileDailyClose() {
                   </Command>
                 </PopoverContent>
               </Popover>
-            </div>
-
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12 }}>
-              <div>
-                <FieldLabel>Amount (AUD)</FieldLabel>
-                <Input
-                  id="cashExpenseAmount"
-                  type="text"
-                  inputMode="decimal"
-                  value={draftAmount}
-                  onChange={(e) => setDraftAmount(e.target.value)}
-                  placeholder="0.00"
-                  className="h-11 text-base"
-                  data-testid="input-cash-expense-amount"
-                />
-              </div>
-              <div>
-                <FieldLabel>GST estimate</FieldLabel>
-                <div style={{ height: 44, display: "flex", alignItems: "center", padding: "0 12px", borderRadius: 8, background: "#f2f2f2", color: "#6a6a6a", fontSize: 14, fontVariantNumeric: "tabular-nums" }}>
-                  {draftSupplier && draftAmountNum > 0
-                    ? `$${draftGstEstimate.toFixed(2)} (${draftSupplier.defaultGstRate}%)`
-                    : "—"}
+              <div className="grid grid-cols-2 gap-2.5">
+                <Input id="cashExpenseAmount" type="text" inputMode="decimal" value={draftAmount} onChange={(e) => setDraftAmount(e.target.value)} placeholder="Amount $" aria-label="Amount" className="h-11 bg-white text-base" data-testid="input-cash-expense-amount" />
+                <div className="flex h-11 items-center rounded-md px-1 text-[13.5px] text-[#6a6a6a] tabular-nums">
+                  {draftSupplier && draftAmountNum > 0 ? `GST estimate ${money(draftGstEstimate)} (${draftSupplier.defaultGstRate}%)` : "GST estimate —"}
                 </div>
               </div>
-            </div>
-
-            <div>
-              <FieldLabel>
-                {draftIsOther ? "Memo (required for Other)" : "Memo (optional)"}
-              </FieldLabel>
-              <Input
-                id="cashExpenseMemo"
-                type="text"
-                value={draftMemo}
-                onChange={(e) => setDraftMemo(e.target.value)}
-                placeholder={draftIsOther ? "Where & what did you buy?" : "Short note (optional)"}
-                className="h-11 text-base"
-                data-testid="input-cash-expense-memo"
-              />
-              {draftIsOther && memoTrimmed.length > 0 && memoTrimmed.length < 3 && (
-                <p style={{ fontSize: 11, color: "#b45309", marginTop: 4 }}>
-                  At least 3 characters required.
-                </p>
-              )}
-            </div>
-
-            <button
-              type="button"
-              onClick={addCashExpense}
-              disabled={!canAddCashExpense}
-              data-testid="button-add-cash-expense"
-              style={{
-                height: 44,
-                borderRadius: 8,
-                border: "none",
-                background: canAddCashExpense ? "#222222" : "#f2f2f2",
-                color: canAddCashExpense ? "#ffffff" : "#9a9a9a",
-                fontSize: 14,
-                fontWeight: 500,
-                cursor: canAddCashExpense ? "pointer" : "default",
-                fontFamily: A.font,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 6,
-                transition: "background 160ms, color 160ms",
-              }}
-            >
-              <Plus style={{ width: 16, height: 16 }} />
-              Add cash expense
-            </button>
-          </div>
-        </SectionCard>
-
-        {/* Note Count */}
-        <SectionCard title="Note Count — Credit Amount" icon={Banknote} iconColor="#92174d">
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(5, 1fr)", gap: 8 }}>
-            {NOTE_DENOMS.map(d => (
-              <div key={d.key} style={{ textAlign: "center" }}>
-                <p style={{ fontSize: 12, fontWeight: 600, color: "#222222", marginBottom: 6 }}>{d.label}</p>
-                <Input
-                  type="tel"
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  value={notes[d.key] || ""}
-                  onChange={(e) => updateNote(d.key, e.target.value.replace(/\D/g, ""))}
-                  className="h-14 text-center text-lg font-bold"
-                  data-testid={`input-${d.key}`}
-                />
-                {notes[d.key] > 0 && (
-                  <p style={{ fontSize: 10, color: "#6a6a6a", marginTop: 4, fontVariantNumeric: "tabular-nums" }}>
-                    ${(notes[d.key] * d.value).toFixed(0)}
-                  </p>
-                )}
+              <div>
+                <Input id="cashExpenseMemo" type="text" value={draftMemo} onChange={(e) => setDraftMemo(e.target.value)} aria-label="Note"
+                  placeholder={draftIsOther ? "Where and what did you buy? (needed for Other)" : "Short note (optional)"} className="h-11 bg-white text-base" data-testid="input-cash-expense-memo" />
+                {draftIsOther && memoTrimmed.length > 0 && memoTrimmed.length < 3 && <p className="mt-1 text-[12px] text-amber-700">At least 3 characters.</p>}
               </div>
+              <div className="flex gap-2">
+                <button type="button" className="h-11 flex-1 rounded-full text-[15px] font-medium text-[#555555]" onClick={() => setAdding(false)} data-testid="button-cancel-cash-expense">Cancel</button>
+                <button type="button" className="h-11 flex-1 rounded-full bg-[#222222] text-[15px] font-semibold text-white disabled:bg-[#e4e4e4] disabled:text-[#9a9a9a]" onClick={addCashExpense} disabled={!canAddCashExpense} data-testid="button-add-cash-expense">Add</button>
+              </div>
+            </div>
+          )}
+          <p className={HINT}>Things bought today with cash from the till. The owner checks these for GST.</p>
+        </section>
+
+        <section>
+          <p className={HEAD}>Count the notes</p>
+          <div className="grid grid-cols-5 gap-2">
+            {NOTE_DENOMS.map(d => (
+              <label key={d.key} className="block rounded-2xl bg-[#f5f5f5] pb-1.5 pt-2 text-center">
+                <span className="block text-[13px] text-[#555555]">{d.label}</span>
+                <Input type="tel" inputMode="numeric" pattern="[0-9]*" value={notes[d.key] || ""} placeholder="0" onChange={(e) => updateNote(d.key, e.target.value.replace(/\D/g, ""))} data-testid={`input-${d.key}`}
+                  className="h-9 border-0 bg-transparent px-0 text-center text-[20px] font-bold tabular-nums shadow-none placeholder:text-[#b0b0b0] focus-visible:ring-0 focus-visible:ring-offset-0" />
+              </label>
             ))}
           </div>
-          {/* Counted Total — switches from muted/wallet (empty) to bold Rausch
-              + check-icon (populated). The colour change confirms that the
-              user's note count has registered, instead of the same grey row
-              regardless of state. */}
-          <div
-            style={{
-              marginTop: 16,
-              padding: "12px 16px",
-              background: totalCounted > 0 ? "rgba(239,68,68,0.08)" : "#f2f2f2",
-              border: totalCounted > 0 ? "1px solid rgba(239,68,68,0.25)" : "1px solid transparent",
-              borderRadius: 10,
-              display: "flex",
-              justifyContent: "space-between",
-              alignItems: "center",
-              transition: "background 200ms, border-color 200ms",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-              {totalCounted > 0 ? (
-                <CheckCircle2 style={{ width: 16, height: 16, color: "#ef4444" }} strokeWidth={2.4} />
-              ) : (
-                <Wallet style={{ width: 16, height: 16, color: "#9a9a9a" }} strokeWidth={2} />
-              )}
-              <span style={{ fontSize: 14, color: totalCounted > 0 ? "#c13515" : "#6a6a6a", fontWeight: totalCounted > 0 ? 600 : 400 }}>
-                Counted Total
-              </span>
-            </div>
-            <span
-              style={{
-                fontSize: 22,
-                fontWeight: 700,
-                color: totalCounted > 0 ? "#ef4444" : "#9a9a9a",
-                letterSpacing: "-0.44px",
-                transition: "color 200ms",
-              }}
-              data-testid="text-counted-total"
-            >
-              ${totalCounted.toFixed(2)}
-            </span>
-          </div>
-        </SectionCard>
 
-        {/* Reconciliation */}
-        <SectionCard title="Reconciliation" icon={Scale} iconColor="#428bff">
-          <div style={{ background: "#f2f2f2", borderRadius: 8, padding: 16, display: "flex", flexDirection: "column", gap: 12 }}>
-            <div>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 6 }}>
-                <span style={{ fontSize: 14, fontWeight: 600, color: "#222222" }}>Expected Cash</span>
-                <span style={{ fontSize: 22, fontWeight: 700, color: "#222222", letterSpacing: "-0.44px" }} data-testid="text-expected-credit">${expectedCredit.toFixed(2)}</span>
-              </div>
-              <p style={{ fontSize: 11, color: "#6a6a6a" }}>Prev Float + Cash Sales − Cash Expenses − Next Float</p>
-              <p style={{ fontSize: 11, color: "#6a6a6a", fontFamily: "monospace", marginTop: 2 }}>
-                ${num(form.previousFloat).toFixed(2)} + ${num(form.cashSales).toFixed(2)} − ${cashExpenseTotal.toFixed(2)} − ${num(form.nextFloat).toFixed(2)}
-              </p>
-            </div>
-            <div style={{ borderTop: "1px solid #c1c1c1", paddingTop: 12 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 4 }}>
-                <span style={{ fontSize: 14, fontWeight: 600, color: "#222222" }}>Difference</span>
-                <span
-                  style={{ fontSize: 22, fontWeight: 700, letterSpacing: "-0.44px", color: differenceAmount > 0.005 ? "#ef4444" : differenceAmount < -0.005 ? "#222222" : "#6a6a6a" }}
-                  data-testid="text-difference"
-                >
-                  {differenceAmount > 0.005 ? `-$${differenceAmount.toFixed(2)}` : differenceAmount < -0.005 ? `+$${Math.abs(differenceAmount).toFixed(2)}` : `$${differenceAmount.toFixed(2)}`}
-                  {differenceAmount > 0.005 && <span style={{ fontSize: 11, marginLeft: 4 }}>(Shortage)</span>}
-                  {differenceAmount < -0.005 && <span style={{ fontSize: 11, marginLeft: 4 }}>(Overage)</span>}
-                </span>
-              </div>
-              <p style={{ fontSize: 11, color: "#6a6a6a" }}>Expected Cash − Counted Total</p>
-              {differenceAmount > 20.005 ? (
-                <div
-                  style={{
-                    marginTop: 10,
-                    padding: "12px 14px",
-                    background: "rgba(239,68,68,0.08)",
-                    border: "1px solid rgba(239,68,68,0.4)",
-                    borderRadius: 8,
-                    display: "flex",
-                    gap: 10,
-                    color: "#c13515",
-                    fontSize: 13,
-                    lineHeight: 1.45,
-                  }}
-                  data-testid="warning-shortage-major"
-                >
-                  <AlertTriangle style={{ width: 18, height: 18, flexShrink: 0, marginTop: 1 }} />
-                  <span>
-                    <b>Report to your manager immediately.</b> This difference is recorded in your close, and you may be asked to verify it during reconciliation.
-                  </span>
-                </div>
-              ) : differenceAmount > 0.005 ? (
-                <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 8, color: "#ef4444", fontSize: 13 }}>
-                  <AlertTriangle style={{ width: 14, height: 14 }} />
-                  <span>Cash shortage detected</span>
-                </div>
-              ) : null}
-            </div>
+          <div className="mt-3 flex items-baseline justify-between border-b border-black/[0.08] py-2.5 text-[16px]">
+            <span>Should be in the envelope</span>
+            <span className="tabular-nums" data-testid="text-expected-credit">{money(expectedCredit)}</span>
           </div>
-        </SectionCard>
+          <div className="flex items-baseline justify-between py-2.5 text-[16px] font-semibold">
+            <span>Counted cash</span>
+            <span className="tabular-nums" data-testid="text-counted-total">{money(totalCounted)}</span>
+          </div>
+          <div className={`mt-1 flex items-center justify-between rounded-[20px] px-5 py-4 ${state === "short" ? "bg-red-50 text-red-700" : state === "over" ? "bg-green-50 text-green-700" : "bg-[#f5f5f5]"}`} data-testid="text-difference">
+            <span className="text-[15px] font-semibold">{state === "short" ? "Short" : state === "over" ? "Over" : "Cash right"}</span>
+            <span className="text-[26px] font-bold tracking-[-0.4px] tabular-nums">{money(Math.abs(differenceAmount))}</span>
+          </div>
+          <p className={HINT}>Should be in the envelope = float at the start + cash sales − cash out − float left for tomorrow.</p>
+          {differenceAmount > 20.005 && (
+            <div className="mt-3 flex gap-2.5 rounded-2xl border border-red-300 bg-red-50 px-3.5 py-3 text-[13.5px] leading-snug text-red-700" data-testid="warning-shortage-major">
+              <AlertTriangle className="mt-0.5 h-[18px] w-[18px] shrink-0" />
+              <span><b>Report to your manager immediately.</b> This difference is recorded in your close, and you may be asked to verify it.</span>
+            </div>
+          )}
+        </section>
 
-        {/* Notes */}
-        <SectionCard>
-          {/* Envelope instruction */}
-          <div style={{ background: "#f2f2f2", borderRadius: 8, padding: "10px 14px", marginBottom: 16 }}>
-            <p style={{ fontSize: 13, color: "#6a6a6a", lineHeight: 1.5 }}>
-              On the envelope, write only the date — nothing else is needed.
-            </p>
-          </div>
-          <FieldLabel>Notes</FieldLabel>
-          <Textarea
-            id="notes"
-            value={form.notes}
-            onChange={(e) => setForm({ ...form, notes: e.target.value })}
-            placeholder="Any additional notes..."
-            className="text-base"
-            data-testid="input-notes"
-          />
-        </SectionCard>
+        <section>
+          <p className={HEAD}>Note for the manager</p>
+          <Textarea id="notes" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Anything to add (optional)" className="text-base" data-testid="input-notes" />
+          <p className={HINT}>On the envelope, write only the date — nothing else is needed.</p>
+        </section>
       </div>
 
-      {/* Field info bottom sheet */}
-      <Sheet open={infoField !== null} onOpenChange={(open) => !open && setInfoField(null)}>
-        <SheetContent side="bottom" className="rounded-t-3xl">
-          {infoField && INFO_TEXT[infoField] && (
-            <SheetHeader>
-              <SheetTitle>{INFO_TEXT[infoField].title}</SheetTitle>
-              <SheetDescription>{INFO_TEXT[infoField].body}</SheetDescription>
-            </SheetHeader>
-          )}
-        </SheetContent>
-      </Sheet>
-
-      {/* Fixed submit bar
-          iOS Safari has a known bug where `position: fixed` with `backdrop-filter`
-          becomes a containing block for itself and starts following scroll instead
-          of the viewport. Solid background + explicit zIndex avoids the trap. */}
-      <div style={{
-        position: "fixed", bottom: 0, left: 0, right: 0, padding: 16,
-        background: "#ffffff",
-        borderTop: "1px solid #c1c1c1",
-        paddingBottom: "calc(16px + env(safe-area-inset-bottom))",
-        zIndex: 50,
-      }}>
-        <button
-          type="button"
-          onClick={() => submitMutation.mutate()}
-          disabled={!canSubmit}
-          style={{
-            width: "100%", height: 56, display: "flex", alignItems: "center", justifyContent: "center", gap: 8,
-            // Rausch Red on a primary CTA is the canonical brand usage
-            // (DESIGN.md §2: "Rausch Red — primary CTA, brand accent").
-            // Disabled state keeps the warm light-surface treatment.
-            background: canSubmit ? "#ef4444" : "#f2f2f2",
-            color: canSubmit ? "#ffffff" : "#9a9a9a",
-            border: "none", borderRadius: 8, fontSize: 16, fontWeight: 600,
-            cursor: canSubmit ? "pointer" : "default",
-            fontFamily: A.font,
-            transition: "background 160ms, color 160ms, box-shadow 160ms",
-            boxShadow: canSubmit ? "rgba(239,68,68,0.25) 0px 6px 14px" : "none",
-          }}
-          data-testid="button-submit"
-        >
-          {submitMutation.isPending
-            ? <Loader2 style={{ width: 20, height: 20 }} className="animate-spin" />
-            : <Wallet style={{ width: 20, height: 20 }} />}
-          Submit Daily Close
+      {/* Fixed send bar. Solid background: iOS Safari mis-places a fixed bar that has a backdrop blur. */}
+      <div className="fixed inset-x-0 bottom-0 z-50 border-t border-black/[0.08] bg-white px-4 pt-3" style={{ paddingBottom: "calc(12px + env(safe-area-inset-bottom))" }}>
+        {!canSubmit && !submitMutation.isPending && (
+          <p className="mb-2 text-center text-[12.5px] text-[#6a6a6a]" data-testid="text-submit-hint">
+            {!storeId ? "Choose the store first." : "Fill in POS sales, the cash part and both floats (type 0 if none)."}
+          </p>
+        )}
+        <button type="button" onClick={() => submitMutation.mutate()} disabled={!canSubmit} data-testid="button-submit"
+          className="flex h-14 w-full items-center justify-center rounded-full bg-[#ef4444] text-[17px] font-semibold text-white transition-transform active:scale-[0.98] disabled:bg-[#f2f2f2] disabled:text-[#9a9a9a]">
+          {submitMutation.isPending && <Loader2 className="mr-2 h-5 w-5 animate-spin" />}
+          Send daily close
         </button>
       </div>
     </MobileLayout>
