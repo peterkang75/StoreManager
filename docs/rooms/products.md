@@ -109,3 +109,10 @@
 - 자리를 옮긴 것: GST 미확인 표시(목록의 *) → 상품 창 가격 아래 주황 글; 크기 'auto' 표시 → 상품 창 Name and details의 크기 칸 아래; 묶음·브랜드·코드·직접 등록 표시 → 상품 창(PC 넓은 화면은 목록에 공급처 이름·코드 열).
 - 같이 고쳐진 옛 문제: 가격 비교에서 연 상품이 목록 필터에 없으면 빈 칸으로 열려 저장 시 값이 지워질 수 있던 것(이제 누른 줄의 자료로 연다).
 - 남은 작은 것: 로딩 0.3초 동안 매장 칩이 빈칸; 휴대폰 가격 기록 표 머리글 줄바꿈; 그래프가 계단처럼 보임(실제 자료). 자료 이상(종이컵류 크기가 ml로 읽혀 $87/100ml, $0.00 상품, 900% 변화)은 `data/order-screen-check/products-new-check.md` 끝에 있음 — 화면 문제가 아니라 크기·가격 자료 문제.
+
+## 2026-12-07 Products 사진: 나갈 길 없는 사진 보기 + 사진 바꾸기 (6123db8)
+- 원인: 새 디자인의 상품 창에서 사진을 `<a href=사진주소 target="_blank">`로 감쌌다. 홈 화면 앱(주소창 없음)에서는 사진만 뜨고 돌아올 방법이 없다. 주문 화면(`Ordering.tsx`)은 처음부터 `Dialog`로 열어 같은 함정이 없다. 다른 곳에서 상품 사진을 크게 여는 데는 없다.
+- 고친 것(`Products.tsx`만): `PhotoView`(앱의 Dialog), `useBackCloses`(휴대폰 뒤로 가기·옆으로 밀기가 맨 위 창부터 닫음 — 사진 창과 상품 창 모두에 적용; `history.state.crewOverlay` 단계로 겹친 창 구분, 공용 머리의 `crewDepth`와 함께 동작), 이름 아래 Change photo / Add photo(숨은 파일 입력 → `POST /api/ordering/:storeId/photo`, productId + file).
+- `shrinkPhoto`는 Ordering.tsx 것을 복사했다(내보내지 않은 함수이고 그 파일은 지금 주문 화면 방 것). 그 방이 한가해지면 한 파일로 합칠 것.
+- 사진 지우기 없음: 서버에 `setPhoto(productId, url)`만 있고 비우는 길이 없다.
+- 확인(Aside, 390·1440 폭, 읽기만): 닫기 네 가지, 뒤로 가기 두 단계, Done 뒤 헛걸음 없음. `data/order-screen-check/products-photo-*`. 안 한 것: 실제 올리기(운영 사진이 바뀜), 진짜 iPhone 홈 화면 앱.
