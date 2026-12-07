@@ -439,6 +439,14 @@
     - 직원 /m/daily-close: 한 화면 — Sales today(POS sales, of that cash, Uber Eats, DoorDash) · Float · Cash out(+ Add something paid in cash → 공급처, 금액, GST 추정, 메모) · Count the notes · Should be in the envelope / Counted cash / 차액 · Send daily close. 검증은 그대로(필수 4칸은 0도 직접 입력, Other는 메모 3자 이상, $20 넘게 모자라면 매니저 보고 경고). 도움말은 한 줄 안내로.
     - 한계: 같은 날 두 번 보내면 Cash out 줄도 두 번 저장됐을 수 있다(목록에 겹쳐 보임, 합계 계산과는 무관 — 건드리지 않음). 나중 것이 앞의 것보다 빠진 값이 있을 수 있다(예: Sandwich 6-8 재입력에 Uber Eats $87.70 없음).
 
+75. **아이폰 홈 화면 앱에서 머리 줄이 흐리게 보이는 문제** (12-07, 사장님 아이폰 사진). 원인은 우리 화면이 아니라 iOS 26: 홈 화면 앱의 맨 위 약 40pt에 시스템이 흐림("scroll edge effect")을 덧씌운다. 우리 코드에는 그 자리에 흐림·그라데이션이 없음(확인). 예전 머리 줄에서도 같았던 이유.
+    - 알려진 규칙(다른 개발자들의 보고, Apple 공식 문서 없음): 맨 위 가장자리에 **고정(fixed/sticky)·불투명·거의 전체 폭·10px 넘는 상자**가 있으면 WebKit이 흐림을 뺀다. 그냥 flex 자식인 머리 줄은 해당 안 됨. status-bar-style "default"만으로는 안 고쳐짐(우리도 default였음).
+    - 고침 A(기본): index.html 맨 위의 `.ios-edge-strip`(설치된 아이폰 앱에서만, 흰색, 고정, 높이 max(안전 영역, 12px), 누름 통과) + 머리 줄을 sticky로. 실제 아이폰에서 고쳐졌다는 사례가 있는 방법(planestro #574). 반대 보고도 있음.
+    - 고침 B(대비): A + 머리 줄 내용을 흐림 구역 아래로 40px 내림(위에 빈 띠가 생김).
+    - 사장님이 직접 비교: 직원 포털 Settings 맨 아래 "Top bar test (temporary)"(사장님·관리자만) → /header-test 에서 A / B / Off. 선택은 그 휴대폰에만 저장(localStorage `crew_hdr`). **하나로 정해지면 이 화면·링크·안 쓰는 쪽을 지울 것.**
+    - 아이콘을 다시 추가할 필요 없음(status-bar 메타는 안 바꿈). 앱을 완전히 껐다 켜면 새 화면을 받는다.
+    - 같이: 관리자 휴대폰에서 줄 아래 겹치던 큰 제목 숨김(Products, Automation Rules, Triage Inbox), 메뉴 버튼에 화면 낭독용 이름 "Open the admin menu".
+
 ## 진행 중 · 미결
 - Yangzi 문자 번호 임시 변경은 끝남 (12-03 저녁): 사장님 시험 두 번(6:09, 6:22) 뒤 원래 번호(끝 373)로 되돌렸고, 시험 주문은 사본(`data/deleted-test-orders-2026-12-03*.json`)을 뜬 뒤 지움. 지금 Sushi 최근 주문은 Nippon 537641 하나.
 - **거래처 답장이 갈 곳** — 사장님 결정 대기. 지금은 보내는 메일함으로 감(Reply-To 설정 안 함). 문자 답장은 Crew가 못 읽음.

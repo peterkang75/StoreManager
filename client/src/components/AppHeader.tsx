@@ -44,7 +44,8 @@ function Inner({ title, sub, onBack, actions, big }: Spec) {
     </>
   );
 }
-const BAR = "z-40 flex shrink-0 items-center gap-2.5 border-b border-black/[0.08] bg-white px-4 pb-2.5 text-[#222222]";
+// sticky even inside a layout that never scrolls it: iOS 26 only leaves the top unblurred under a fixed/sticky opaque box (see index.css)
+const BAR = "sticky top-0 z-40 flex shrink-0 items-center gap-2.5 border-b border-black/[0.08] bg-white px-4 pb-2.5 text-[#222222]";
 const barStyle = { paddingTop: "calc(env(safe-area-inset-top) + 10px)", minHeight: "calc(env(safe-area-inset-top) + 61px)", fontFamily: FONT } as const;
 
 /**

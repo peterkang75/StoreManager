@@ -197,7 +197,7 @@ export function AdminProducts() {
     <AdminLayout title="Products">
       <div className="mx-auto w-full max-w-5xl px-2 pb-16 pt-3 sm:px-5 sm:pt-6" data-testid="page-products">
         <div className="flex items-center justify-between">
-          <h1 className="text-[26px] font-bold tracking-tight text-[#222222]">Products</h1>
+          <h1 className="text-[26px] font-bold tracking-tight text-[#222222] max-md:invisible" /* on a phone the bar already says it; kept in place so the add button stays right */>Products</h1>
           <button type="button" onClick={() => setAdding(true)} aria-label="Add a product" title="Add a product" className="grid h-10 w-10 place-items-center rounded-full bg-[#ef4444] text-white" data-testid="button-product-add"><Plus className="h-5 w-5" strokeWidth={2.2} /></button>
         </div>
         <div className="mt-4 flex rounded-[14px] bg-[#f1f1f1] p-[3px] md:max-w-md" role="tablist">

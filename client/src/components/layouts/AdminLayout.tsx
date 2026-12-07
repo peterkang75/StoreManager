@@ -373,7 +373,7 @@ export function AdminLayout({ children, title }: AdminLayoutProps) {
             // phones: the one bar of the whole site (components/AppHeader.tsx) — back, the page's name, the menu, the bell last.
             // The dashboard is the first admin page: it has a back button only when the visit came from somewhere (the staff portal).
             <HeaderBar title={title ?? "Crew"} onBack={location !== "/admin" || canGoBack() ? () => goBack("/admin") : null}
-              tools={<SidebarTrigger className={HEADER_ROUND} data-testid="button-sidebar-toggle" />}>
+              tools={<SidebarTrigger className={HEADER_ROUND} aria-label="Open the admin menu" title="Menu" data-testid="button-sidebar-toggle" />}>
               {main}
             </HeaderBar>
           ) : (<>

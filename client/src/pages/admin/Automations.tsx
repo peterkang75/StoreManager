@@ -255,7 +255,7 @@ export function AdminAutomations() {
         {/* Header */}
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">Automation Rules</h1>
+            <h1 className="text-2xl font-semibold tracking-tight max-md:hidden">Automation Rules</h1>
             <p className="text-sm text-muted-foreground mt-0.5">
               반복 작업을 자동화하여 원클릭으로 실행합니다
             </p>

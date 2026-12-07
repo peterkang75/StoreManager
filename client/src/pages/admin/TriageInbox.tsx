@@ -685,7 +685,7 @@ export function AdminTriageInbox() {
       <div className="space-y-4">
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div>
-            <h1 className="text-xl font-bold" data-testid="text-page-title">Triage Inbox</h1>
+            <h1 className="text-xl font-bold max-md:hidden" data-testid="text-page-title">Triage Inbox</h1>
             <p className="text-sm text-muted-foreground mt-0.5">
               라우팅 규칙이 없는 발신자에게서 받은 이메일을 검토하고 라우팅 규칙을 설정합니다.
             </p>
