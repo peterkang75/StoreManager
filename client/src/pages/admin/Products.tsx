@@ -320,6 +320,19 @@ function FirstFillPanel() {
   );
 }
 
+const fieldCls = "h-12 rounded-[14px] border-0 bg-[#f2f2f2] px-3.5 text-[16px] text-[#222222] placeholder:text-[#9a9a9a] focus:ring-2 focus:ring-[#222222] focus:ring-offset-0 focus-visible:ring-2 focus-visible:ring-[#222222] focus-visible:ring-offset-0 md:text-[16px]";
+const quietBtn = "flex h-11 w-full items-center justify-center rounded-full bg-[#f1f1f1] text-[15px] font-semibold text-[#222222]";
+/** A field of the product sheet: short label above, optional hint under. */
+function F({ label, hint, className, children }: { label: string; hint?: string; className?: string; children: React.ReactNode }) {
+  return (
+    <label className={`block min-w-0 ${className ?? ""}`}>
+      <span className="mb-1.5 block text-[13px] text-[#6a6a6a]">{label}</span>
+      {children}
+      {hint && <span className="mt-1.5 block text-[12.5px] leading-snug text-[#6a6a6a]">{hint}</span>}
+    </label>
+  );
+}
+
 const chartConfig = { unitPrice: { label: "Price", color: "#ef4444" } } satisfies ChartConfig;
 type Siblings = { groupId: string; groupName: string; pickId: string | null; items: ProductRow[] } | null;
 
@@ -357,7 +370,9 @@ function ProductView({ row, storeId, storeName, onClose }: { row: ProductRow; st
   const box0 = toBox(row.pack);
   const [packQty, setPackQty] = useState(box0?.qty ?? "");
   const [packUnit, setPackUnit] = useState<SizeUnit>(box0?.unit ?? "g");
-  const [price, setPrice] = useState(""); const [date, setDate] = useState(""); const [note, setNote] = useState("");
+  const [price, setPrice] = useState(""); const [note, setNote] = useState("");
+  const [date, setDate] = useState(() => new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Sydney" })); // today, the same day the server uses when none is sent
+  const [addingPrice, setAddingPrice] = useState(false);
   const [busy, setBusy] = useState(false);
   const [allHistory, setAllHistory] = useState(false);
   useBackCloses(onClose);
@@ -424,9 +439,9 @@ function ProductView({ row, storeId, storeName, onClose }: { row: ProductRow; st
 
   return (
     <Sheet open onOpenChange={o => { if (!o && !busy) onClose(); }}>
-      <SheetContent side="right" className="flex w-full flex-col gap-0 overflow-y-auto p-0 sm:max-w-xl" data-testid="sheet-product">
-        <div className="flex-1 px-[22px] pb-6 pt-7">
-          <button type="button" onClick={onClose} className="mb-3.5 flex items-center gap-1 text-[15px] text-[#6a6a6a]" data-testid="button-product-back"><ChevronLeft className="h-[18px] w-[18px]" strokeWidth={2} />Products</button>
+      <SheetContent side="right" className="flex w-full flex-col gap-0 overflow-y-auto overflow-x-hidden p-0 sm:max-w-xl [&>button]:right-3 [&>button]:top-[calc(env(safe-area-inset-top)+14px)] [&>button]:grid [&>button]:h-10 [&>button]:w-10 [&>button]:place-items-center" data-testid="sheet-product">
+        <div className="flex-1 px-[22px] pb-6" style={{ paddingTop: "calc(env(safe-area-inset-top) + 20px)" }}>
+          <button type="button" onClick={onClose} className="-ml-1 mb-2 flex h-10 items-center gap-1 pr-3 text-[15px] text-[#6a6a6a]" data-testid="button-product-back"><ChevronLeft className="h-[18px] w-[18px]" strokeWidth={2} />Products</button>
           <div className="flex items-center gap-3.5">
             <button type="button" className="relative shrink-0" disabled={uploading} aria-label={row.photoUrl ? "Look at the photo" : "Add a photo"} onClick={() => row.photoUrl ? setViewPhoto(true) : photoInput.current?.click()} data-testid="button-product-photo">
               <Pic url={row.photoUrl} big />
@@ -435,7 +450,7 @@ function ProductView({ row, storeId, storeName, onClose }: { row: ProductRow; st
             <div className="min-w-0">
               <SheetTitle className="text-[20px] font-bold tracking-tight text-[#222222]">{shownName(row)}</SheetTitle>
               <SheetDescription className="mt-0.5 text-[14px] text-[#6a6a6a]">{[row.supplierShort, row.pack && `${packText(row.pack)} each`].filter(Boolean).join(" · ")}</SheetDescription>
-              <button type="button" disabled={uploading || !storeId} onClick={() => photoInput.current?.click()} className="mt-1.5 flex items-center gap-1.5 text-[13.5px] font-semibold text-[#222222] underline underline-offset-2 disabled:opacity-50" data-testid="button-product-photo-change">
+              <button type="button" disabled={uploading || !storeId} onClick={() => photoInput.current?.click()} className="flex h-10 items-center gap-1.5 text-[14px] font-semibold text-[#222222] underline underline-offset-2 disabled:opacity-50" data-testid="button-product-photo-change">
                 <Camera className="h-4 w-4" aria-hidden />{uploading ? "Saving the photo…" : row.photoUrl ? "Change photo" : "Add photo"}
               </button>
               <input ref={photoInput} type="file" accept="image/*" className="hidden" data-testid="input-product-photo"
@@ -463,91 +478,96 @@ function ProductView({ row, storeId, storeName, onClose }: { row: ProductRow; st
 
           <Accordion type="multiple" className="mt-1">
             <Fold value="details" title="Name and details" summary={[row.name, row.unit && `unit ${row.unit}`].filter(Boolean).join(" · ")}>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div><Label>Our name (what the shop calls it)</Label><Input value={nickname} onChange={e => setNickname(e.target.value)} placeholder="e.g. Glove Small" /></div>
-                <div><Label>Supplier's name</Label><Input value={name} onChange={e => setName(e.target.value)} /></div>
-                <div><Label>Brand</Label><Input value={brand} onChange={e => setBrand(e.target.value)} placeholder="e.g. Birch & Waite" /></div>
-                <div><Label>Unit</Label><Input value={unit} onChange={e => setUnit(e.target.value)} placeholder="e.g. EA, KG, CTN" /></div>
-                <div className="sm:col-span-2"><Label>Supplier's item code (the order robot finds it by this)</Label><Input value={sku} onChange={e => setSku(e.target.value)} placeholder="e.g. FWASCUTTX1" data-testid="input-product-sku" /></div>
-                <div className="sm:col-span-2">
-                  <Label>Pack size (how much is in 1 {unit || "unit"})</Label>
-                  <div className="flex gap-2">
-                    <Input className="w-28" inputMode="decimal" value={packQty} onChange={e => setPackQty(e.target.value)} placeholder="e.g. 400" data-testid="input-pack-qty" />
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                <F label="Our name" hint="What the shop calls it."><Input className={fieldCls} value={nickname} onChange={e => setNickname(e.target.value)} placeholder="e.g. Glove Small" data-testid="input-product-nickname" /></F>
+                <F label="Supplier's name"><Input className={fieldCls} value={name} onChange={e => setName(e.target.value)} data-testid="input-product-name" /></F>
+                <F label="Brand"><Input className={fieldCls} value={brand} onChange={e => setBrand(e.target.value)} placeholder="e.g. Birch & Waite" /></F>
+                <F label="Unit"><Input className={fieldCls} value={unit} onChange={e => setUnit(e.target.value)} placeholder="e.g. EA, KG, CTN" /></F>
+                <F className="sm:col-span-2" label="Supplier's item code" hint="The order robot finds the item by this code."><Input className={fieldCls} value={sku} onChange={e => setSku(e.target.value)} placeholder="e.g. FWASCUTTX1" data-testid="input-product-sku" /></F>
+                <F className="sm:col-span-2" label={`Pack size (in 1 ${unit || "unit"})`}
+                  hint={row.packAuto ? "Auto: read from the invoice name. Fix it here if it is wrong." : packQty ? "Typed by you. Clear it to go back to the size read from the name." : "The invoice shows no size. Add one to compare by price per 100 g."}>
+                  <span className="flex gap-2">
+                    <Input className={`${fieldCls} min-w-0 flex-1`} inputMode="decimal" value={packQty} onChange={e => setPackQty(e.target.value)} placeholder="e.g. 400" data-testid="input-pack-qty" />
                     <Select value={packUnit} onValueChange={v => setPackUnit(v as SizeUnit)}>
-                      <SelectTrigger className="w-24"><SelectValue /></SelectTrigger>
+                      <SelectTrigger className={`${fieldCls} w-28 shrink-0`} aria-label="Pack size unit"><SelectValue /></SelectTrigger>
                       <SelectContent>{SIZE_UNITS.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent>
                     </Select>
-                  </div>
-                  <p className="mt-1 text-[12px] text-[#6a6a6a]" data-testid="text-pack-hint">
-                    {row.packAuto ? "Auto: read from the invoice name. Fix it here if it is wrong." : packQty ? "Typed by you. Clear it to go back to the size read from the name." : "The invoice shows no size. Add one to compare by price per 100 g."}
-                  </p>
-                </div>
+                  </span>
+                </F>
               </div>
-              {row.source === "manual" && <p className="text-[12px] text-[#6a6a6a]">Added by hand.</p>}
+              {row.source === "manual" && <p className="text-[12.5px] text-[#6a6a6a]">Added by hand.</p>}
             </Fold>
 
             <Fold value="staff" title="How staff order it" summary={row.conv.staffPer ? `In ${row.conv.staffUnit || "staff units"} · 1 ${supplierUnit} = ${row.conv.staffPer} ${row.conv.staffUnit ?? ""}`.trim() : "Same unit as the invoice"}>
-              <p className="text-[13px] text-[#6a6a6a]">Only when staff count it in a different unit from the supplier (for example salmon: counted in fillets, ordered in fish, billed by kg). Leave empty to order in the invoice unit.</p>
-              <div className="grid grid-cols-2 gap-2">
-                <div><Label className="text-xs">Staff unit</Label><Input value={staffUnit} onChange={e => setStaffUnit(e.target.value)} placeholder="Fillet" data-testid="input-staff-unit" /></div>
-                <div><Label className="text-xs">Staff units in 1 supplier unit</Label><Input value={staffPer} onChange={e => setStaffPer(e.target.value)} inputMode="decimal" placeholder="2" data-testid="input-staff-per" /></div>
-                <div><Label className="text-xs">Supplier unit</Label><Input value={orderUnit} onChange={e => setOrderUnit(e.target.value)} placeholder="Fish" data-testid="input-order-unit" /></div>
-                <div><Label className="text-xs">Average kg of 1 supplier unit</Label><Input value={unitKg} onChange={e => setUnitKg(e.target.value)} inputMode="decimal" placeholder="4.5" disabled={!weighed} data-testid="input-unit-kg" /></div>
+              <p className="text-[13px] leading-snug text-[#6a6a6a]">Only when staff count it differently from the supplier. Leave empty to order in the invoice unit.</p>
+              <div className="grid grid-cols-2 gap-3">
+                <F label="Staff order in"><Input className={fieldCls} value={staffUnit} onChange={e => setStaffUnit(e.target.value)} placeholder="Fillet" data-testid="input-staff-unit" /></F>
+                <F label="Supplier sells in"><Input className={fieldCls} value={orderUnit} onChange={e => setOrderUnit(e.target.value)} placeholder="Fish" data-testid="input-order-unit" /></F>
               </div>
-              <label className="flex items-center gap-2 text-sm"><Checkbox checked={weighed} onCheckedChange={v => setWeighed(v === true)} data-testid="checkbox-weighed" />The invoice bills it by weight (kg)</label>
+              <div className="flex items-center gap-2.5 text-[16px] text-[#222222]">
+                <span className="min-w-0 truncate">1 {orderUnit.trim() || "supplier unit"} =</span>
+                <Input className={`${fieldCls} w-24 shrink-0 text-center`} value={staffPer} onChange={e => setStaffPer(e.target.value)} inputMode="decimal" placeholder="2" aria-label={`How many ${staffUnit.trim() || "staff units"} in 1 ${orderUnit.trim() || "supplier unit"}`} data-testid="input-staff-per" />
+                <span className="min-w-0 truncate">{staffUnit.trim() || "staff units"}</span>
+              </div>
+              <label className="flex min-h-11 items-center gap-3 text-[15px] text-[#222222]"><Checkbox className="h-5 w-5" checked={weighed} onCheckedChange={v => setWeighed(v === true)} data-testid="checkbox-weighed" />Billed by weight (kg)</label>
+              {(weighed || unitKg.trim() !== "") && (
+                <F label={`Average weight of 1 ${orderUnit.trim() || "supplier unit"} (kg)`}><Input className={fieldCls} value={unitKg} onChange={e => setUnitKg(e.target.value)} inputMode="decimal" placeholder="4.5" disabled={!weighed} data-testid="input-unit-kg" /></F>
+              )}
             </Fold>
 
             <Fold value="history" title="Price history" summary={`${history.length} ${history.length === 1 ? "record" : "records"} · add a price by hand`}>
-              <div className="overflow-x-auto rounded-xl border border-[#eeeeee]">
-                <table className="w-full text-[13px]">
-                  <thead className="bg-[#f7f7f7] text-[12px] text-[#6a6a6a]">
-                    <tr className="text-left"><th className="px-3 py-1.5 font-medium">Date</th><th className="px-3 py-1.5 text-right font-medium">Price (incl. GST)</th><th className="px-3 py-1.5 text-right font-medium">Qty</th><th className="px-3 py-1.5 font-medium">Store</th><th className="px-3 py-1.5 font-medium">From</th></tr>
-                  </thead>
-                  <tbody>
-                    {[...history].reverse().slice(0, allHistory ? undefined : 20).map(h => (
-                      <tr key={h.id} className="border-t border-[#eeeeee]">
-                        <td className="whitespace-nowrap px-3 py-1.5">{day(h.date)}</td>
-                        <td className="px-3 py-1.5 text-right tabular-nums">{aud(h.unitPrice)}</td>
-                        <td className="whitespace-nowrap px-3 py-1.5 text-right">{h.qty ?? "—"} {h.unit ?? ""}</td>
-                        <td className="px-3 py-1.5">{h.store ?? "—"}</td>
-                        <td className="whitespace-nowrap px-3 py-1.5 text-[12px] text-[#6a6a6a]">{h.source === "manual" ? `By hand${h.note ? ` · ${h.note}` : ""}` : `Invoice ${h.invoiceNumber ?? ""}${h.note ? ` · ${h.note}` : ""}`}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              {!allHistory && history.length > 20 && <Button variant="ghost" size="sm" onClick={() => setAllHistory(true)} data-testid="button-history-all">Show all {history.length}</Button>}
-              <div className="flex flex-wrap items-end gap-2">
-                <div><Label>Add a price by hand (incl. GST)</Label><Input className="w-28" inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} placeholder="e.g. 12.50" data-testid="input-manual-price" /></div>
-                <div><Label>Date</Label><Input type="date" value={date} onChange={e => setDate(e.target.value)} /></div>
-                <div className="min-w-[140px] flex-1"><Label>Note</Label><Input value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. phone quote" /></div>
-                <Button variant="outline" disabled={busy} onClick={addPrice} data-testid="button-manual-price-add">Add</Button>
-              </div>
+              {history.length > 0 && <p className="text-[13px] text-[#6a6a6a]">Prices include GST.</p>}
+              <ul data-testid="list-price-history">
+                {[...history].reverse().slice(0, allHistory ? undefined : 20).map(h => (
+                  <li key={h.id} className="flex items-start justify-between gap-3 border-b border-[#eeeeee] py-2.5">
+                    <span className="min-w-0">
+                      <span className="block text-[15px] text-[#222222]">{day(h.date)}</span>
+                      <span className="block break-words text-[12.5px] leading-snug text-[#6a6a6a]">{[h.source === "manual" ? "By hand" : `Invoice ${h.invoiceNumber ?? ""}`.trim(), h.note].filter(Boolean).join(" · ")}</span>
+                    </span>
+                    <span className="shrink-0 text-right">
+                      <span className="block text-[15px] font-semibold tabular-nums text-[#222222]">{aud(h.unitPrice)}</span>
+                      <span className="block text-[12.5px] text-[#6a6a6a]">{[h.qty != null && `${h.qty} ${h.unit ?? ""}`.trim(), h.store].filter(Boolean).join(" · ")}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              {!allHistory && history.length > 20 && <button type="button" className={quietBtn} onClick={() => setAllHistory(true)} data-testid="button-history-all">Show all {history.length}</button>}
+              {!addingPrice
+                ? <button type="button" className={quietBtn} onClick={() => setAddingPrice(true)} data-testid="button-manual-price-open"><Plus className="mr-1.5 h-4 w-4" />Add a price by hand</button>
+                : (
+                  <div className="space-y-3 rounded-[20px] bg-[#f7f7f7] p-4" data-testid="form-manual-price">
+                    <div className="grid grid-cols-2 gap-3">
+                      <F label="Price"><Input className={`${fieldCls} bg-white`} inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} placeholder="12.50" data-testid="input-manual-price" /></F>
+                      <F label="Date"><Input className={`${fieldCls} block min-w-0 appearance-none bg-white`} type="date" value={date} onChange={e => setDate(e.target.value)} data-testid="input-manual-date" /></F>
+                    </div>
+                    <F label="Note (optional)"><Input className={`${fieldCls} bg-white`} value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. phone quote" /></F>
+                    <button type="button" disabled={busy} onClick={addPrice} className="flex h-12 w-full items-center justify-center rounded-full bg-[#222222] text-[16px] font-semibold text-white disabled:opacity-50" data-testid="button-manual-price-add">Add price</button>
+                  </div>
+                )}
             </Fold>
 
             <Fold value="group" title="Compare with similar" summary={row.groupName ? `Group: ${row.groupName}${sib ? ` · ${sib.items.length - 1} other ${sib.items.length === 2 ? "product" : "products"}` : ""}` : "Not in a group"}>
-              <div>
-                <Label>Group (the same item from different suppliers)</Label>
+              <F label="Group" hint="The same item from different suppliers.">
                 <Select value={groupId} onValueChange={setGroupId}>
-                  <SelectTrigger data-testid="select-product-group"><SelectValue /></SelectTrigger>
+                  <SelectTrigger className={fieldCls} aria-label="Group" data-testid="select-product-group"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">No group</SelectItem>
                     {groups.map(g => <SelectItem key={g.id} value={g.id}>{g.name}</SelectItem>)}
                     <SelectItem value="new">New group…</SelectItem>
                   </SelectContent>
                 </Select>
-                {groupId === "new" && <Input className="mt-1.5" value={newGroup} onChange={e => setNewGroup(e.target.value)} placeholder="e.g. Mayonnaise" />}
-              </div>
+              </F>
+              {groupId === "new" && <F label="New group's name"><Input className={fieldCls} value={newGroup} onChange={e => setNewGroup(e.target.value)} placeholder="e.g. Mayonnaise" /></F>}
               {sib && <GroupPick data={sib} productId={id} storeId={storeId} storeName={storeName} queryKey={sibKey} />}
             </Fold>
 
             <Fold value="hide" title="Hide from lists" summary={[hidden ? "Hidden" : "Shown now", fee && "fee line"].filter(Boolean).join(" · ")}>
-              <label className="flex items-center justify-between gap-3 text-[14.5px]"><span>Hide this product<span className="block text-[12.5px] text-[#6a6a6a]">Gone from this page and the order screen. Its prices are kept.</span></span><Switch checked={hidden} onCheckedChange={setHidden} data-testid="switch-product-hidden" /></label>
-              <label className="flex items-center justify-between gap-3 text-[14.5px]"><span>Fee line, not a product<span className="block text-[12.5px] text-[#6a6a6a]">Delivery, surcharge, subscription and the like.</span></span><Switch checked={fee} onCheckedChange={setFee} data-testid="switch-product-fee" /></label>
+              <label className="flex min-h-12 items-center justify-between gap-4 text-[15px] text-[#222222]"><span>Hide this product<span className="block text-[12.5px] leading-snug text-[#6a6a6a]">Gone from this page and the order screen. Its prices are kept.</span></span><Switch checked={hidden} onCheckedChange={setHidden} data-testid="switch-product-hidden" /></label>
+              <label className="flex min-h-12 items-center justify-between gap-4 text-[15px] text-[#222222]"><span>Fee line, not a product<span className="block text-[12.5px] leading-snug text-[#6a6a6a]">Delivery, surcharge, subscription and the like.</span></span><Switch checked={fee} onCheckedChange={setFee} data-testid="switch-product-fee" /></label>
             </Fold>
           </Accordion>
         </div>
-        <div className="sticky bottom-0 bg-white px-[22px] pb-6 pt-2">
+        <div className="sticky bottom-0 bg-white px-[22px] pt-2" style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 16px)" }}>
           {dirty
             ? <button type="button" disabled={busy} onClick={save} className="flex h-[52px] w-full items-center justify-center rounded-full bg-[#ef4444] text-[16.5px] font-semibold text-white disabled:opacity-50" data-testid="button-product-save">{busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Save changes</button>
             : <button type="button" disabled={busy} onClick={onClose} className="h-[52px] w-full rounded-full bg-[#f1f1f1] text-[16.5px] font-semibold text-[#222222]" data-testid="button-product-done">Done</button>}
@@ -570,14 +590,16 @@ function SizeEntry({ productId, onSaved }: { productId: string; onSaved: () => v
     finally { setBusy(false); }
   };
   return (
-    <div className="mt-1 flex items-center gap-1.5">
-      <span className="text-xs text-[#b45309]">Size</span>
-      <Input className="h-8 w-20" inputMode="decimal" value={qty} onChange={e => setQty(e.target.value)} placeholder="e.g. 400" aria-label="Pack size" />
-      <Select value={unit} onValueChange={v => setUnit(v as SizeUnit)}>
-        <SelectTrigger className="h-8 w-20" aria-label="Size unit"><SelectValue /></SelectTrigger>
-        <SelectContent>{SIZE_UNITS.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent>
-      </Select>
-      <Button size="sm" variant="outline" className="h-8" disabled={busy || !qty} onClick={save}>{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Save"}</Button>
+    <div className="mt-2">
+      <p className="mb-1.5 text-[12.5px] text-[#b45309]">No size yet — add it to compare.</p>
+      <div className="flex items-center gap-2">
+        <Input className={`${fieldCls} h-11 min-w-0 flex-1 bg-white`} inputMode="decimal" value={qty} onChange={e => setQty(e.target.value)} placeholder="e.g. 400" aria-label="Pack size" />
+        <Select value={unit} onValueChange={v => setUnit(v as SizeUnit)}>
+          <SelectTrigger className={`${fieldCls} h-11 w-24 shrink-0 bg-white`} aria-label="Size unit"><SelectValue /></SelectTrigger>
+          <SelectContent>{SIZE_UNITS.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent>
+        </Select>
+        <button type="button" className="h-11 shrink-0 rounded-full bg-[#222222] px-4 text-[14.5px] font-semibold text-white disabled:opacity-50" disabled={busy || !qty} onClick={save}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : "Save"}</button>
+      </div>
     </div>
   );
 }
@@ -598,24 +620,24 @@ function GroupPick({ data, productId, storeId, storeName, queryKey }: { data: No
     finally { setSaving(null); }
   };
   return (
-    <div className="space-y-1.5" data-testid="group-pick">
-      <p className="text-[13px] text-[#6a6a6a]">In {data.groupName} — star the one {storeName} should order.</p>
+    <div className="space-y-2" data-testid="group-pick">
+      <p className="text-[13px] leading-snug text-[#6a6a6a]">In {data.groupName} — star the one {storeName} should order.</p>
       {data.items.map(p => {
         const on = data.pickId === p.id;
         return (
-          <div key={p.id} className={`flex items-center gap-2 rounded-xl border p-2.5 text-sm ${on ? "border-[#222222] bg-[#f7f7f7]" : "border-[#eeeeee]"}`}>
-            <div className="min-w-0 flex-1">
-              <p className="truncate font-medium text-[#222222]">{shownName(p)}{p.id === productId && <span className="text-xs font-normal text-[#6a6a6a]"> (this one)</span>}{cheapest != null && p.perUnitPrice === cheapest && <Cheapest />}</p>
-              <p className="text-xs text-[#6a6a6a]">
+          <div key={p.id} className={`rounded-2xl border p-3 ${on ? "border-[#222222] bg-[#f7f7f7]" : "border-[#eeeeee]"}`}>
+            <div className="min-w-0">
+              <p className="text-[15px] font-semibold leading-snug text-[#222222]">{shownName(p)}{p.id === productId && <span className="text-xs font-normal text-[#6a6a6a]"> (this one)</span>}{cheapest != null && p.perUnitPrice === cheapest && <Cheapest />}</p>
+              <p className="mt-0.5 text-[13px] leading-snug text-[#6a6a6a]">
                 {[p.supplierShort, packText(p.pack), `${aud(p.lastPrice)}${p.unit ? `/${p.unit}` : ""}`].filter(Boolean).join(" · ")}
                 {perLabel(p.lastPrice, p.pack) && <b className="font-medium text-[#222222]"> · {perLabel(p.lastPrice, p.pack)}</b>}
               </p>
               {!p.pack && <SizeEntry productId={p.id} onSaved={() => queryClient.invalidateQueries({ queryKey: [queryKey] })} />}
             </div>
-            <Button size="sm" variant={on ? "default" : "outline"} className="shrink-0 gap-1.5" disabled={saving !== null} aria-pressed={on}
-              onClick={() => pick(on ? null : p.id)} data-testid={`button-pick-${p.id}`}>
-              {saving === p.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Star className="h-3.5 w-3.5" fill={on ? "currentColor" : "none"} />}{on ? "Recommended" : "Recommend"}
-            </Button>
+            <button type="button" disabled={saving !== null} aria-pressed={on} onClick={() => pick(on ? null : p.id)} data-testid={`button-pick-${p.id}`}
+              className={`mt-2.5 flex h-10 items-center gap-1.5 rounded-full px-4 text-[14.5px] font-semibold disabled:opacity-50 ${on ? "bg-[#222222] text-white" : "border-[1.5px] border-[#dddddd] bg-white text-[#222222]"}`}>
+              {saving === p.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Star className="h-4 w-4" fill={on ? "currentColor" : "none"} />}{on ? "Recommended" : "Recommend"}
+            </button>
           </div>
         );
       })}
