@@ -53,6 +53,7 @@ const SIZE_UNITS: Array<[SizeUnit, string]> = [["g", "g"], ["kg", "kg"], ["ml", 
 const aud = (n: number | null | undefined) => (n == null ? "—" : `$${n.toLocaleString("en-AU", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`);
 const day = (d: string | null | undefined, year = true) => (d ? new Date(`${d}T00:00:00`).toLocaleDateString("en-AU", { day: "numeric", month: "short", ...(year ? { year: "numeric" } : {}) }) : "—");
 const pct = (last: number | null, prev: number | null) => (last == null || prev == null || prev === 0 ? null : ((last - prev) / prev) * 100);
+const moved = (last: number | null, prev: number | null) => (p => p != null && +Math.abs(p).toFixed(1) !== 0)(pct(last, prev));
 /** "1.6 kg", "500 g", "30 pc" */
 const packText = (p: Pack | null) => (!p ? null : p.unit === "ea" ? `${p.qty} pc` : formatPack(p).replace(/(\d)([a-zA-Z])/, "$1 $2"));
 /** Price per 100 g / 100 ml / each (same sum as shared unitPriceLabel); under 10 cents is shown in cents: "4.5c each", not "$0.045". */
@@ -60,20 +61,20 @@ const perLabel = (price: number | null | undefined, pack: Pack | null | undefine
   if (price == null || !pack || !(pack.qty > 0)) return null;
   const v = pack.unit === "ea" ? price / pack.qty : price / pack.qty / 10;
   const m = v < 0.1 ? `${+(v * 100).toFixed(1)}c` : `$${v.toFixed(2)}`;
-  const u = pack.unit === "kg" ? "100 g" : "100 ml";
-  return pack.unit === "ea" ? `${m} each` : long ? `${m} per ${u}` : `${m}/${u.replace(" ", "")}`;
+  const u = pack.unit === "kg" ? "100\u00a0g" : "100\u00a0ml";
+  return pack.unit === "ea" ? `${m} each` : long ? `${m} per ${u}` : `${m}/${u.replace("\u00a0", "")}`;
 };
 const shownName = (p: { nickname: string | null; name: string }) => p.nickname || p.name;
 const fail = (toast: ReturnType<typeof useToast>["toast"], title: string) => (e: any) => toast({ title, description: String(e?.message ?? "").replace(/^\d+: /, ""), variant: "destructive" });
 
 function Change({ last, prev, long }: { last: number | null; prev: number | null; long?: boolean }) {
   const p = pct(last, prev);
-  if (p == null) return null;
+  if (p == null || +Math.abs(p).toFixed(1) === 0) return null;
   const up = p > 0;
   const Icon = up ? TrendingUp : TrendingDown;
   return (
-    <span className={`inline-flex items-center gap-[3px] ${up ? "text-[#b45309]" : "text-[#15803d]"}`} title={`Was ${aud(prev)}, now ${aud(last)}`}>
-      <Icon className="h-3.5 w-3.5" aria-hidden /><span className="sr-only">{up ? "up" : "down"}</span>{+Math.abs(p).toFixed(1)}%{long ? " since last time" : ""}
+    <span className={`inline-flex items-center gap-[3px] ${up ? "text-[#b45309]" : "text-[#15803d]"}`} title={`Was ${aud(prev)}, now ${aud(last)}`} aria-label={`${up ? "up" : "down"} ${+Math.abs(p).toFixed(1)}% from ${aud(prev)}`}>
+      <Icon className="h-3.5 w-3.5" aria-hidden />{+Math.abs(p).toFixed(1)}%{long ? " vs the price before" : ""}
     </span>
   );
 }
@@ -99,7 +100,7 @@ export function AdminProducts() {
   const [pickedStore, setPickedStore] = useState("");
   const [showIdle, setShowIdle] = useState(false);
 
-  const { data: stores = [] } = useQuery<Store[]>({ queryKey: ["/api/stores"] });
+  const { data: stores = [], isLoading: storesLoading } = useQuery<Store[]>({ queryKey: ["/api/stores"] });
   // only the two shops buy stock; the other "stores" are companies
   const productStores = ["Sushi", "Sandwich"].map(n => stores.find(s => s.active && s.name === n)).filter((s): s is Store => !!s);
   const storeId = pickedStore || productStores[0]?.id || "";
@@ -108,7 +109,8 @@ export function AdminProducts() {
   if (includeFees) params.set("includeFees", "true");
   if (includeHidden) params.set("includeHidden", "true");
   params.set("storeId", storeId);
-  const { data: storeProducts = [], isLoading } = useQuery<ProductRow[]>({ queryKey: [`/api/products?${params.toString()}`], enabled: !!storeId });
+  const { data: storeProducts = [], isLoading: listLoading } = useQuery<ProductRow[]>({ queryKey: [`/api/products?${params.toString()}`], enabled: !!storeId });
+  const isLoading = listLoading || storesLoading;
   // supplier choices = suppliers this store has bought from
   const storeSuppliers = Array.from(new Map(storeProducts.map(p => [p.supplierId, p.supplierShort])).entries()).sort((a, b) => a[1].localeCompare(b[1]));
   const products = (supplierId === "all" ? storeProducts : storeProducts.filter(p => p.supplierId === supplierId))
@@ -122,14 +124,16 @@ export function AdminProducts() {
   const storeName = productStores.find(s => s.id === storeId)?.name ?? "";
 
   const row = (p: ProductRow, dim = false) => {
-    const per = perLabel(p.lastPrice, p.pack), chg = pct(p.lastPrice, p.prevPrice) != null;
+    const per = perLabel(p.lastPrice, p.pack), chg = moved(p.lastPrice, p.prevPrice);
     return (
       <button key={p.id} type="button" onClick={() => setOpen(p)} data-testid={`row-product-${p.id}`}
         className={`flex w-full items-center gap-3 border-b border-[#eeeeee] py-[11px] text-left ${dim || p.hidden ? "opacity-55" : ""}`}>
-        <Pic url={p.photoUrl} />
-        <span className="min-w-0 flex-1">
-          <b className="block truncate text-[15.5px] font-semibold text-[#222222]">{shownName(p)}</b>
-          <span className="mt-0.5 block truncate text-[13px] text-[#6a6a6a]">{[p.supplierShort, packText(p.pack), p.kind === "fee" && "Fee line", p.hidden && "Hidden"].filter(Boolean).join(" · ")}</span>
+        <span className="flex min-w-0 flex-1 items-center gap-3">
+          <Pic url={p.photoUrl} />
+          <span className="min-w-0 flex-1">
+            <b className="block truncate text-[15.5px] font-semibold text-[#222222]">{shownName(p)}</b>
+            <span className="mt-0.5 block truncate text-[13px] text-[#6a6a6a]">{[p.supplierShort, packText(p.pack), p.kind === "fee" && "Fee line", p.hidden && "Hidden"].filter(Boolean).join(" · ")}</span>
+          </span>
         </span>
         {/* wide screens only */}
         <span className="hidden min-w-0 flex-1 truncate text-[13px] text-[#6a6a6a] lg:block">{[p.nickname && p.name, p.sku && `code ${p.sku}`].filter(Boolean).join(" · ")}</span>
@@ -137,7 +141,7 @@ export function AdminProducts() {
         <span className="hidden w-14 shrink-0 text-right text-[13px] text-[#6a6a6a] md:block">{p.buyCount}</span>
         <span className="shrink-0 text-right md:w-44">
           <b className="block text-[15.5px] font-semibold text-[#222222]">{aud(p.lastPrice)}</b>
-          {(chg || per) && <span className="mt-0.5 flex items-center justify-end gap-1 text-[13px] text-[#6a6a6a]"><Change last={p.lastPrice} prev={p.prevPrice} />{chg && per && "·"}{per}</span>}
+          {(chg || per) && <span className="mt-0.5 flex items-center justify-end gap-1 text-[13px] text-[#6a6a6a]"><Change last={p.lastPrice} prev={p.prevPrice} />{chg && per && <span>·</span>}{per && <span>{per}</span>}</span>}
         </span>
       </button>
     );
@@ -276,7 +280,7 @@ type Siblings = { groupId: string; groupName: string; pickId: string | null; ite
 function Fold({ value, title, summary, children }: { value: string; title: string; summary: string; children: React.ReactNode }) {
   return (
     <AccordionItem value={value} className="border-b border-[#eeeeee]">
-      <AccordionTrigger className="gap-3 py-[15px] text-left hover:no-underline [&>svg]:h-5 [&>svg]:w-5 [&>svg]:text-[#b0b0b0]" data-testid={`fold-${value}`}>
+      <AccordionTrigger className="min-w-0 gap-3 py-[15px] text-left hover:no-underline [&>svg]:h-5 [&>svg]:w-5 [&>svg]:text-[#b0b0b0]" data-testid={`fold-${value}`}>
         <span className="min-w-0 flex-1">
           <b className="block text-[15.5px] font-semibold text-[#222222]">{title}</b>
           <span className="mt-0.5 block truncate text-[13px] font-normal text-[#6a6a6a]">{summary}</span>
@@ -309,6 +313,7 @@ function ProductView({ row, storeId, storeName, onClose }: { row: ProductRow; st
   const [packUnit, setPackUnit] = useState<SizeUnit>(box0?.unit ?? "g");
   const [price, setPrice] = useState(""); const [date, setDate] = useState(""); const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [allHistory, setAllHistory] = useState(false);
   // staff unit ≠ supplier unit ≠ invoice unit (e.g. salmon: Fillet / Fish / kg)
   const [sku, setSku] = useState(row.sku ?? "");
   const [staffUnit, setStaffUnit] = useState(row.conv.staffUnit ?? "");
@@ -350,7 +355,7 @@ function ProductView({ row, storeId, storeName, onClose }: { row: ProductRow; st
     finally { setBusy(false); }
   };
   const per = perLabel(row.lastPrice, row.pack, true);
-  const hasChange = pct(row.lastPrice, row.prevPrice) != null;
+  const hasChange = moved(row.lastPrice, row.prevPrice);
   const supplierUnit = row.conv.orderUnit || row.unit || "unit";
 
   return (
@@ -427,18 +432,19 @@ function ProductView({ row, storeId, storeName, onClose }: { row: ProductRow; st
                     <tr className="text-left"><th className="px-3 py-1.5 font-medium">Date</th><th className="px-3 py-1.5 text-right font-medium">Price (incl. GST)</th><th className="px-3 py-1.5 text-right font-medium">Qty</th><th className="px-3 py-1.5 font-medium">Store</th><th className="px-3 py-1.5 font-medium">From</th></tr>
                   </thead>
                   <tbody>
-                    {[...history].reverse().map(h => (
+                    {[...history].reverse().slice(0, allHistory ? undefined : 20).map(h => (
                       <tr key={h.id} className="border-t border-[#eeeeee]">
                         <td className="whitespace-nowrap px-3 py-1.5">{day(h.date)}</td>
                         <td className="px-3 py-1.5 text-right tabular-nums">{aud(h.unitPrice)}</td>
                         <td className="whitespace-nowrap px-3 py-1.5 text-right">{h.qty ?? "—"} {h.unit ?? ""}</td>
                         <td className="px-3 py-1.5">{h.store ?? "—"}</td>
-                        <td className="px-3 py-1.5 text-[12px] text-[#6a6a6a]">{h.source === "manual" ? `By hand${h.note ? ` · ${h.note}` : ""}` : `Invoice ${h.invoiceNumber ?? ""}${h.note ? ` · ${h.note}` : ""}`}</td>
+                        <td className="whitespace-nowrap px-3 py-1.5 text-[12px] text-[#6a6a6a]">{h.source === "manual" ? `By hand${h.note ? ` · ${h.note}` : ""}` : `Invoice ${h.invoiceNumber ?? ""}${h.note ? ` · ${h.note}` : ""}`}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
+              {!allHistory && history.length > 20 && <Button variant="ghost" size="sm" onClick={() => setAllHistory(true)} data-testid="button-history-all">Show all {history.length}</Button>}
               <div className="flex flex-wrap items-end gap-2">
                 <div><Label>Add a price by hand (incl. GST)</Label><Input className="w-28" inputMode="decimal" value={price} onChange={e => setPrice(e.target.value)} placeholder="e.g. 12.50" data-testid="input-manual-price" /></div>
                 <div><Label>Date</Label><Input type="date" value={date} onChange={e => setDate(e.target.value)} /></div>
@@ -654,7 +660,7 @@ function GroupsView({ storeId, onOpen }: { storeId?: string; onOpen: (p: Product
 
   return (
     <div data-testid="view-compare">
-      <p className="mt-3.5 text-[13.5px] leading-snug text-[#6a6a6a]">Same item from different suppliers, by price per 100 g or each.</p>
+      <p className="mt-3.5 text-[13.5px] leading-snug text-[#6a6a6a]">Same item from different suppliers, by price per 100{"\u00a0"}g or each.</p>
       <div className="grid items-start gap-3 pt-3 md:grid-cols-2">
         {isLoading ? <p className="text-[14px] text-[#6a6a6a]">Loading…</p>
           : groups.length === 0 ? <p className="text-[14px] text-[#6a6a6a]">No groups yet. Use an idea below, or set a group inside a product.</p>
