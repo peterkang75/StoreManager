@@ -1360,10 +1360,6 @@ function ApprovalsPhone({ week, setWeek, stores, storeFilter, setStoreFilter, pe
 
   return (
     <div className="flex flex-col gap-6 px-4 pb-8 pt-5 text-[#222222]" style={{ background: "#ffffff", minHeight: "100%", fontFamily: "'Airbnb Cereal VF', Circular, -apple-system, system-ui, Roboto, 'Helvetica Neue', sans-serif" }} data-testid="approvals-phone">
-      <div>
-        {onBack && <button type="button" onClick={onBack} className="-ml-1 flex items-center py-1 text-[14px] text-[#6a6a6a]" data-testid="button-back-manage"><ChevronLeft className="h-4 w-4" />Manage</button>}
-        <h2 className="text-[26px] font-bold leading-tight tracking-[-0.44px]">Pending approvals</h2>
-      </div>
 
       <div className="rounded-[20px] bg-white px-3 py-3" style={{ boxShadow: CARD_SHADOW }}>
         <div className="flex items-center justify-between gap-2">

@@ -79,7 +79,6 @@ export function ManageTab({ role, today, onOpenApprovals, onOpenRoster, onOpenAt
     <div className="flex flex-col gap-6 px-4 pb-8 pt-5 text-[#222222]" style={{ background: "#ffffff", minHeight: "100%", fontFamily: "'Airbnb Cereal VF', Circular, -apple-system, system-ui, Roboto, 'Helvetica Neue', sans-serif" }} data-testid="manage-tab">
       <div>
         <p className="text-[13px] text-[#6a6a6a]">{new Date(today + "T00:00:00").toLocaleDateString("en-AU", { weekday: "long", day: "numeric", month: "long" })}</p>
-        <h2 className="text-[26px] font-bold leading-tight tracking-[-0.44px]">Manage</h2>
       </div>
       {can(DASHBOARD) && card([DASHBOARD])}
       {groups.map(g => (

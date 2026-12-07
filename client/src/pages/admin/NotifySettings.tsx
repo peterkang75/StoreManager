@@ -58,7 +58,8 @@ export function AdminNotifySettings() {
   return (
     <AdminLayout title="Notifications">
       <div className="mx-auto w-full max-w-xl px-5 pb-16 pt-6" data-testid="page-notify-settings">
-        <h1 className="text-[26px] font-bold tracking-tight text-[#222222]">Notifications</h1>
+        {/* on a phone the bar already says it */}
+        <h1 className="text-[26px] font-bold tracking-tight text-[#222222] max-md:hidden">Notifications</h1>
         {stores.length > 1 ? (
           <div className="mt-3 flex flex-wrap gap-2">
             {stores.map(s => <Chip key={s.id} on={s.id === storeId} onClick={() => setPicked(s.id)} testId={`chip-store-${s.id}`}>{s.name}</Chip>)}

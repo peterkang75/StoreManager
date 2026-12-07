@@ -1,4 +1,5 @@
 // The phone layout of Attendance history (Timesheets.tsx owns the data, the figures and the revert call; this file only draws).
+import { AppHeader } from "@/components/AppHeader";
 import { useState } from "react";
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, Lock } from "lucide-react";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -90,10 +91,6 @@ export function AttendancePhone(p: AttendancePhoneProps) {
 
   return (
     <div className="flex flex-col gap-6 px-4 pb-8 pt-5 text-[#222222]" style={{ background: "#ffffff", minHeight: "100%", fontFamily: FONT }} data-testid="attendance-phone">
-      <div>
-        {p.onBack && <button type="button" onClick={p.onBack} className="-ml-1 flex items-center py-1 text-[14px] text-[#6a6a6a]" data-testid="button-back-manage"><ChevronLeft className="h-4 w-4" />Manage</button>}
-        <h2 className="text-[26px] font-bold leading-tight tracking-[-0.44px]">Attendance history</h2>
-      </div>
 
       <div className="-mt-2 flex rounded-full bg-[#f2f2f2] p-1" role="tablist">
         {(["day", "person"] as const).map(m => (
@@ -214,8 +211,8 @@ function PersonView({ row, p, state, onBack }: { row: AttendanceRow; p: Attendan
   return (
     <div className="flex flex-col gap-5 px-4 pb-8 pt-5 text-[#222222]" style={{ background: "#ffffff", minHeight: "100%", fontFamily: FONT }} data-testid="attendance-person">
       <div>
-        <button type="button" onClick={onBack} className="-ml-1 flex items-center py-1 text-[14px] text-[#6a6a6a]" data-testid="button-back-attendance"><ChevronLeft className="h-4 w-4" />Attendance history</button>
-        <div className="mt-1 flex items-center gap-3">
+        <AppHeader title="Attendance history" sub={row.fullName} onBack={onBack} />
+        <div className="flex items-center gap-3">
           <SupplierMark id={row.employeeId} name={row.fullName} />
           <div className="min-w-0">
             <h2 className="truncate text-[24px] font-bold leading-tight tracking-[-0.44px]">{row.fullName}</h2>

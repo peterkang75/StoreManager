@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { HeaderBar, HEADER_ROUND, canGoBack, goBack } from "@/components/AppHeader";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { NotifyBell } from "@/components/NotifyBell";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
@@ -337,6 +339,8 @@ interface AdminLayoutProps {
 
 export function AdminLayout({ children, title }: AdminLayoutProps) {
   const { currentRole } = useAdminRole();
+  const phone = useIsMobile() || window.innerWidth < 768; // known on the first paint, so the page under the bar is not mounted twice
+  const [location] = useLocation();
 
   const style = {
     "--sidebar-width": "16rem",
@@ -348,6 +352,15 @@ export function AdminLayout({ children, title }: AdminLayoutProps) {
     : currentRole === "MANAGER" ? "text-purple-600 dark:text-purple-400"
     : "text-green-600 dark:text-green-400";
 
+  // Vertical scroll only — `overflow-x-hidden` enforces the "no sideways scrolling" rule even if a page has a too-wide child.
+  // The inner wrapper is `min-w-0 w-full` so flex/grid descendants don't push past the viewport.
+  const main = (
+    <main className="flex-1 overflow-y-auto overflow-x-hidden bg-muted/30">
+      <div className="p-3 sm:p-6 max-w-7xl mx-auto w-full min-w-0">
+        {children}
+      </div>
+    </main>
+  );
   return (
     <SidebarProvider style={style as React.CSSProperties}>
       {/* `overflow-x-hidden` on the outer flex prevents the whole viewport from
@@ -356,32 +369,32 @@ export function AdminLayout({ children, title }: AdminLayoutProps) {
       <div className="flex h-screen w-full overflow-x-hidden">
         <AdminSidebar />
         <div className="flex flex-col flex-1 min-w-0 max-w-full">
-          {/* phones: a little lower so the browser's see-through top bar doesn't blur the title */}
-          <header className="h-14 max-sm:h-[4.5rem] max-sm:pt-4 flex items-center gap-2 sm:gap-4 px-3 sm:px-4 border-b bg-background sticky top-0 z-40">
+          {phone ? (
+            // phones: the one bar of the whole site (components/AppHeader.tsx) — back, the page's name, the menu, the bell last.
+            // The dashboard is the first admin page: it has a back button only when the visit came from somewhere (the staff portal).
+            <HeaderBar title={title ?? "Crew"} onBack={location !== "/admin" || canGoBack() ? () => goBack("/admin") : null}
+              tools={<SidebarTrigger className={HEADER_ROUND} data-testid="button-sidebar-toggle" />}>
+              {main}
+            </HeaderBar>
+          ) : (<>
+          <header className="h-14 flex items-center gap-4 px-4 border-b bg-white sticky top-0 z-40">
             <SidebarTrigger data-testid="button-sidebar-toggle" />
             {title && (
               <h1
-                className="text-base sm:text-lg font-semibold flex-1 min-w-0 truncate"
+                className="text-lg font-semibold flex-1 min-w-0 truncate"
                 data-testid="text-page-title"
               >
                 {title}
               </h1>
             )}
             {!title && <span className="flex-1" />}
-            <NotifyBell />
-            <span className={`shrink-0 text-[10px] sm:text-xs font-medium px-2 py-0.5 rounded-full border ${roleColor} border-current/30 bg-current/5`}>
+            <span className={`shrink-0 text-xs font-medium px-2 py-0.5 rounded-full border ${roleColor} border-current/30 bg-current/5`}>
               {ROLE_LABELS[currentRole]}
             </span>
+            <NotifyBell />
           </header>
-          {/* Vertical scroll only — `overflow-x-hidden` enforces the "no
-              sideways scrolling" rule even if a page has a too-wide child.
-              The inner wrapper is `min-w-0 w-full` so flex/grid descendants
-              don't push past the viewport. */}
-          <main className="flex-1 overflow-y-auto overflow-x-hidden bg-muted/30">
-            <div className="p-3 sm:p-6 max-w-7xl mx-auto w-full min-w-0">
-              {children}
-            </div>
-          </main>
+          {main}
+          </>)}
         </div>
       </div>
     </SidebarProvider>

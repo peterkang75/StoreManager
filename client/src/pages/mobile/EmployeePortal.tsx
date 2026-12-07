@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { AppHeader, HeaderBar, HEADER_ROUND } from "@/components/AppHeader";
 import { NotifyBell } from "@/components/NotifyBell";
 import sushimeLogo from "../../assets/sushime_logo.png";
 import eatemLogo from "../../assets/eatem_logo.png";
@@ -806,7 +807,7 @@ function ShoppingListView({ storeId }: { storeId?: string | null }) {
 
       {activeCategories.map(category => (
         <div key={category}>
-          <div style={{ position: "sticky", top: 0, background: "rgba(255,255,255,0.95)", backdropFilter: "blur(8px)", paddingTop: 8, paddingBottom: 8, zIndex: 10 }}>
+          <div style={{ position: "sticky", top: 0, background: "#ffffff", paddingTop: 8, paddingBottom: 8, zIndex: 10 }}>
             <p style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: "#6a6a6a" }}>{category}</p>
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -1180,7 +1181,7 @@ function StorageListView({ storeId, employeeName }: { storeId?: string | null; e
 
       {pendingCategories.map(cat => (
         <div key={cat}>
-          <div style={{ position: "sticky", top: 0, background: "rgba(255,255,255,0.95)", backdropFilter: "blur(8px)", paddingTop: 8, paddingBottom: 8, zIndex: 10 }}>
+          <div style={{ position: "sticky", top: 0, background: "#ffffff", paddingTop: 8, paddingBottom: 8, zIndex: 10 }}>
             <p style={{ fontSize: 11, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.08em", color: "#6a6a6a" }}>{cat}</p>
           </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -1512,11 +1513,7 @@ export function HomeTab({ session, onEditProfile, onOpenPoll, onOpenOrder }: { s
   // Shopping / Storage open over Home and go back to it
   if (homeSubTab !== "myDay") return (
     <div className="flex flex-col gap-4 px-4 pb-8 pt-4" style={{ background: "#ffffff", minHeight: "100%", fontFamily: FONT }}>
-      <div className="flex items-center gap-3">
-        <button type="button" aria-label="Back to Home" onClick={() => setHomeSubTab("myDay")} data-testid="button-home-back"
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#f2f2f2] text-[#222222]"><ArrowLeft className="h-5 w-5" /></button>
-        <p className="text-[17px] font-semibold text-[#222222]">{homeSubTab === "shopping" ? "Shopping" : "Storage"}</p>
-      </div>
+      <AppHeader title={homeSubTab === "shopping" ? "Shopping" : "Storage"} onBack={() => setHomeSubTab("myDay")} />
       {homeSubTab === "shopping"
         ? <ShoppingListView storeId={employeeProfile?.storeId ?? null} />
         : <StorageListView storeId={employeeProfile?.storeId ?? null} employeeName={displayName} />}
@@ -1730,10 +1727,6 @@ export function ScheduleTab({ session }: { session: Session }) {
 
   return (
     <div className="flex flex-col gap-6 px-4 pb-8 pt-5 text-[#222222]" style={{ background: "#ffffff", minHeight: "100%", fontFamily: FONT }}>
-      <div>
-        <p className="text-[13px] text-[#6a6a6a]">Your weekly shift roster</p>
-        <h2 className="text-[26px] font-bold leading-tight tracking-[-0.44px]">My schedule</h2>
-      </div>
 
       {/* Week switcher, with the week's summary under it */}
       <div className="rounded-[20px] bg-white px-3 py-3" style={{ boxShadow: CARD_SHADOW }}>
@@ -2308,31 +2301,13 @@ function EditProfileView({ session, onBack }: { session: Session; onBack: () => 
 
   return (
     <div className="flex flex-col gap-0">
-      {/* Sticky header */}
-      <div className="sticky top-0 z-30 bg-background/95 backdrop-blur-sm border-b flex items-center gap-3 px-4 py-3">
-        <Button
-          size="icon"
-          variant="ghost"
-          onClick={() => {
-            if (hasDraft) {
-              const ok = window.confirm("You have unsaved changes. Leave without saving?");
-              if (!ok) return;
-            }
-            onBack();
-          }}
-          data-testid="button-edit-profile-back"
-        >
-          <ArrowLeft className="h-5 w-5" />
-        </Button>
-        <h2 className="font-bold text-base flex-1">
-          Edit My Profile
-          {hasDraft && <span className="ml-2 text-xs font-medium text-amber-600">• Unsaved</span>}
-        </h2>
-        <Button size="sm" onClick={handleSave} disabled={updateMutation.isPending} data-testid="button-save-profile">
+      {/* the one bar: back (asks first when something is unsaved), the name, Save */}
+      <AppHeader title="Edit my profile" sub={hasDraft ? <span className="font-medium text-amber-600">Unsaved changes</span> : undefined}
+        onBack={() => { if (!hasDraft || window.confirm("You have unsaved changes. Leave without saving?")) onBack(); }}
+        actions={<Button size="sm" className="h-10 rounded-full px-4" onClick={handleSave} disabled={updateMutation.isPending} data-testid="button-save-profile">
           {updateMutation.isPending ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" /> : <Save className="h-4 w-4 mr-1.5" />}
           Save
-        </Button>
-      </div>
+        </Button>} />
 
       <div className="flex flex-col gap-5 px-4 py-5">
 
@@ -3008,10 +2983,6 @@ function SettingsTab({ session, onLogout, onEditProfile }: { session: Session; o
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20, padding: "20px 16px", background: "#ffffff", minHeight: "100%", fontFamily: A.font }}>
-      <div>
-        <h2 style={{ fontSize: 22, fontWeight: 700, color: "#222222", letterSpacing: "-0.44px", lineHeight: 1.18 }}>Settings</h2>
-        <p style={{ fontSize: 13, color: "#6a6a6a", marginTop: 3 }}>Manage your account</p>
-      </div>
 
       {/* User info card */}
       <div style={{ background: "#ffffff", borderRadius: 20, padding: "16px 20px", boxShadow: A.shadow }}>
@@ -3111,9 +3082,7 @@ function BottomNav({ active, onChange, manage }: { active: Tab; onChange: (t: Ta
     <nav
       className="shrink-0 z-50 w-full"
       style={{
-        background: "rgba(255,255,255,0.9)",
-        backdropFilter: "blur(12px)",
-        WebkitBackdropFilter: "blur(12px)",
+        background: "#ffffff",
         borderTop: "1px solid #c1c1c1",
         paddingBottom: "env(safe-area-inset-bottom)",
         fontFamily: "'Airbnb Cereal VF', Circular, -apple-system, system-ui, sans-serif",
@@ -3220,6 +3189,10 @@ function AppShell({
   );
 }
 
+// the bar's title inside a page (a sub view's name wins over its tab's)
+const PAGE_TITLE: Record<string, string> = { schedule: "Schedule", timesheets: "Timesheets", order: "Order", manage: "Manage", settings: "Settings",
+  poll: "Poll", approvals: "Pending approvals", roster: "Roster", attendance: "Attendance history", "edit-profile": "Edit my profile" };
+
 // ── Main Portal Page ──────────────────────────────────────────────────────────
 
 export function EmployeePortal() {
@@ -3258,6 +3231,7 @@ export function EmployeePortal() {
     else setActiveTab("home");
   };
 
+  const { data: headerStores = [] } = useQuery<Store[]>({ queryKey: ["/api/stores"], enabled: !!session });
   const roleUpper = session?.role?.toUpperCase();
   const { data: headerPermissions = [] } = useQuery<Array<{ role: string; route: string; allowed: boolean }>>({
     queryKey: ["/api/permissions"],
@@ -3275,58 +3249,13 @@ export function EmployeePortal() {
   return (
     <div style={{ height: "100dvh", overflow: "hidden", background: "#ffffff", display: "flex", flexDirection: "column", alignItems: "center", fontFamily: AL.font }}>
       <div style={{ width: "100%", maxWidth: 448, height: "100%", display: "flex", flexDirection: "column", borderLeft: "1px solid #c1c1c1", borderRight: "1px solid #c1c1c1" }}>
-        {/* Top bar */}
-        <header style={{ flexShrink: 0, zIndex: 50, background: "rgba(255,255,255,0.9)", backdropFilter: "blur(12px)", WebkitBackdropFilter: "blur(12px)", borderBottom: "1px solid #c1c1c1", paddingTop: "env(safe-area-inset-top)" }}>
-          <div style={{ height: 52, display: "flex", alignItems: "center", gap: 10, padding: "0 16px" }}>
-            {showBack && (
-              <button
-                type="button"
-                onClick={handleBack}
-                data-testid="button-header-back"
-                style={{
-                  width: 36, height: 36, borderRadius: "50%",
-                  background: "#f2f2f2", border: "none", cursor: "pointer",
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  flexShrink: 0,
-                  touchAction: "manipulation",
-                  WebkitTapHighlightColor: "transparent",
-                }}
-              >
-                <ArrowLeft style={{ width: 18, height: 18, color: "#222222" }} />
-              </button>
-            )}
-            <span style={{ fontWeight: 600, fontSize: 15, color: "#222222", letterSpacing: "-0.1px", fontFamily: AL.font }}>Staff Portal</span>
-
-            {showAdminDashboard && (
-              <button
-                type="button"
-                data-testid="button-admin-dashboard-header"
-                onClick={() => {
-                  // Phase B: AdminRoleContext sources role from AuthContext now.
-                  // If the user has an admin_token_v1 (logged-in admin), they go
-                  // straight to /admin; otherwise RequireAuth redirects to /admin/login.
-                  window.location.href = "/admin";
-                }}
-                style={{
-                  marginLeft: "auto",
-                  display: "flex", alignItems: "center", gap: 6,
-                  height: 36, padding: "0 14px",
-                  background: "#222222", color: "#ffffff",
-                  border: "none", borderRadius: 8,
-                  fontSize: 13, fontWeight: 600,
-                  cursor: "pointer", fontFamily: AL.font,
-                  touchAction: "manipulation",
-                  WebkitTapHighlightColor: "transparent",
-                }}
-              >
-                <LayoutDashboard style={{ width: 15, height: 15 }} />
-                Dashboard
-              </button>
-            )}
-            {session && <NotifyBell style={{ marginLeft: showAdminDashboard ? 0 : "auto" }} />}
-          </div>
-        </header>
-
+        {/* The one bar (components/AppHeader.tsx): first page = "Crew" + store, no back; inside = back + the page's name; the bell last. A page with its own title and buttons takes the bar over. */}
+        <HeaderBar bell={!!session} big={!showBack} title={showBack ? PAGE_TITLE[subView ?? activeTab] ?? "Crew" : "Crew"} sub={session && !showBack ? headerStores.find(x => x.id === session.storeId)?.name : undefined}
+          onBack={showBack ? handleBack : null}
+          actions={showAdminDashboard && !showBack ? (
+            // AdminRoleContext sources the role from AuthContext: with an admin token this opens /admin, otherwise RequireAuth sends to /admin/login
+            <button type="button" className={HEADER_ROUND} aria-label="Dashboard" title="Dashboard" onClick={() => { window.location.href = "/admin"; }} data-testid="button-admin-dashboard-header"><LayoutDashboard className="h-5 w-5" /></button>
+          ) : null}>
         {/* Main content fills remaining height */}
         {session
           ? <AppShell
@@ -3342,6 +3271,7 @@ export function EmployeePortal() {
               <PinLogin onSuccess={handleLogin} />
             </div>
         }
+        </HeaderBar>
       </div>
     </div>
   );

@@ -3,6 +3,7 @@
   "short_name": "Crew",
   "description": "Crew — rosters, timesheets and ordering for the team.",
   "start_url": "/m/portal",
+  "scope": "/",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#ffffff",

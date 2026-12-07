@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AppHeader } from "@/components/AppHeader";
 import { useQuery } from "@tanstack/react-query";
 import { AdminLayout } from "@/components/layouts/AdminLayout";
 import { Input } from "@/components/ui/input";
@@ -1050,13 +1051,11 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
     return (
       <div className="flex min-h-full flex-col bg-white text-[#222222]">
         {!picked ? (<>
-          <header className="sticky top-0 z-20 border-b border-black/[0.06] bg-white/95 px-4 pb-3 pt-4 backdrop-blur">
-            <div className="flex items-center justify-between gap-2">
-              <h1 className="text-[22px] font-semibold tracking-tight">{t.modes.order}</h1>
-              {sheet && <span className="shrink-0 rounded-full bg-[#f2f2f2] px-2.5 py-1 text-[12px] font-medium text-[#6a6a6a]" data-testid="chip-season">{season}</span>}
-            </div>
+          {/* the name and the season sit in the one bar of the page; the back button there is the layout's own */}
+          <AppHeader title={t.modes.order} sub={sheet ? <span data-testid="chip-season">{season}</span> : undefined} />
+          <header className={`sticky top-0 z-20 border-b border-black/[0.06] bg-white px-4 py-3 ${stores.length > 1 ? "" : "hidden"}`}>
             {stores.length > 1 && (
-              <div className="relative mt-3 grid rounded-full bg-[#f2f2f2] p-1" style={{ gridTemplateColumns: `repeat(${stores.length}, 1fr)` }} role="tablist">
+              <div className="relative grid rounded-full bg-[#f2f2f2] p-1" style={{ gridTemplateColumns: `repeat(${stores.length}, 1fr)` }} role="tablist">
                 <span aria-hidden className="absolute bottom-1 left-1 top-1 rounded-full bg-white shadow-sm transition-transform duration-300 ease-[cubic-bezier(0.25,0.8,0.25,1)] motion-reduce:transition-none"
                   style={{ width: `calc((100% - 8px) / ${stores.length})`, transform: `translateX(${Math.max(0, stores.findIndex(x => x.id === storeId)) * 100}%)` }} />
                 {stores.map(x => (
@@ -1092,12 +1091,10 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
           </div>
           {storeId && perms.canOrder && <RecentStrip storeId={storeId} lang={lang} isAdmin={isAdmin} nameOf={(id, name) => { const b = sheet?.suppliers.find(x => x.supplierId === id); return b ? shown(b) : name; }} />}
         </>) : (<>
-          <header className="sticky top-0 z-20 flex items-center gap-3 border-b border-black/[0.06] bg-white/95 px-4 py-3 backdrop-blur">
-            <button type="button" className={round} aria-label={t.backToSuppliers} onClick={() => setSupplierPick(null)} data-testid="button-ordering-suppliers"><ArrowLeft className="h-5 w-5" /></button>
-            <div className="min-w-0 flex-1">
-              <p className="line-clamp-2 break-words text-[17px] font-semibold leading-[1.15]">{shown(picked)}</p>
-              <p className="truncate text-[12px] text-[#6a6a6a]">{[stores.find(x => x.id === storeId)?.name, mode === "usage" ? m.settings : season].filter(Boolean).join(" · ")}{mode === "usage" && savedAt ? <b className="font-semibold text-emerald-700" data-testid="text-saved"> · ✓ {m.saved}</b> : null}</p>
-            </div>
+          {/* the one bar of the page (components/AppHeader.tsx): back to the suppliers, the supplier, its own buttons; the bell follows */}
+          <AppHeader title={shown(picked)} onBack={() => setSupplierPick(null)}
+            sub={<>{[stores.find(x => x.id === storeId)?.name, mode === "usage" ? m.settings : season].filter(Boolean).join(" · ")}{mode === "usage" && savedAt ? <b className="font-semibold text-emerald-700" data-testid="text-saved"> · ✓ {m.saved}</b> : null}</>}
+            actions={<>
             {contact
               ? <a className={round} href={contact} {...(contact.startsWith("https:") ? { target: "_blank", rel: "noreferrer" } : {})} aria-label={t.contact} title={t.contact} data-testid={`button-contact-${picked.supplierId}`}><ContactIcon className="h-5 w-5" /></a>
               : <span className={`${round} opacity-35`} role="img" aria-label={t.contactNone} title={t.contactNone} data-testid="button-contact-none"><SiWhatsapp className="h-5 w-5" /></span>}
@@ -1105,7 +1102,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, onSheet, 
               <button type="button" aria-pressed={mode === "usage"} aria-label={m.settings} title={m.settings} onClick={() => setMode(mode === "usage" ? "order" : "usage")} data-testid="tab-ordering-usage"
                 className={`${round} ${mode === "usage" ? "!bg-[#222222] !text-white" : ""}`}><SettingsIcon className="h-5 w-5" /></button>
             )}
-          </header>
+            </>} />
           {need && mode !== "usage" && <div className="px-4 pt-3">{need}</div>}
           {mode === "order" && perms.canOrder ? orderSheet(picked)
             : mode === "usage" ? settingsSheet(picked)
