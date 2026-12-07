@@ -42,6 +42,15 @@ export function apiAccess(path: string): "not-api" | "public" | "protected" {
   return isAuthBypassedApi(path.toLowerCase()) ? "public" : "protected";
 }
 
+/**
+ * Candidate data — interview answers, the pay talked about, the memo — is for the owner and managers only (owner,
+ * 2026-12-07: any signed-in staff login could read it). True however the path is written, like the login check above.
+ * The joining form's own address (/api/onboarding/:token) is not among these: it stays open to whoever holds the link.
+ */
+export function managerOnlyApi(path: string): boolean {
+  return readings(path).some(p => /^\/api\/(candidates|hiring)(\/|$)/.test(p) || /^\/api\/employees\/[^/]+\/interview\/?$/.test(p));
+}
+
 /** The global guard: `protect` (requireAuth → requirePermission) runs for every protected /api request. */
 export function apiGuard(protect: RequestHandler) {
   return (req: Request, res: Response, next: NextFunction) => (apiAccess(req.path) === "protected" ? protect(req, res, next) : next());

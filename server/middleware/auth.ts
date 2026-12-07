@@ -12,6 +12,7 @@
 
 import type { Request, Response, NextFunction } from "express";
 import { storage } from "../storage";
+import { managerOnlyApi } from "./apiGuard";
 
 export interface AuthUser {
   id: string;
@@ -112,7 +113,6 @@ export function apiToRouteKey(apiPath: string): string | "ADMIN_ONLY" | "EMPLOYE
   if (apiPath.startsWith("/api/storage")) return "EMPLOYEE_OK";
   if (apiPath.startsWith("/api/ordering")) return "EMPLOYEE_OK"; // staff portal; store scope + can_order / can_set_order_usage checked in each handler
   if (apiPath.startsWith("/api/upload")) return "EMPLOYEE_OK";
-  if (apiPath.startsWith("/api/candidates")) return "EMPLOYEE_OK"; // mobile interview POST
   if (apiPath.startsWith("/api/daily-closings") || apiPath.startsWith("/api/daily-close-forms")) return "EMPLOYEE_OK"; // mobile DailyClose POST
   if (apiPath.startsWith("/api/cash-expenses")) return "EMPLOYEE_OK"; // §7 Wave 1: employees POST own entries; PATCH/DELETE/summary role-checked in handlers
   if (apiPath.startsWith("/api/permissions")) return "EMPLOYEE_OK"; // matrix readable by all authed (write-protected in handler)
@@ -140,7 +140,6 @@ export function apiToRouteKey(apiPath: string): string | "ADMIN_ONLY" | "EMPLOYE
 
   // Operations & people
   if (apiPath.startsWith("/api/employees") || apiPath.startsWith("/api/employee-store-assignments")) return "/admin/employees";
-  if (apiPath.startsWith("/api/candidates") || apiPath.startsWith("/api/hiring")) return "/admin/candidates"; // hiring: whoever may open Candidates; the welcome-text settings check for the owner themselves
   if (apiPath.startsWith("/api/rosters") || apiPath.startsWith("/api/roster-periods") || apiPath.startsWith("/api/shift-presets") || apiPath.startsWith("/api/preset-buttons") || apiPath.startsWith("/api/shifts")) return "/admin/rosters";
   if (apiPath.startsWith("/api/timesheets") || apiPath.startsWith("/api/time-logs") || apiPath.startsWith("/api/attendance")) return "/admin/timesheets";
   if (apiPath.startsWith("/api/admin/approvals")) return "/admin/approvals";
@@ -168,6 +167,11 @@ export function requirePermission() {
   return (req: Request, res: Response, next: NextFunction) => {
     if (!req.user) return res.status(401).json({ error: "AUTH_REQUIRED" });
     if (req.user.role === "ADMIN") return next();
+
+    // Candidates and hiring: the owner (passed above) and managers, nobody else — not a matter of the Access Control table.
+    if (managerOnlyApi(req.path)) {
+      return req.user.role === "MANAGER" ? next() : res.status(403).json({ error: "FORBIDDEN_ROLE", message: "Candidates are for the owner and managers" });
+    }
 
     const key = apiToRouteKey(req.path);
 

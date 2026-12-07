@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import express from "express";
 import type { AddressInfo } from "net";
 import http from "http";
-import { apiGuard } from "./apiGuard";
+import { apiGuard, managerOnlyApi } from "./apiGuard";
 
 const app = express();
 app.use(apiGuard((_req, res) => { res.status(401).json({ error: "AUTH_REQUIRED" }); })); // stands in for requireAuth with no session
@@ -44,4 +44,13 @@ test("the login check does not depend on how the path is written", async t => {
   assert.equal(await status(server, "/api/onboarding/AbC%20123"), 200);
   assert.equal(await status(server, "/api/robot/next"), 200);
   assert.equal(await status(server, "/health"), 200);
+});
+
+test("candidate data is for the owner and managers, however the path is written", () => {
+  for (const p of ["/api/candidates", "/api/candidates/", "/api/candidates/abc", "/api/candidates/abc/hire", "/api/candidates/abc/send-form-sms", "/API/Candidates/abc",
+    "/api/hiring/candidates", "/api/hiring/candidates/abc/form", "/api/hiring/welcome/s1", "/api//hiring/candidates", "/api/%63andidates", "/api/employees/e1/interview", "/api/Employees/e1/interview/"])
+    assert.equal(managerOnlyApi(p), true, p);
+  // the joining form's link, other staff routes, and names that merely look alike are not touched
+  for (const p of ["/api/onboarding/tok", "/api/employees", "/api/employees/e1", "/api/employees/e1/store-assignments", "/api/payrolls/back-pay-candidates", "/api/ordering/s1/orders/o1/candidates", "/api/candidatesx", "/api/hiringx"])
+    assert.equal(managerOnlyApi(p), false, p);
 });
