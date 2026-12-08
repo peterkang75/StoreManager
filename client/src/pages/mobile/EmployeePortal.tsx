@@ -1,3 +1,4 @@
+import { ShotLink } from "@/components/ShotLink";
 import { useState, useEffect, useRef } from "react";
 import { AppHeader, HeaderBar, HEADER_ROUND, canGoBack } from "@/components/AppHeader";
 import { BottomNav, tabUrl } from "@/components/BottomNav";
@@ -2570,9 +2571,7 @@ function EditProfileView({ session, onBack }: { session: Session; onBack: () => 
                 <div className="flex flex-col gap-2">
                   <div className="flex items-center gap-2 rounded-md border border-border/40 bg-muted/30 px-3 py-3">
                     <FileText className="h-4 w-4 text-muted-foreground shrink-0" />
-                    <a href={form.passportUrl} target="_blank" rel="noopener noreferrer" className="flex-1 truncate text-sm text-blue-600 dark:text-blue-400">
-                      View Document
-                    </a>
+                    <ShotLink href={form.passportUrl} label="Passport" className="flex-1 truncate text-sm text-blue-600 dark:text-blue-400 text-left">View Document</ShotLink>
                     <Button size="icon" variant="ghost" className="shrink-0" onClick={() => setForm(f => ({ ...f, passportUrl: "" }))} data-testid="button-passport-remove">
                       <X className="h-4 w-4" />
                     </Button>
@@ -2614,9 +2613,7 @@ function EditProfileView({ session, onBack }: { session: Session; onBack: () => 
               {form.fhc ? (
                 <div className="flex items-center gap-2 rounded-md border border-border/40 bg-muted/30 px-3 py-3">
                   <FileText className="h-4 w-4 text-muted-foreground shrink-0" />
-                  <a href={form.fhc} target="_blank" rel="noopener noreferrer" className="flex-1 truncate text-sm text-blue-600 dark:text-blue-400">
-                    View Certificate
-                  </a>
+                  <ShotLink href={form.fhc} label="Food handler certificate" className="flex-1 truncate text-sm text-blue-600 dark:text-blue-400 text-left">View Certificate</ShotLink>
                   <Button size="icon" variant="ghost" className="shrink-0" onClick={() => setForm(f => ({ ...f, fhc: "" }))} data-testid="button-remove-fhc">
                     <X className="h-4 w-4" />
                   </Button>

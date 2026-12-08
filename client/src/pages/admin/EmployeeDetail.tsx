@@ -9,6 +9,7 @@ import { useLocation, useRoute } from "wouter";
 import { ChevronRight, CircleAlert, CircleCheck, ClipboardCopy, Eye, FileText, Link2, Loader2, Lock, MessageCircle, Phone, ShieldCheck, TriangleAlert, X } from "lucide-react";
 import { AdminLayout } from "@/components/layouts/AdminLayout";
 import { AppHeader, goBack, useBackCloses } from "@/components/AppHeader";
+import { ShotLink, isPdf } from "@/components/ShotLink";
 import { PickBox, TextBox } from "@/components/BoxField";
 import { OfficeOnly } from "@/components/OfficeOnly";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -36,7 +37,6 @@ const plus = (ymd: string, n: number) => { const d = new Date(`${ymd}T12:00:00Z`
 const hours = (r: Roster) => { const m = (t: string) => { const [h, mi] = (t || "0:0").split(":").map(Number); return h * 60 + mi; }; return Math.max(0, m(r.endTime) - m(r.startTime)) / 60; };
 const clock = (t: string) => { const [h, m] = t.split(":").map(Number); return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "am" : "pm"}`; };
 const mask = (name: string, v: string) => { const head = name === "passportNo" && v.length > 5 ? 2 : 0, tail = v.length > 4 ? 2 : 0; return v.slice(0, head) + "•".repeat(Math.max(4, v.length - head - tail)) + (tail ? v.slice(-tail) : ""); };
-const isPdf = (url: string) => /\.pdf($|\?)/i.test(url);
 
 export function AdminEmployeeDetail() {
   const { toast } = useToast();
@@ -53,7 +53,6 @@ export function AdminEmployeeDetail() {
   const [perStore, setPerStore] = useState<Record<string, { rate: string; fixedAmount: string }>>({});
   const [open, setOpen] = useState<string | null>(null);
   const [revealed, setRevealed] = useState<string[]>([]);
-  const [lightbox, setLightbox] = useState<string | null>(null);
   const [vevoModal, setVevoModal] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null); // "save" | "vevo" | "password" | an upload's field name
@@ -209,12 +208,12 @@ export function AdminEmployeeDetail() {
       <div key={name} className="mt-2 rounded-2xl bg-white p-3" data-testid={`doc-${name}`}>
         <div className="flex items-center gap-3">
           {url && !isPdf(url)
-            ? <img src={url} alt={LABEL[name]} onClick={() => setLightbox(url)} className="h-16 w-16 shrink-0 cursor-zoom-in rounded-xl bg-[#f1f1f1] object-cover" />
+            ? <ShotLink href={url} label={LABEL[name]} className="shrink-0"><img src={url} alt={LABEL[name]} className="h-16 w-16 cursor-zoom-in rounded-xl bg-[#f1f1f1] object-cover" /></ShotLink>
             : <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl bg-[#f1f1f1] text-[#6a6a6a]"><FileText className="h-6 w-6" strokeWidth={1.8} /></span>}
           <span className="min-w-0 flex-1">
             <span className="block text-[15.5px] font-semibold text-[#222222]">{LABEL[name]}{required.includes(name) && !url && <span className="ml-1.5 text-[12.5px] font-semibold text-[#c81e1e]">needed</span>}</span>
             <span className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
-              {url && <a href={url} target="_blank" rel="noreferrer" className={QUIET}>Open</a>}
+              {url && <ShotLink href={url} label={LABEL[name]} className={QUIET} data-testid={`button-open-${name}`}>Open</ShotLink>}
               <button type="button" className={QUIET} disabled={busy === name} onClick={() => pick(name)} data-testid={`button-upload-${name}`}>{busy === name ? "Uploading…" : url ? "Replace" : "Add"}</button>
               {url && <button type="button" className={`${QUIET} !text-[#c81e1e]`} onClick={() => set(name, null)}>Remove</button>}
             </span>
@@ -254,7 +253,7 @@ export function AdminEmployeeDetail() {
           <div className="flex items-center gap-3 rounded-2xl bg-white px-3.5 py-3">
             <FileText className="h-5 w-5 shrink-0 text-[#6a6a6a]" strokeWidth={1.8} />
             <span className="min-w-0 flex-1 text-[15px] font-semibold text-[#222222]">VEVO document</span>
-            <a href={cur.vevoUrl} target="_blank" rel="noreferrer" aria-label="Open the VEVO document" className="p-1 text-[#6a6a6a]" data-testid="button-view-vevo"><Eye className="h-5 w-5" strokeWidth={1.8} /></a>
+            <ShotLink href={cur.vevoUrl} label="Open the VEVO document" className="p-1 text-[#6a6a6a]" data-testid="button-view-vevo"><Eye className="h-5 w-5" strokeWidth={1.8} /></ShotLink>
             <button type="button" aria-label="Remove the VEVO document" className="p-1 text-[#6a6a6a]" onClick={async () => { try { await put({ vevoUrl: null }); await refresh(); } catch (e) { oops(e); } }} data-testid="button-remove-vevo"><X className="h-5 w-5" strokeWidth={1.8} /></button>
           </div>
         )}
@@ -280,7 +279,7 @@ export function AdminEmployeeDetail() {
       {(joined?.docs ?? []).filter(d => d.docType === "SIGNATURE" || (d.docType === "SELFIE" && !cur.selfieUrl) || (d.docType === "PASSPORT_COVER" && !cur.passportUrl)).map(d => (
         <div key={d.docType} className="mt-2 rounded-2xl bg-white p-3">
           <p className="mb-1 text-[13px] text-[#6a6a6a]">{{ SIGNATURE: "Signature", SELFIE: "Selfie", PASSPORT_COVER: "Passport cover" }[d.docType]}</p>
-          {isPdf(d.url) ? <a href={d.url} target="_blank" rel="noreferrer" className={QUIET}>Open the PDF</a> : <img src={d.url} alt="" onClick={() => setLightbox(d.url)} className="h-24 max-w-full cursor-zoom-in object-contain" data-testid={`img-join-${d.docType.toLowerCase()}`} />}
+          <ShotLink href={d.url} label={d.docType === "SIGNATURE" ? "Signature" : d.docType === "SELFIE" ? "Selfie" : "Passport cover"} className={isPdf(d.url) ? QUIET : "block"}>{isPdf(d.url) ? "Open the PDF" : <img src={d.url} alt="" className="h-24 max-w-full cursor-zoom-in object-contain" data-testid={`img-join-${d.docType.toLowerCase()}`} />}</ShotLink>
         </div>
       ))}
     </>,
@@ -381,7 +380,7 @@ export function AdminEmployeeDetail() {
             <AppHeader barOnly title={full} sub={[myStores.join(", "), ROLE_NAME[employee.role] ?? employee.role].filter(Boolean).join(" · ")} onBack={() => goBack("/admin/employees")} />
             <button type="button" onClick={() => go("/admin/employees")} className={`mb-3 max-md:hidden ${QUIET}`}>All employees</button>
             <div className="flex items-center gap-3.5">
-              <span className={cur.selfieUrl ? "cursor-zoom-in" : ""} onClick={() => cur.selfieUrl && setLightbox(cur.selfieUrl)}><Face e={cur} size={64} /></span>
+              {cur.selfieUrl ? <ShotLink href={cur.selfieUrl} label="Selfie" className="cursor-zoom-in"><Face e={cur} size={64} /></ShotLink> : <Face e={cur} size={64} />}
               <span className="min-w-0">
                 <span className="block truncate text-[21px] font-semibold tracking-tight text-[#222222]" data-testid="text-employee-name">{first}{employee.status !== "ACTIVE" && <span className="ml-2 rounded-[10px] bg-[#f1f1f1] px-2 py-0.5 align-middle text-[12px] font-semibold text-[#6a6a6a]">Inactive</span>}</span>
                 <span className="block truncate text-[14px] text-[#6a6a6a]">{[full, cur.phone].filter(Boolean).join(" · ")}</span>
@@ -465,13 +464,6 @@ export function AdminEmployeeDetail() {
               <button type="button" className={RED} onClick={() => { window.open("https://online.immi.gov.au/lusc/login", "_blank"); setVevoModal(false); }} data-testid="button-open-vevo-login">Open VEVO</button>
             </div>
           </div>
-        </div>
-      )}
-
-      {lightbox && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80" onClick={() => setLightbox(null)} data-testid="lightbox-overlay">
-          <img src={lightbox} alt="" className="max-h-[90vh] max-w-[90vw] rounded-xl object-contain" />
-          <button type="button" aria-label="Close" className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center rounded-full bg-white text-[#222222]" data-testid="button-lightbox-close"><X className="h-5 w-5" /></button>
         </div>
       )}
     </AdminLayout>
