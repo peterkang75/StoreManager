@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AppHeader, useBackCloses } from "@/components/AppHeader";
+import { ShotLink } from "@/components/ShotLink";
 import { useQuery } from "@tanstack/react-query";
 import { AdminLayout } from "@/components/layouts/AdminLayout";
 import { Input } from "@/components/ui/input";
@@ -1710,8 +1711,8 @@ function OrderCheckDetail({ storeId, order: o, lang, isAdmin }: { storeId: strin
     <div className="px-3 pb-3 space-y-2">
       {o.note && <p className="text-xs"><span className="text-muted-foreground">{t.noteLbl}:</span> {o.note}</p>}
       <ContactButton b={sheet?.suppliers.find(b => b.supplierId === o.supplierId)} t={t} />
-      {o.robotShot && <a href={o.robotShot} target="_blank" rel="noreferrer" className="text-xs underline">{t.cartShot}</a>}
-      {o.placedShot && <a href={o.placedShot} target="_blank" rel="noreferrer" className="ml-3 text-xs underline">{t.proofShot}</a>}
+      {o.robotShot && <ShotLink href={o.robotShot} label={t.cartShot} className="text-xs underline">{t.cartShot}</ShotLink>}
+      {o.placedShot && <ShotLink href={o.placedShot} label={t.proofShot} className="ml-3 text-xs underline">{t.proofShot}</ShotLink>}
       {o.channel === "robot" && (o.status === "in_cart" || o.status === "failed" || o.status === "cancel_failed") && <ResolveButtons storeId={storeId} order={o} lang={lang} isAdmin={isAdmin} />}
       {o.status === "sent" && o.check === "pending" && <p className="text-xs text-muted-foreground">{t.pendingHelp}</p>}
       {isAdmin && o.status === "sent" && <DeliveryDayChange storeId={storeId} order={o} t={t} />}
@@ -1805,8 +1806,8 @@ function OrderRecord({ storeId, order: o, lang, isAdmin, tint }: { storeId: stri
       )}
       {isAdmin && (o.robotShot || o.placedShot || supCancel) && (
         <p className="flex flex-wrap gap-2">
-          {o.robotShot && <a href={o.robotShot} target="_blank" rel="noreferrer" className={pill} aria-label={t.cartShot} data-testid={`link-cart-shot-${o.id}`}><ShoppingCart className="h-4 w-4" />{m.cart}</a>}
-          {o.placedShot && <a href={o.placedShot} target="_blank" rel="noreferrer" className={pill} aria-label={t.proofShot} data-testid={`link-proof-shot-${o.id}`}><Receipt className="h-4 w-4" />{m.proof}</a>}
+          {o.robotShot && <ShotLink href={o.robotShot} label={t.cartShot} className={pill} data-testid={`link-cart-shot-${o.id}`}><ShoppingCart className="h-4 w-4" />{m.cart}</ShotLink>}
+          {o.placedShot && <ShotLink href={o.placedShot} label={t.proofShot} className={pill} data-testid={`link-proof-shot-${o.id}`}><Receipt className="h-4 w-4" />{m.proof}</ShotLink>}
           {supCancel && <button type="button" className={`${pill} text-[#6a6a6a]`} onClick={() => resolveOrder(storeId, o.id, "supplier_cancelled", t, toast, undefined, siteNoGuess(o))} data-testid={`button-supplier-cancelled-${o.id}`}><Ban className="h-4 w-4" />{t.supCancel}</button>}
         </p>
       )}
@@ -1911,7 +1912,7 @@ function NeedsAction({ storeId, lang, robotSeenAt, isAdmin }: { storeId: string;
             : o.error && <p className="text-[14px] font-medium leading-snug text-[#c13515]">{o.error}</p>}
           <ul className="text-[13px] text-[#6a6a6a]">{o.lines.map((l, i) => <li key={i}>{l.ordered} × {l.name}</li>)}</ul>
           {o.note && <p className="text-[13px]"><span className="text-[#6a6a6a]">{t.noteLbl}:</span> {o.note}</p>}
-          {o.robotShot && <a href={o.robotShot} target="_blank" rel="noreferrer" className="block text-[13px] underline">{t.cartShot}</a>}
+          {o.robotShot && <ShotLink href={o.robotShot} label={t.cartShot} className="block text-[13px] underline">{t.cartShot}</ShotLink>}
           {unsent(o) ? (
             <div className="flex flex-col gap-2 sm:max-w-sm">
               {canSend ? <button type="button" className={BTN_RED} onClick={() => again(o, false)} data-testid={`button-order-again-${o.id}`}>{t.again}</button> : sorts}
