@@ -931,6 +931,7 @@ function GroupSheet({ storeId, group, names, onClose, onDone }: { storeId: strin
         catch (e) { fail(toast, "Could not undo it")(e); }
       };
       toast({ title: group ? `Added ${rows.length} ${rows.length === 1 ? "product" : "products"} to ${label}` : `Grouped ${rows.length} products as ${label}`,
+        duration: 10000, // long enough to read the group and reach Undo on a phone (the default is 5 s)
         action: <ToastAction altText="Undo" onClick={undo} data-testid="button-group-undo">Undo</ToastAction> });
     } catch (e) { fail(toast, "Could not group them")(e); invalidateProducts(); }
     finally { setBusy(false); }

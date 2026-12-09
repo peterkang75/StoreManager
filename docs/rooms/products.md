@@ -135,3 +135,14 @@
 - 가격 없이 추가하면 가격 줄이 없어 주문 화면에 안 뜬다(추가 창에 한 줄 안내).
 - 2026-12-09 사장님 승인("다른 물품")으로 손으로 추가한 Takeaway Ginger에 매장을 붙임. 근거: Yangzi River 가격 기록 99건과 주문 설정이 모두 Sushi뿐. 바꾼 것은 `product_prices` 한 줄(id `d55a9855-f046-4274-a534-257cf1f10be0`)의 `store_id`: 전 = NULL, 후 = `3a951c2a-4722-4195-b05c-e5d97f786e7e`(Sushi). 되돌리기: 그 줄의 `store_id`를 NULL로. 상품·가격·단위는 그대로. Sushi 주문 화면 Yangzi River에 뜨는 것 확인(`data/order-screen-check/products-manual-order-check.md`).
 - 같은 이름 두 줄 구별: 주문 화면에서 손으로 추가한 쪽은 단위 kg·`$0.52/100g`, 인보이스 쪽은 작은 글씨 `Pink Ginger [10]`·단위 pk·`last 1`. 사진은 둘 다 없음. 이름 바꾸기는 사장님 결정 대기.
+
+## 2026-12-09 Compare prices에서 묶음 만들기 (772f33b)
+- 사장님이 Products에서 묶음 만드는 곳을 못 찾음. 시안 `data/mockups/new-group.png` 승인("시안대로 해").
+- `GroupSheet`(Products.tsx 끝): 새 묶음(이름 + 2개 이상) 또는 기존 묶음에 추가(1개 이상, 이름 칸 없음). 휴대폰은 아래에서 올라오는 창, PC는 오른쪽 옆 창(448px). `useBackCloses`로 뒤로 가기에 닫힘.
+- 저장 방식은 그대로: 새 묶음은 기존 `POST /api/product-groups`, 추가·되돌리기는 새 `PUT /api/product-groups/members`(`moveToGroups`, 한 번에 처리). 묶음을 따로 저장하는 두 번째 길 없음.
+- 목록: 고른 매장의 상품, 숨긴 것·수수료 줄 제외, 이름순. 아무것도 안 쳤을 때 앞 60줄 + "Showing 60 of N. Search to find the rest." 이미 그 묶음에 있는 상품은 빠짐.
+- 다른 묶음에 있던 상품: 줄 아래 `Now in "X" · will move here`, 저장하면 옮겨짐. 옛 묶음이 1개나 0개로 남아도 지우지 않음(오늘과 같음 — 매장을 고른 화면에서는 0개 묶음이 안 보이고, 1개 묶음은 카드로 남음).
+- Undo: 화면이 저장 직전의 각 상품 묶음을 기억했다가 그대로 되돌리고, 새로 만든 묶음은 비었을 때만 지움. `group_picks`는 묶을 때도 되돌릴 때도 건드리지 않음(오늘 한 개 옮길 때와 같음): 상품이 묶음을 떠나면 그 추천은 주문 화면에서 무시되고, 돌아오면 다시 살아남 → 되돌리면 추천도 정확히 전과 같음. 한계: Undo는 알림이 떠 있는 10초 동안만, 그 사이 다른 사람이 같은 상품을 또 옮겼다면 그것도 덮어씀.
+- 버튼이 꺼진 이유를 아래 문장에 표시: "Give the group a name" / "Tick at least two products" / `There is already a group called "X". Use Add products on it.`(대소문자 무시; 서버도 같은 이름은 거절).
+- 시안과 다른 점: 알림은 앱의 기존 알림(위쪽 흰 상자)을 씀 — 시안의 아래쪽 검은 막대가 아님. 입력 칸은 창 전체 공통 모양(`fieldCls`).
+- 확인: 운영 화면에 가짜 자료를 끼워(`data/order-screen-check/new-group-fake.js`, 서버로 간 쓰기 0건) 390·1440 폭. 기록 `new-group-check.md`, 캡처 `new-group-0*.png`.
