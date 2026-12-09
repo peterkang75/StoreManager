@@ -20,8 +20,10 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { useToast } from "@/hooks/use-toast";
+import { ToastAction } from "@/components/ui/toast";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { apiRequest, queryClient } from "@/lib/queryClient";
-import { AlertCircle, Camera, ChevronDown, ChevronLeft, ChevronRight, Image as ImageIcon, Loader2, MoreHorizontal, Plus, RotateCcw, Search, SlidersHorizontal, Star, TrendingDown, TrendingUp } from "lucide-react";
+import { AlertCircle, Camera, Check, ChevronDown, ChevronLeft, ChevronRight, Image as ImageIcon, Loader2, MoreHorizontal, Plus, RotateCcw, Search, SlidersHorizontal, Star, TrendingDown, TrendingUp } from "lucide-react";
 import type { Store, Supplier } from "@shared/schema";
 import { formatPack, type Pack } from "@shared/packSize";
 
@@ -715,6 +717,8 @@ function GroupsView({ storeId, onOpen }: { storeId?: string; onOpen: (p: Product
   const [newName, setNewName] = useState("");
   const [deleting, setDeleting] = useState<Group | null>(null);
   const [showHidden, setShowHidden] = useState(false);
+  const [sheet, setSheet] = useState<Group | "new" | null>(null); // the tick-the-products sheet: a new group, or more products for one
+  const [fresh, setFresh] = useState<string | null>(null); // the group just made or added to: first and outlined until the tab is left
   const { data: allGroups = [] } = useQuery<Group[]>({ queryKey: ["/api/product-groups"] });
   const { data: hiddenWords = [] } = useQuery<string[]>({ queryKey: ["/api/product-groups/suggestions/hidden"] });
   const word = (w: string) => w.charAt(0) + w.slice(1).toLowerCase();
@@ -758,16 +762,19 @@ function GroupsView({ storeId, onOpen }: { storeId?: string; onOpen: (p: Product
 
   return (
     <div data-testid="view-compare">
-      <p className="mt-3.5 text-[13.5px] leading-snug text-[#6a6a6a]">Same item from different suppliers, by price per 100{"\u00a0"}g or each.</p>
+      <div className="mt-3.5 flex items-center gap-3">
+        <p className="min-w-0 flex-1 text-[13.5px] leading-snug text-[#6a6a6a]">Same item from different suppliers, by price per 100{"\u00a0"}g or each.</p>
+        <button type="button" disabled={!storeId} onClick={() => setSheet("new")} className="flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-[#222222] pl-3.5 pr-4 text-[15px] font-semibold text-white disabled:opacity-50" data-testid="button-new-group"><Plus className="h-[18px] w-[18px]" aria-hidden />New group</button>
+      </div>
       <div className="grid items-start gap-3 pt-3 md:grid-cols-2">
         {isLoading ? <p className="text-[14px] text-[#6a6a6a]">Loading…</p>
-          : groups.length === 0 ? <p className="text-[14px] text-[#6a6a6a]">No groups yet. Use an idea below, or set a group inside a product.</p>
-          : groups.map(g => {
+          : groups.length === 0 ? <p className="text-[14px] text-[#6a6a6a]">No groups yet. Tap New group, or use an idea below.</p>
+          : [...groups].sort((a, b) => +(b.id === fresh) - +(a.id === fresh)).map(g => {
             const priced = g.items.filter(i => i.perUnitPrice != null);
             const best = priced[0]?.perUnitPrice ?? null;
             const units = new Set(priced.map(i => i.pack?.unit));
             return (
-              <section key={g.id} className={card} data-testid={`card-group-${g.id}`}>
+              <section key={g.id} className={`${card} ${g.id === fresh ? "ring-2 ring-[#222222]" : ""}`} data-testid={`card-group-${g.id}`}>
                 <div className="flex items-center gap-2 pb-2.5">
                   <h2 className="min-w-0 flex-1 truncate text-[16px] font-bold text-[#222222]">{g.name}</h2>
                   <span className="text-[13px] text-[#6a6a6a]">{g.items.length} {g.items.length === 1 ? "product" : "products"}</span>
@@ -789,6 +796,7 @@ function GroupsView({ storeId, onOpen }: { storeId?: string; onOpen: (p: Product
                     <span className={`shrink-0 text-right ${perLabel(i.lastPrice, i.pack) ? "text-[15px] font-semibold text-[#222222]" : "text-[13px] text-[#6a6a6a]"}`}>{perLabel(i.lastPrice, i.pack) ?? "No size"}</span>
                   </button>
                 ))}
+                <button type="button" className={`${cardRow} -mb-1 gap-2 text-[14.5px] font-semibold text-[#222222]`} onClick={() => setSheet(g)} data-testid={`button-group-add-${g.id}`}><Plus className="h-[18px] w-[18px]" aria-hidden />Add products</button>
               </section>
             );
           })}
@@ -820,6 +828,8 @@ function GroupsView({ storeId, onOpen }: { storeId?: string; onOpen: (p: Product
           </>}
         </section>
       )}
+
+      {sheet && storeId && <GroupSheet key={sheet === "new" ? "new" : sheet.id} storeId={storeId} group={sheet === "new" ? null : sheet} names={allGroups.map(g => g.name)} onClose={() => setSheet(null)} onDone={setFresh} />}
 
       <Dialog open={pick !== null} onOpenChange={o => { if (!o && !busy) setPick(null); }}>
         <DialogContent className="max-h-[85vh] max-w-lg overflow-y-auto">
@@ -883,5 +893,87 @@ function GroupsView({ storeId, onOpen }: { storeId?: string; onOpen: (p: Product
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  );
+}
+
+/** Tick products into a group: a new one (name + at least two), or more for an existing one. A product is in one group at a time, so a ticked one leaves its old group. */
+function GroupSheet({ storeId, group, names, onClose, onDone }: { storeId: string; group: Group | null; names: string[]; onClose: () => void; onDone: (groupId: string) => void }) {
+  const { toast } = useToast();
+  const phone = useIsMobile();
+  useBackCloses(onClose);
+  // the picked store's products, hidden ones and fee lines left out (the list's own defaults)
+  const { data: products = [], isLoading } = useQuery<ProductRow[]>({ queryKey: [`/api/products?storeId=${storeId}`] });
+  const [name, setName] = useState("");
+  const [q, setQ] = useState("");
+  const [ticked, setTicked] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const found = useMemo(() => products
+    .filter(p => p.groupId !== group?.id)
+    .filter(p => { const hay = [p.name, p.nickname, p.brand, p.supplierName, p.supplierShort, p.sku].join(" ").toLowerCase(); return words.every(w => hay.includes(w)); })
+    .sort((a, b) => shownName(a).localeCompare(shownName(b))), [products, group?.id, q]);
+  const MAX = 60; // enough to scroll; the search finds the rest
+  const taken = !group && names.some(n => n.trim().toLowerCase() === name.trim().toLowerCase());
+  const need = group ? 1 : 2;
+  const why = !group && !name.trim() ? "Give the group a name" : taken ? `There is already a group called "${name.trim()}". Use Add products on it.`
+    : ticked.size < need ? (group ? "Tick the products to add" : "Tick at least two products") : null;
+  const save = async () => {
+    const rows = products.filter(p => ticked.has(p.id));
+    const before = rows.map(p => ({ id: p.id, groupId: p.groupId })); // where each one was, for Undo
+    const label = group?.name ?? name.trim();
+    setBusy(true);
+    try {
+      const gid = group ? group.id : (await (await apiRequest("POST", "/api/product-groups", { name: label, productIds: before.map(b => b.id) })).json()).id as string;
+      if (group) await apiRequest("PUT", "/api/product-groups/members", { moves: before.map(b => ({ id: b.id, groupId: gid })) });
+      await invalidateProducts(); onDone(gid); onClose();
+      const undo = async () => {
+        try { await apiRequest("PUT", "/api/product-groups/members", { moves: before, dropGroupId: group ? null : gid }); await invalidateProducts(); toast({ title: "Put back as it was" }); }
+        catch (e) { fail(toast, "Could not undo it")(e); }
+      };
+      toast({ title: group ? `Added ${rows.length} ${rows.length === 1 ? "product" : "products"} to ${label}` : `Grouped ${rows.length} products as ${label}`,
+        action: <ToastAction altText="Undo" onClick={undo} data-testid="button-group-undo">Undo</ToastAction> });
+    } catch (e) { fail(toast, "Could not group them")(e); invalidateProducts(); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Sheet open onOpenChange={o => { if (!o && !busy) onClose(); }}>
+      <SheetContent side={phone ? "bottom" : "right"} className={`flex flex-col gap-0 p-0 [&>button]:right-3 [&>button]:top-4 [&>button]:grid [&>button]:h-10 [&>button]:w-10 [&>button]:place-items-center ${phone ? "h-[92dvh] rounded-t-[28px] border-0" : "w-full sm:max-w-md"}`} data-testid="sheet-group">
+        <div className="px-5 pt-5">
+          <SheetTitle className="pr-10 text-[22px] font-bold text-[#222222]">{group ? `Add to ${group.name}` : "New group"}</SheetTitle>
+          <SheetDescription className="sr-only">Tick the products that are the same item from different suppliers.</SheetDescription>
+          {!group && <F label="Group name" className="mt-3"><Input value={name} onChange={e => setName(e.target.value)} maxLength={60} placeholder="e.g. Ginger" className={fieldCls} data-testid="input-group-name" /></F>}
+          <label className="relative mt-3 block">
+            <Search className="pointer-events-none absolute left-4 top-1/2 h-[18px] w-[18px] -translate-y-1/2 text-[#6a6a6a]" aria-hidden />
+            <Input value={q} onChange={e => setQ(e.target.value)} placeholder="Search products" aria-label="Search products" className={`${fieldCls} rounded-full pl-11`} data-testid="input-group-search" />
+          </label>
+        </div>
+        <div className="mt-2 min-h-0 flex-1 overflow-y-auto px-5" role="group" aria-label="Products">
+          {isLoading ? <p className="py-4 text-[14px] text-[#6a6a6a]">Loading…</p>
+            : found.length === 0 ? <p className="py-4 text-[14px] text-[#6a6a6a]">{q.trim() ? "No product matches." : "No products to add."}</p>
+            : found.slice(0, MAX).map(p => {
+              const on = ticked.has(p.id);
+              return (
+                <button key={p.id} type="button" role="checkbox" aria-checked={on} className="flex w-full items-center gap-3 border-b border-[#eeeeee] py-2.5 text-left"
+                  onClick={() => setTicked(prev => { const n = new Set(prev); on ? n.delete(p.id) : n.add(p.id); return n; })} data-testid={`row-group-pick-${p.id}`}>
+                  <Pic url={p.photoUrl} />
+                  <span className="min-w-0 flex-1">
+                    <b className="block truncate text-[15px] font-semibold text-[#222222]">{shownName(p)}</b>
+                    <span className="block truncate text-[13px] text-[#6a6a6a]">{[p.supplierShort, packText(p.pack) ?? p.unit, p.lastPrice == null ? null : aud(p.lastPrice)].filter(Boolean).join(" · ")}</span>
+                    {p.groupId && <span className="block truncate text-[13px] text-[#6a6a6a]">Now in "{p.groupName}" · will move here</span>}
+                  </span>
+                  <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-full border-2 ${on ? "border-[#222222] bg-[#222222] text-white" : "border-[#cfcfcf] text-transparent"}`}><Check className="h-4 w-4" strokeWidth={3} aria-hidden /></span>
+                </button>
+              );
+            })}
+          {found.length > MAX && <p className="py-3 text-[13px] text-[#6a6a6a]">Showing {MAX} of {found.length}. Search to find the rest.</p>}
+        </div>
+        <div className="border-t border-[#eeeeee] px-5 pt-3" style={{ paddingBottom: "calc(env(safe-area-inset-bottom) + 16px)" }}>
+          <p className={`pb-2.5 text-center text-[13.5px] ${why ? "text-[#b45309]" : "text-[#6a6a6a]"}`} aria-live="polite" data-testid="text-group-why">{why ?? "The same item from different suppliers"}</p>
+          <button type="button" disabled={busy || !!why} onClick={save} className="flex h-[52px] w-full items-center justify-center gap-2 rounded-full bg-[#222222] text-[16px] font-semibold text-white disabled:bg-[#dddddd] disabled:text-[#8a8a8a]" data-testid="button-group-save">
+            {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}{group ? `Add ${ticked.size} ${ticked.size === 1 ? "product" : "products"}` : `Group ${ticked.size} ${ticked.size === 1 ? "product" : "products"}`}
+          </button>
+        </div>
+      </SheetContent>
+    </Sheet>
   );
 }

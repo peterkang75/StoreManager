@@ -20,7 +20,7 @@ import { sweepLineItems, startLineItemSweep } from "./lineItemStore";
 import { reconcileStatements, fillMissingStatementDates } from "./statementRecon";
 import { resolveStoreFromAliases } from "./storeAliases";
 import { startAutoPaySweep } from "./autoPay";
-import { syncProducts, startProductSync, listProducts, productHistory, createManualProduct, addManualPrice, updateProduct, listGroups, createGroup, renameGroup, deleteGroup, suggestGroups, hiddenSuggestions, setSuggestionHidden, groupSiblings, setGroupPick } from "./productStore";
+import { syncProducts, startProductSync, listProducts, productHistory, createManualProduct, addManualPrice, updateProduct, listGroups, createGroup, moveToGroups, renameGroup, deleteGroup, suggestGroups, hiddenSuggestions, setSuggestionHidden, groupSiblings, setGroupPick } from "./productStore";
 import { fetchLinkedPdfs, backfillLinkedPdfs } from "./linkedPdf";
 import { gmailConfigured, gmailAuthUrl, gmailCallback, gmailDisconnect, gmailStatus, pollGmail, startGmailPoll, backfillGmail, claimMessageId } from "./gmailInbox";
 import { registerRobotWatch, claimCheck, siteLocked, siteOfOrder, cartNotes, resumeLogin } from "./robotWatch";
@@ -5037,6 +5037,17 @@ export async function registerRoutes(
       if (!name) return res.status(400).json({ error: "name is required" });
       const ids = Array.isArray(req.body?.productIds) ? req.body.productIds.filter((x: any) => typeof x === "string") : [];
       res.json({ id: await createGroup(name, ids) });
+    } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
+  });
+  // several products into (or back into) groups at once: "Add products" and Undo on the Products page
+  app.put("/api/product-groups/members", async (req: Request, res: Response) => {
+    try {
+      const moves = (Array.isArray(req.body?.moves) ? req.body.moves : [])
+        .filter((m: any) => typeof m?.id === "string" && (m.groupId === null || typeof m.groupId === "string"))
+        .map((m: any) => ({ id: m.id as string, groupId: (m.groupId || null) as string | null }));
+      if (!moves.length) return res.status(400).json({ error: "moves is required" });
+      await moveToGroups(moves, typeof req.body?.dropGroupId === "string" && req.body.dropGroupId ? req.body.dropGroupId : null);
+      res.json({ ok: true });
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });
   app.patch("/api/product-groups/:id", async (req: Request, res: Response) => {

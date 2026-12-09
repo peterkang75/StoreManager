@@ -266,6 +266,19 @@ export async function createGroup(name: string, productIds: string[]) {
   return g.id as string;
 }
 
+/**
+ * Put several products into groups in one go (groupId null = out of any group): "Add products" on a
+ * group, and Undo, which sends every product back where it was. dropGroupId removes the group Undo
+ * just emptied, and only if it really is empty. group_picks are left alone, as with a single move:
+ * a pick whose product left the group is ignored by the order screen and counts again if it comes back.
+ */
+export async function moveToGroups(moves: Array<{ id: string; groupId: string | null }>, dropGroupId?: string | null) {
+  await db.transaction(async tx => {
+    for (const m of moves) await tx.execute(sql`UPDATE supplier_products SET group_id = ${m.groupId}, updated_at = now() WHERE id = ${m.id}`);
+    if (dropGroupId) await tx.execute(sql`DELETE FROM item_groups g WHERE g.id = ${dropGroupId} AND NOT EXISTS (SELECT 1 FROM supplier_products p WHERE p.group_id = g.id)`);
+  });
+}
+
 export async function renameGroup(id: string, name: string) {
   await db.execute(sql`UPDATE item_groups SET name = ${name} WHERE id = ${id}`);
 }
