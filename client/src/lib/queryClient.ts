@@ -177,6 +177,12 @@ export const queryClient = new QueryClient({
   },
 });
 
+// An admin page opened by its address: the store list every page waits for is asked together with the sign-in check,
+// not after it. Same request, same answer, kept exactly as long as before.
+if (typeof window !== "undefined" && window.location.pathname.startsWith("/admin") && window.location.pathname !== "/admin/login" && localStorage.getItem(ADMIN_TOKEN_KEY)) {
+  queryClient.prefetchQuery({ queryKey: ["/api/stores"] });
+}
+
 // What failed to load is asked for again when the app comes back to the front or the line returns — no closing and reopening.
 if (typeof window !== "undefined") {
   const retryFailed = () => { if (document.visibilityState === "visible") queryClient.refetchQueries({ predicate: q => q.state.status === "error" }); };

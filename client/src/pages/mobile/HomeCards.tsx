@@ -235,7 +235,7 @@ export function OrdersToday({ session, onOpen }: { session: { storeId?: string |
   const { data: all = [] } = useQuery<Store[]>({ queryKey: ["/api/stores"] });
   const mine = orderStores(session, all);
   const sheets = useQueries({ queries: mine.map(s => ({ queryKey: [`/api/ordering/${s.id}`] })) });
-  const orders = useQueries({ queries: mine.map((s, i) => ({ queryKey: [`/api/ordering/${s.id}/orders`], enabled: !!(sheets[i]?.data as Sheet | undefined)?.perms.canOrder })) });
+  const orders = useQueries({ queries: mine.map((s, i) => ({ queryKey: [`/api/ordering/${s.id}/orders`], enabled: (sheets[i]?.data as Sheet | undefined)?.perms.canOrder !== false })) }); // asked together with the sheet, not after it; the server refuses it to anyone who may not order (orderGate), and nothing shows without canOrder
   const dow = new Date().getDay(), day = new Date().toDateString();
   const rows = mine.flatMap((s, i) => {
     const sheet = sheets[i]?.data as Sheet | undefined;

@@ -3,6 +3,7 @@ import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { AppHeader, HeaderBar, HEADER_ROUND, canGoBack } from "@/components/AppHeader";
 import { BottomNav, tabUrl } from "@/components/BottomNav";
 import { NotifyBell } from "@/components/NotifyBell";
+import { ahead } from "@/lib/ahead";
 import sushimeLogo from "../../assets/sushime_logo.png";
 import eatemLogo from "../../assets/eatem_logo.png";
 import { useLocation } from "wouter";
@@ -1484,11 +1485,14 @@ export function HomeTab({ session, onEditProfile, onOpenPoll, onOpenOrder }: { s
     return names;
   })() : [];
 
+  // The home store is known from sign-in, so notices and the close check are asked at once, together with the profile
+  // (they used to wait for it). Once the profile is in, its store is the one used — the answer shown is the same as before.
+  const homeStore = ((employeeProfile ? employeeProfile.storeId : session.storeId) || undefined) as string | undefined;
   const { data: portalNotices = [] } = useQuery<Notice[]>({
-    queryKey: ["/api/notices", "portal", employeeProfile?.storeId],
+    queryKey: ["/api/notices", "portal", homeStore],
     queryFn: async () => {
       const params = new URLSearchParams({ activeOnly: "true" });
-      if (employeeProfile?.storeId) params.set("storeId", employeeProfile.storeId);
+      if (homeStore) params.set("storeId", homeStore);
       const res = await fetch(`/api/notices?${params}`);
       if (!res.ok) return [];
       return res.json();
@@ -1498,7 +1502,7 @@ export function HomeTab({ session, onEditProfile, onOpenPoll, onOpenOrder }: { s
   });
 
   // has this person's store sent today's close report? (only whether one exists is read)
-  const closeStore = employeeProfile?.storeId as string | undefined;
+  const closeStore = homeStore;
   const { data: closedToday } = useQuery<boolean>({
     queryKey: ["/api/daily-close-forms", closeStore, today],
     queryFn: async () => {
@@ -3178,6 +3182,9 @@ export function EmployeePortal() {
   const handleBack = () => (canGoBack() ? window.history.back() : go(subView ? activeTab : "home", null, true));
 
   const { data: headerStores = [] } = useQuery<Store[]>({ queryKey: ["/api/stores"], enabled: !!session });
+  // a manager's three big pages are fetched once the first screen is idle (staff never download them)
+  const managerial = !!session && isManagerial(session.role);
+  useEffect(() => { if (managerial) ahead(["/admin/approvals", "/admin/rosters", "/admin/timesheets"]); }, [managerial]);
   const roleUpper = session?.role?.toUpperCase();
   const { data: headerPermissions = [] } = useQuery<Array<{ role: string; route: string; allowed: boolean }>>({
     queryKey: ["/api/permissions"],

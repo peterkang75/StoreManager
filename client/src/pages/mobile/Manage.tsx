@@ -1,7 +1,9 @@
 // The phone "Manage" menu: the admin pages an owner or manager reaches from the Staff Portal.
 // Which rows a person sees comes from Access Control (the same table the computer's sidebar reads);
 // whether a page has a phone screen at all is fixed here.
+import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { ahead } from "@/lib/ahead";
 import { useLocation } from "wouter";
 import { phoneTarget } from "@shared/phonePages";
 import { Bell, MessageSquareText, SlidersHorizontal, CalendarDays, LayoutDashboard, ChevronRight, ClipboardCheck, FileText, History, Megaphone, Package, Store, Truck, UserCheck, Users, Wallet, type LucideIcon } from "lucide-react";
@@ -53,6 +55,8 @@ export function ManageTab({ role, today, onOpenApprovals, onOpenRoster, onOpenAt
   const [, navigate] = useLocation();
   const { data: perms = [] } = useQuery<Perm[]>({ queryKey: ["/api/permissions"], staleTime: 60_000, enabled: !owner });
   const can = (row: Row) => owner || (!row.ownerOnly && perms.some(p => p.role === r && p.route === row.url && p.allowed));
+  // the pages this person can open from here are fetched while they read the list
+  useEffect(() => { ahead(GROUPS.flatMap(g => g.rows).filter(row => shown(row) && can(row)).map(row => row.url)); }, [owner, perms.length]);
 
   // the one live line: what is waiting in this pay cycle and the one before (the same list the approvals screen reads)
   const { data: pending } = useQuery<Pending[]>({
