@@ -470,6 +470,7 @@ All tables use `varchar` UUID primary keys (`gen_random_uuid()`).
     - [x] 배달 하루만 건너뛰기: 주문서의 Skip this delivery·호박색 띠와 Undo·앞날 스위치, 건너뛴 날은 안 채움, 알림 종류 order_skipped 추가 (12-08). 규칙은 docs/rooms/order-screen.md 83번. 운영에서 실제 날을 건너뛰는 것은 사장님이 직접.
     - [x] 주문 그림(Cart·Confirmation)이 설치 앱에서 안 닫히던 것: 새 창 링크 → 닫기 버튼 있는 공용 그림 창 ShotLink, 뒤로 가기로도 닫힘 (12-08). 규칙은 docs/rooms/order-screen.md 84번. 직원 서류 링크(EmployeeDetail·EmployeePortal)는 같은 종류로 남음.
     - [x] 직원 서류 링크(직원 상세·직원 포털)도 닫을 수 있는 공용 창 ShotLink 로: 그림·PDF(내려받기 버튼)·못 여는 파일 안내, 바깥 주소는 링크 그대로 (12-08). 규칙은 docs/rooms/order-screen.md 85번. 아이폰 시뮬레이터 설치 앱에서 닫기 버튼 위치 확인, 옆으로 밀기는 미확인.
+    - [x] 앱 첫 열기 속도·안 열림: 화면별 나눠 받기, /assets 장기 보관, 없는 파일 404+한 번 자동 새로고침, 10초 뒤 "Try again", 읽기 요청 12초 제한·자동 재시도, 안 쓰는 Google 글꼴 링크 삭제 (12-09). 포털 첫 화면 592KB→242KB. 규칙·증거는 docs/rooms/order-screen.md 86번. 남은 결정: 오프라인 보관(sw.js), Railway 무중단 배포 설정, 포털 로그인 하루 만료.
     - 문자 길이: 물품 3개 + 링크 ≈ 270자(2통 분량), 7개 ≈ 400자(3통 분량). 링크 유무로는 거의 차이 없음.
     - [ ] 매장 자체 연락처(전화·메일) 칸은 Crew에 없음 — 링크 없는 문자 글은 매장 이름만 댐. 필요하면 사장님 결정 후 칸 추가.
     - [ ] 미정(사장님 결정 대기): 거래처 답장이 어디로 갈지(지금은 보내는 메일함 `SMTP_USER`으로 감, Reply-To 안 건드림) / 문자 답장은 Crew가 아직 못 읽음 — 문자 글에도 "reply here"가 들어가므로 주의.

@@ -84,7 +84,20 @@ if (typeof window !== "undefined" && !(window as any).__crewPortalFetchPatched) 
       }
     }
 
-    const res = await orig(input, init);
+    // A read that hangs (a frozen app waking up, a dead line) or meets the server mid-restart is tried again by itself:
+    // 12 s a try, three tries. shortcut: GET /api only — the slowest real one is under 1 s (logs, Dec 2026); raise the 12 s
+    // if a read ever needs longer. Anything that changes data is never repeated.
+    const again = url.startsWith("/api/") && !(input instanceof Request) && (init?.method ?? "GET").toUpperCase() === "GET" && !init?.signal && typeof AbortSignal.timeout === "function";
+    let res!: Response;
+    for (let n = 0; ; n++) {
+      try {
+        res = await orig(input, again ? { ...init, signal: AbortSignal.timeout(12_000) } : init);
+        if (!again || n >= 2 || ![502, 503, 504].includes(res.status)) break;
+      } catch (e) {
+        if (!again || n >= 2) throw e;
+      }
+      await new Promise(r => setTimeout(r, 1000 * (n + 1)));
+    }
     if (isApi && res.status === 401) {
       handle401(url);
     }
@@ -163,3 +176,10 @@ export const queryClient = new QueryClient({
     },
   },
 });
+
+// What failed to load is asked for again when the app comes back to the front or the line returns — no closing and reopening.
+if (typeof window !== "undefined") {
+  const retryFailed = () => { if (document.visibilityState === "visible") queryClient.refetchQueries({ predicate: q => q.state.status === "error" }); };
+  document.addEventListener("visibilitychange", retryFailed);
+  window.addEventListener("online", retryFailed);
+}

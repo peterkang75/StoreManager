@@ -15,6 +15,8 @@ export default defineConfig({
   build: {
     outDir: path.resolve(import.meta.dirname, "dist/public"),
     emptyOutDir: true,
+    // pages load on demand (App.tsx); without this every icon becomes its own tiny download
+    rollupOptions: { output: { manualChunks: id => (id.includes("lucide-react") ? "icons" : undefined) } },
   },
   server: {
     fs: {

@@ -1,4 +1,5 @@
 import { Switch, Route, Redirect, useLocation } from "wouter";
+import { Component, Suspense, lazy, type ComponentType, type ReactNode } from "react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { phoneTarget } from "@shared/phonePages";
 import { ComputerOnly } from "@/components/layouts/AdminLayout";
@@ -9,50 +10,53 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { AdminRoleProvider, useAdminRole } from "@/contexts/AdminRoleContext";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { RequireAuth } from "@/components/RequireAuth";
-import NotFound from "@/pages/not-found";
 
-import { AdminLogin } from "@/pages/admin/Login";
-import { AdminDashboard } from "@/pages/admin/Dashboard";
-import { ManagerDashboard } from "@/pages/admin/ManagerDashboard";
-import { AdminStores } from "@/pages/admin/Stores";
-import { AdminCandidates } from "@/pages/admin/Candidates";
-import { AdminEmployees } from "@/pages/admin/Employees";
-import { AdminEmployeeDetail } from "@/pages/admin/EmployeeDetail";
-import { AdminRosters } from "@/pages/admin/Rosters";
-import { AdminTimesheets } from "@/pages/admin/Timesheets";
-import { AdminPayrolls } from "@/pages/admin/Payrolls";
-import { AdminCash } from "@/pages/admin/Cash";
-import { AdminSuppliers } from "@/pages/admin/Suppliers";
-import { AdminProducts } from "@/pages/admin/Products";
-import { AdminOrdering } from "@/pages/admin/Ordering";
-import { AdminOrderWatch } from "@/pages/admin/OrderWatch";
-import { AdminSupplierInvoices } from "@/pages/admin/SupplierInvoices";
-import { AdminAccountsPayable } from "@/pages/admin/AccountsPayable";
-import { AdminFinance } from "@/pages/admin/Finance";
-import { AdminPaySlips } from "@/pages/admin/PaySlips";
-import { AdminTimesheetApprovals } from "@/pages/admin/TimesheetApprovals";
-import { AdminWeeklyPayroll } from "@/pages/admin/WeeklyPayroll";
-import { AdminNotices } from "@/pages/admin/Notices";
-import { AdminExecutiveDashboard } from "@/pages/admin/ExecutiveDashboard";
-import { AdminAccessControl } from "@/pages/admin/AccessControl";
-import { AdminTriageInbox } from "@/pages/admin/TriageInbox";
-import { AdminShiftPresets } from "@/pages/admin/ShiftPresets";
-import { AdminStoreConfig } from "@/pages/admin/StoreConfig";
-import { AdminAutomations } from "@/pages/admin/Automations";
-import { AdminNotifySettings } from "@/pages/admin/NotifySettings";
-import { AdminWelcomeText } from "@/pages/admin/WelcomeText";
-import { AdminEmployeeFields } from "@/pages/admin/EmployeeFields";
-import StorageInventory from "@/pages/admin/StorageInventory";
+// Every page is its own file on the wire: the first screen downloads only itself, the rest arrive when opened.
+const page = <K extends string>(load: () => Promise<Record<K, ComponentType<any>>>, name: K) => lazy(() => load().then(m => ({ default: m[name] })));
+const NotFound = lazy(() => import("@/pages/not-found"));
 
-import { MobileInterview } from "@/pages/mobile/Interview";
-import { MobileOnboarding } from "@/pages/mobile/Onboarding";
-import { MobileRoster } from "@/pages/mobile/Roster";
-import { MobileClock } from "@/pages/mobile/Clock";
-import { MobileDailyClose } from "@/pages/mobile/DailyClose";
-import { MobileDirectRegister } from "@/pages/mobile/DirectRegister";
-import { EmployeePortal } from "@/pages/mobile/EmployeePortal";
-import { PortalDashboardSample } from "@/pages/mobile/PortalDashboardSample";
-import { PortalDashboardSampleAirbnb } from "@/pages/mobile/PortalDashboardSampleAirbnb";
+const AdminLogin = page(() => import("@/pages/admin/Login"), "AdminLogin");
+const AdminDashboard = page(() => import("@/pages/admin/Dashboard"), "AdminDashboard");
+const ManagerDashboard = page(() => import("@/pages/admin/ManagerDashboard"), "ManagerDashboard");
+const AdminStores = page(() => import("@/pages/admin/Stores"), "AdminStores");
+const AdminCandidates = page(() => import("@/pages/admin/Candidates"), "AdminCandidates");
+const AdminEmployees = page(() => import("@/pages/admin/Employees"), "AdminEmployees");
+const AdminEmployeeDetail = page(() => import("@/pages/admin/EmployeeDetail"), "AdminEmployeeDetail");
+const AdminRosters = page(() => import("@/pages/admin/Rosters"), "AdminRosters");
+const AdminTimesheets = page(() => import("@/pages/admin/Timesheets"), "AdminTimesheets");
+const AdminPayrolls = page(() => import("@/pages/admin/Payrolls"), "AdminPayrolls");
+const AdminCash = page(() => import("@/pages/admin/Cash"), "AdminCash");
+const AdminSuppliers = page(() => import("@/pages/admin/Suppliers"), "AdminSuppliers");
+const AdminProducts = page(() => import("@/pages/admin/Products"), "AdminProducts");
+const AdminOrdering = page(() => import("@/pages/admin/Ordering"), "AdminOrdering");
+const AdminOrderWatch = page(() => import("@/pages/admin/OrderWatch"), "AdminOrderWatch");
+const AdminSupplierInvoices = page(() => import("@/pages/admin/SupplierInvoices"), "AdminSupplierInvoices");
+const AdminAccountsPayable = page(() => import("@/pages/admin/AccountsPayable"), "AdminAccountsPayable");
+const AdminFinance = page(() => import("@/pages/admin/Finance"), "AdminFinance");
+const AdminPaySlips = page(() => import("@/pages/admin/PaySlips"), "AdminPaySlips");
+const AdminTimesheetApprovals = page(() => import("@/pages/admin/TimesheetApprovals"), "AdminTimesheetApprovals");
+const AdminWeeklyPayroll = page(() => import("@/pages/admin/WeeklyPayroll"), "AdminWeeklyPayroll");
+const AdminNotices = page(() => import("@/pages/admin/Notices"), "AdminNotices");
+const AdminExecutiveDashboard = page(() => import("@/pages/admin/ExecutiveDashboard"), "AdminExecutiveDashboard");
+const AdminAccessControl = page(() => import("@/pages/admin/AccessControl"), "AdminAccessControl");
+const AdminTriageInbox = page(() => import("@/pages/admin/TriageInbox"), "AdminTriageInbox");
+const AdminShiftPresets = page(() => import("@/pages/admin/ShiftPresets"), "AdminShiftPresets");
+const AdminStoreConfig = page(() => import("@/pages/admin/StoreConfig"), "AdminStoreConfig");
+const AdminAutomations = page(() => import("@/pages/admin/Automations"), "AdminAutomations");
+const AdminNotifySettings = page(() => import("@/pages/admin/NotifySettings"), "AdminNotifySettings");
+const AdminWelcomeText = page(() => import("@/pages/admin/WelcomeText"), "AdminWelcomeText");
+const AdminEmployeeFields = page(() => import("@/pages/admin/EmployeeFields"), "AdminEmployeeFields");
+const StorageInventory = lazy(() => import("@/pages/admin/StorageInventory"));
+
+const MobileInterview = page(() => import("@/pages/mobile/Interview"), "MobileInterview");
+const MobileOnboarding = page(() => import("@/pages/mobile/Onboarding"), "MobileOnboarding");
+const MobileRoster = page(() => import("@/pages/mobile/Roster"), "MobileRoster");
+const MobileClock = page(() => import("@/pages/mobile/Clock"), "MobileClock");
+const MobileDailyClose = page(() => import("@/pages/mobile/DailyClose"), "MobileDailyClose");
+const MobileDirectRegister = page(() => import("@/pages/mobile/DirectRegister"), "MobileDirectRegister");
+const EmployeePortal = page(() => import("@/pages/mobile/EmployeePortal"), "EmployeePortal");
+const PortalDashboardSample = page(() => import("@/pages/mobile/PortalDashboardSample"), "PortalDashboardSample");
+const PortalDashboardSampleAirbnb = page(() => import("@/pages/mobile/PortalDashboardSampleAirbnb"), "PortalDashboardSampleAirbnb");
 
 function DashboardByRole() {
   const { currentRole } = useAdminRole();
@@ -76,9 +80,27 @@ function Start() {
   return <Redirect to={window.innerWidth < 768 ? "/m/portal" : "/admin"} />;
 }
 
+const Waiting = () => <div className="flex h-screen items-center justify-center text-sm text-[#6a6a6a]">Loading…</div>;
+
+// A page that cannot be drawn or downloaded (a new version went out, the line dropped) never leaves a blank screen.
+// A missing page file reloads once by itself (main.tsx); what is left shows one button.
+class Recover extends Component<{ children: ReactNode }, { bad: boolean }> {
+  state = { bad: false };
+  static getDerivedStateFromError() { return { bad: true }; }
+  render() {
+    if (!this.state.bad) return this.props.children;
+    return (
+      <div className="flex h-screen flex-col items-center justify-center gap-4 px-6 text-center text-[#222222]" data-testid="app-recover">
+        <p className="text-base font-semibold">Crew couldn't open this page</p>
+        <button type="button" onClick={() => window.location.reload()} className="h-12 rounded-lg bg-[#222222] px-6 text-base font-medium text-white" data-testid="button-try-again">Try again</button>
+      </div>
+    );
+  }
+}
+
 function Router() {
   return (
-    <Switch>
+    <Recover><Suspense fallback={<Waiting />}><Switch>
       <Route path="/"><Start /></Route>
 
       {/* Phase B: admin login page (no auth required to view) */}
@@ -127,7 +149,7 @@ function Router() {
       <Route path="/m/portal-sample-2" component={PortalDashboardSampleAirbnb} />
       
       <Route component={NotFound} />
-    </Switch>
+    </Switch></Suspense></Recover>
   );
 }
 

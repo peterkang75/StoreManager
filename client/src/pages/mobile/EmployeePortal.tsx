@@ -1,5 +1,5 @@
 import { ShotLink } from "@/components/ShotLink";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, lazy, Suspense } from "react";
 import { AppHeader, HeaderBar, HEADER_ROUND, canGoBack } from "@/components/AppHeader";
 import { BottomNav, tabUrl } from "@/components/BottomNav";
 import { NotifyBell } from "@/components/NotifyBell";
@@ -74,9 +74,10 @@ import type { Notice, ShiftTimesheet, ShoppingItem, ActiveShoppingListItem, Stor
 import { CARD_SHADOW, OrderingPanel } from "@/pages/admin/Ordering";
 import { Badge, MyHours, OrdersToday, dur, orderStores } from "./HomeCards";
 import { ManageTab, isManagerial } from "./Manage";
-import { AdminTimesheetApprovals } from "@/pages/admin/TimesheetApprovals";
-import { AdminRosters } from "@/pages/admin/Rosters";
-import { AdminTimesheets } from "@/pages/admin/Timesheets";
+// the manager's three big pages arrive only when a manager opens one (staff never download them)
+const AdminTimesheetApprovals = lazy(() => import("@/pages/admin/TimesheetApprovals").then(m => ({ default: m.AdminTimesheetApprovals })));
+const AdminRosters = lazy(() => import("@/pages/admin/Rosters").then(m => ({ default: m.AdminRosters })));
+const AdminTimesheets = lazy(() => import("@/pages/admin/Timesheets").then(m => ({ default: m.AdminTimesheets })));
 import { getPayrollCycleStart, getPayrollCycleEnd, shiftDate } from "@shared/payrollCycle";
 import { storeColorFor } from "@shared/storeColors";
 
@@ -3067,6 +3068,7 @@ function SettingsTab({ session, onLogout, onEditProfile }: { session: Session; o
 
 // ── Logged-in App Shell ───────────────────────────────────────────────────────
 
+const WAIT = <div className="flex justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-[#b0b0b0]" /></div>;
 function AppShell({
   session, onLogout, activeTab, subView, go, onBack, onPinChanged,
 }: {
@@ -3091,9 +3093,9 @@ function AppShell({
         {/* stock counts for everyone in the store; ordering / weekly usage need the switches on the employee card */}
         {activeTab === "order"      && <PortalOrdering session={session} openAt={orderAt} />}
         {activeTab === "manage" && isManagerial(session.role) && (subView === "approvals"
-          ? <AdminTimesheetApprovals portal={{ role: session.role ?? "", onBack }} />
-          : subView === "roster" ? <AdminRosters portal={{ onBack }} />
-          : subView === "attendance" ? <AdminTimesheets portal={{ role: session.role ?? "", onBack }} />
+          ? <Suspense fallback={WAIT}><AdminTimesheetApprovals portal={{ role: session.role ?? "", onBack }} /></Suspense>
+          : subView === "roster" ? <Suspense fallback={WAIT}><AdminRosters portal={{ onBack }} /></Suspense>
+          : subView === "attendance" ? <Suspense fallback={WAIT}><AdminTimesheets portal={{ role: session.role ?? "", onBack }} /></Suspense>
           : <ManageTab role={session.role} today={getTodayStr()} onOpenApprovals={() => go("manage", "approvals")} onOpenRoster={() => go("manage", "roster")} onOpenAttendance={() => go("manage", "attendance")} />)}
         {activeTab === "settings"   && (
           <SettingsTab
