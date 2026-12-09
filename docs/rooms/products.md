@@ -133,3 +133,5 @@
 - 고침: (1) 매장 조건에 "어느 매장 가격도 없는 상품은 모든 매장에 보임" 추가 (2) `POST /api/products`가 `storeId`를 받아 첫 가격에 붙임 — 주문 화면(`orderingSheet`)은 매장 붙은 가격이나 사용량이 있어야 띄우므로.
 - 일부러 안 한 것: 상품 창의 "Add a price by hand"에는 매장을 안 붙임(가격 비교에서 다른 매장 상품을 열어 넣으면 그 매장 주문 목록에 끼어들 수 있음). 그래서 Takeaway Ginger는 Products 목록에는 뜨지만 주문 화면에는 아직 없다 — 자료 한 줄에 매장을 붙이면 되지만 사장님 상품이라 손대지 않음.
 - 가격 없이 추가하면 가격 줄이 없어 주문 화면에 안 뜬다(추가 창에 한 줄 안내).
+- 2026-12-09 사장님 승인("다른 물품")으로 손으로 추가한 Takeaway Ginger에 매장을 붙임. 근거: Yangzi River 가격 기록 99건과 주문 설정이 모두 Sushi뿐. 바꾼 것은 `product_prices` 한 줄(id `d55a9855-f046-4274-a534-257cf1f10be0`)의 `store_id`: 전 = NULL, 후 = `3a951c2a-4722-4195-b05c-e5d97f786e7e`(Sushi). 되돌리기: 그 줄의 `store_id`를 NULL로. 상품·가격·단위는 그대로. Sushi 주문 화면 Yangzi River에 뜨는 것 확인(`data/order-screen-check/products-manual-order-check.md`).
+- 같은 이름 두 줄 구별: 주문 화면에서 손으로 추가한 쪽은 단위 kg·`$0.52/100g`, 인보이스 쪽은 작은 글씨 `Pink Ginger [10]`·단위 pk·`last 1`. 사진은 둘 다 없음. 이름 바꾸기는 사장님 결정 대기.
