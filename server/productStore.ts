@@ -114,8 +114,10 @@ export async function listProducts(opts: { supplierId?: string; q?: string; incl
   if (!opts.includeHidden) where.push(sql`NOT p.hidden`);
   if (!opts.includeFees) where.push(sql`p.kind = 'goods'`);
   if (opts.groupId) where.push(sql`p.group_id = ${opts.groupId}`);
-  // a store "uses" a product once one of its invoices bought it
-  if (opts.storeId) where.push(sql`EXISTS (SELECT 1 FROM product_prices x WHERE x.product_id = p.id AND x.store_id = ${opts.storeId})`);
+  // a store "uses" a product once one of its invoices bought it; a product no store has bought yet
+  // (added by hand, no invoice) shows under every store, otherwise it is saved but never listed
+  if (opts.storeId) where.push(sql`(EXISTS (SELECT 1 FROM product_prices x WHERE x.product_id = p.id AND x.store_id = ${opts.storeId})
+    OR NOT EXISTS (SELECT 1 FROM product_prices x WHERE x.product_id = p.id AND x.store_id IS NOT NULL))`);
   if (opts.q?.trim()) {
     const like = `%${opts.q.trim()}%`;
     where.push(sql`(p.name ILIKE ${like} OR coalesce(p.nickname,'') ILIKE ${like} OR coalesce(p.brand,'') ILIKE ${like} OR coalesce(p.sku,'') ILIKE ${like} OR coalesce(p.raw_description,'') ILIKE ${like})`);
@@ -184,22 +186,23 @@ export async function productHistory(productId: string) {
     }));
 }
 
-export async function createManualProduct(input: { supplierId: string; name: string; unit?: string | null; brand?: string | null; price?: number | null; priceDate?: string | null; note?: string | null }) {
+export async function createManualProduct(input: { supplierId: string; name: string; unit?: string | null; brand?: string | null; price?: number | null; priceDate?: string | null; note?: string | null; storeId?: string | null }) {
   const key = `MANUAL:${input.name.toUpperCase().replace(/[^A-Z0-9가-힣]/g, "")}`;
   const [p] = ((await db.execute(sql`
     INSERT INTO supplier_products (supplier_id, product_key, name, name_edited, unit, brand, source)
     VALUES (${input.supplierId}, ${key}, ${input.name}, true, ${input.unit ?? null}, ${input.brand ?? null}, 'manual')
     ON CONFLICT (supplier_id, product_key) DO NOTHING RETURNING id`)) as any).rows;
   if (!p) throw new Error("A product with this name already exists for this supplier");
-  if (input.price != null) await addManualPrice(p.id, { price: input.price, date: input.priceDate, unit: input.unit, note: input.note });
+  if (input.price != null) await addManualPrice(p.id, { price: input.price, date: input.priceDate, unit: input.unit, note: input.note, storeId: input.storeId });
   return p.id as string;
 }
 
-export async function addManualPrice(productId: string, input: { price: number; date?: string | null; qty?: number | null; unit?: string | null; note?: string | null }) {
+export async function addManualPrice(productId: string, input: { price: number; date?: string | null; qty?: number | null; unit?: string | null; note?: string | null; storeId?: string | null }) {
   const date = input.date || new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Sydney" });
+  // the store makes the product show on that store's order screen (orderingSheet needs a store price)
   await db.execute(sql`
-    INSERT INTO product_prices (product_id, price_date, unit_price, qty, unit, source, note)
-    VALUES (${productId}, ${date}, ${input.price}, ${input.qty ?? null}, ${input.unit ?? null}, 'manual', ${input.note ?? null})`);
+    INSERT INTO product_prices (product_id, store_id, price_date, unit_price, qty, unit, source, note)
+    VALUES (${productId}, ${input.storeId ?? null}, ${date}, ${input.price}, ${input.qty ?? null}, ${input.unit ?? null}, 'manual', ${input.note ?? null})`);
 }
 
 export async function updateProduct(productId: string, patch: { name?: string; nickname?: string | null; brand?: string | null; unit?: string | null; hidden?: boolean; kind?: "goods" | "fee"; groupId?: string | null; pack?: Pack | null;

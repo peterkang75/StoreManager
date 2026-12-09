@@ -4526,7 +4526,7 @@ export async function registerRoutes(
       if (typeof b.supplierId !== "string" || typeof b.name !== "string" || !b.name.trim()) return res.status(400).json({ error: "supplierId and name are required" });
       const price = b.price === "" || b.price == null ? null : Number(b.price);
       if (price != null && !(price >= 0)) return res.status(400).json({ error: "price must be a number ≥ 0" });
-      const id = await createManualProduct({ supplierId: b.supplierId, name: b.name.trim(), unit: b.unit || null, brand: b.brand || null, price, priceDate: b.priceDate || null, note: b.note || null });
+      const id = await createManualProduct({ supplierId: b.supplierId, name: b.name.trim(), unit: b.unit || null, brand: b.brand || null, price, priceDate: b.priceDate || null, note: b.note || null, storeId: typeof b.storeId === "string" && b.storeId ? b.storeId : null });
       res.json({ id });
     } catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });

@@ -269,7 +269,7 @@ export function AdminProducts() {
         </>}
       </div>
       {open && <ProductView key={open.id} row={storeProducts.find(p => p.id === open.id) ?? open} storeId={storeId} storeName={storeName} onClose={() => setOpen(null)} />}
-      {adding && <AddProductDialog suppliers={suppliers.filter(s => s.active).sort((a, b) => a.name.localeCompare(b.name))} onClose={() => setAdding(false)} />}
+      {adding && <AddProductDialog suppliers={suppliers.filter(s => s.active).sort((a, b) => a.name.localeCompare(b.name))} storeId={storeId} storeName={storeName} onClose={() => setAdding(false)} />}
     </AdminLayout>
   );
 }
@@ -650,7 +650,7 @@ function GroupPick({ data, productId, storeId, storeName, queryKey }: { data: No
 
 const Cheapest = () => <span className="ml-1.5 rounded-[10px] bg-[#e7f6ec] px-2 py-0.5 text-[12px] font-semibold text-[#15803d]">Cheapest</span>;
 
-function AddProductDialog({ suppliers, onClose }: { suppliers: Supplier[]; onClose: () => void }) {
+function AddProductDialog({ suppliers, storeId, storeName, onClose }: { suppliers: Supplier[]; storeId: string; storeName: string; onClose: () => void }) {
   const { toast } = useToast();
   const [supplierId, setSupplierId] = useState("");
   const [name, setName] = useState(""); const [brand, setBrand] = useState(""); const [unit, setUnit] = useState("");
@@ -660,8 +660,8 @@ function AddProductDialog({ suppliers, onClose }: { suppliers: Supplier[]; onClo
     if (!supplierId || !name.trim()) { toast({ title: "Choose a supplier and type a name", variant: "destructive" }); return; }
     setBusy(true);
     try {
-      await apiRequest("POST", "/api/products", { supplierId, name, brand, unit, price: price === "" ? null : Number(price), priceDate: date || null });
-      invalidateProducts(); toast({ title: "Product added" }); onClose();
+      await apiRequest("POST", "/api/products", { supplierId, name, brand, unit, price: price === "" ? null : Number(price), priceDate: date || null, storeId: storeId || null });
+      invalidateProducts(); queryClient.invalidateQueries({ predicate: q => String(q.queryKey[0]).startsWith("/api/ordering") }); toast({ title: "Product added" }); onClose();
     } catch (e) { fail(toast, "Could not add it")(e); }
     finally { setBusy(false); }
   };
@@ -669,7 +669,7 @@ function AddProductDialog({ suppliers, onClose }: { suppliers: Supplier[]; onClo
     <Dialog open onOpenChange={o => { if (!o && !busy) onClose(); }}>
       <DialogContent className="max-w-md">
         <DialogHeader><DialogTitle>Add a product</DialogTitle></DialogHeader>
-        <p className="text-xs text-muted-foreground">For a product from a supplier whose invoices do not reach Crew (for example Yangzi River, Cn Paultry).</p>
+        <p className="text-xs text-muted-foreground">For a product from a supplier whose invoices do not reach Crew (for example Yangzi River, Cn Paultry).{storeName ? ` With a price, it also shows on the ${storeName} order screen.` : ""}</p>
         <div className="space-y-3">
           <div>
             <Label>Supplier</Label>
