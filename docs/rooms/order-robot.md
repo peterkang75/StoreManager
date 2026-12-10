@@ -577,3 +577,13 @@ node run.mjs try <site> CODE=QTY # Crew 없이 담아 보기
 - **시험(임시 브라우저, 로그인 없음)**: 지문 없이 → Pearl 거절. 지문 있이 → Pearl 로그인 화면 열림, badssl의 만료·주소 불일치·자체 서명·모르는 발급처 4곳은 계속 거절.
 - **한계**: 같은 열쇠로 온 인증서는 날짜 말고 다른 오류도 통과한다(그 열쇠는 Pearl만 가진다). 손으로 로그인하는 창(`node run.mjs login`)과 `signin`·`trial`에는 붙지 않는다.
 - **지울 때**: Pearl이 갱신한 것을 확인하면 `expiredCert` 줄과 이 절의 "임시"를 정리한다. 안 지워도 12월 17일 뒤에는 동작하지 않는다.
+
+## §36 Escalate(Unleashed) — 주문 버튼 누르기 (2026-12-10, 사장님이 이 방에서 직접: "Escalate 주문 버튼 로봇이 누르게 해")
+
+- **왜**: 첫 Escalate 주문(f2aa6f06)이 "In cart — press order"에서 멈춤. 고장이 아니라 이 사이트는 장바구니까지만 가르쳐 둔 상태였다(로그: 8:51 am 열 줄 담음, 5:03·5:21 pm 재실행은 더 담지 않음 — 두 배 아님).
+- **마지막 화면(12월 10일 사장님 브라우저로 읽기만, `data/escalate-checkout-look-2026-12-10.md`·`escalate-confirm-2026-12-10.html`)**: `/shoppingcart/confirm` — Delivery Address 목록(저장 주소 하나 "Olitin Pty Ltd T/A Sushime", Kogarah 2217), Reference/PO, Required Date(`yyyy-mm-dd`, 미래 날짜), Comments, "Place Order Now". 외상 거래라 결제 칸 없음, 약관 체크 없음. 최소 $150, $300(GST 제외) 미만은 배송비 $10. 배송 월~금, 전 영업일 오후 1시 마감.
+- **`place()` 순서**: 주문 목록의 번호들을 먼저 읽어 둠 → 마지막 화면 → 주소 목록에 아는 주소 하나뿐일 때만 고름(아니면 멈춤, `delivery_address`) → 채워진 우편번호가 2217인지 → 메모는 Comments, 배달일(`deliverOn`)이 있으면 Required Date → 화면의 품목·수량이 주문과 같은지, 메모·날짜가 들어갔는지 다시 읽음 → "Place Order Now"가 켜져 있을 때만 한 번 누름 → 그 뒤로는 아무것도 누르지 않고 화면이나 주문 목록에서 **전에 없던 `SO-` 번호**를 찾음. 못 찾으면 "불분명" → 서버가 주문 목록으로 판정(다시 누르지 않음).
+- "Make this a Standing Order"는 건드리지 않는다. Reference/PO는 비워 둔다.
+- `shared/orderRobot.ts` `ROBOT_PLACE`에 `unleashed` 추가. 실제로 누르려면 Crew 공급처 설정에서 Escalate의 "자동 주문" 스위치가 켜져 있어야 한다.
+- **시험**: `node sites/unleashed.place.test.mjs`(가짜 화면) — 정상(한 번 누름, 옛 번호를 내 것으로 착각 안 함), 주소 둘·다른 우편번호·수량 다름·줄 하나 더·버튼 꺼짐은 누르지 않고 멈춤, 누른 뒤 아무 표시 없으면 한 번만 누르고 불분명.
+- **실제 사이트에서 본 적 없는 것**: 주소를 고른 뒤 화면이 어떻게 바뀌는지, "Place Order Now" 뒤에 뜨는 화면, Required Date에 글자로 넣은 날짜를 사이트가 받는지. 첫 실제 주문이 첫 실행이다.

@@ -1,5 +1,10 @@
-import { ensureLogin, go, typeQty, dbg, confirmBox, money, isoDay } from "./common.mjs";
+import { ensureLogin, go, typeQty, dbg, confirmBox, money, isoDay, dayName } from "./common.mjs";
+import { compareCart } from "./check.mjs";
 const BASE = "https://ehs.store.unleashedsoftware.com";
+// The saved delivery address the order may go to (Sushime Kogarah — the only one on the account, read 10 Dec 2026), compared on letters and digits only.
+// shortcut: one store orders from Escalate; move this to the store's ordering settings when a second one does.
+const plain = t => String(t ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+const ADDRESS = { name: plain("Olitin Pty Ltd T/A Sushime"), postCode: "2217" };
 export default {
   hosts: ["ehs.store.unleashedsoftware.com"],
   home: `${BASE}/orderHistory`,
@@ -62,6 +67,57 @@ export default {
     if (orders.some(o => !o.date)) throw new Error("Escalate: an order date could not be read");
     const oldest = orders.map(o => o.date).sort()[0];
     return { from: oldest > since ? oldest : since, orders: orders.filter(o => o.date >= since) };
+  },
+  /**
+   * Written from the final page read on 10 Dec 2026 (data/escalate-confirm-2026-12-10.html) — what comes AFTER "Place Order Now" has never been seen.
+   * /shoppingcart/confirm: Delivery Address (a list), Reference/PO, Required Date, Comments, "Place Order Now". On account: no payment step.
+   * "Make this a Standing Order" is never touched. After the press nothing more is pressed, whatever comes up: the order number is read from the
+   * page or from the order history, and an unclear end is settled from their order history, never by pressing again.
+   */
+  async place(page, job, { press, save }) {
+    const numbers = async () => { await go(page, `${BASE}/orderHistory`); await page.locator("unl-order-history-row").first().waitFor({ state: "attached", timeout: 30_000 }); await page.waitForTimeout(2000);
+      return (await page.locator("unl-order-history-row .so-number-cell").allInnerTexts()).map(t => t.trim()).filter(t => /^SO-\d+$/.test(t)); };
+    const before = new Set(await numbers()); // to recognise ours afterwards
+    if (!before.size) throw new Error("Escalate: the order history could not be read before ordering");
+    await go(page, `${BASE}/shoppingcart/confirm`);
+    const sel = page.locator('select[name="deliveryAddress"]');
+    await sel.waitFor({ state: "visible", timeout: 30_000 });
+    await page.locator("unl-shopping-cart-row").first().waitFor({ state: "attached", timeout: 30_000 });
+    await page.waitForTimeout(1500);
+    // the one saved address Crew knows, and no other to choose from
+    const addrs = (await sel.locator("option").evaluateAll(os => os.filter(o => !o.disabled).map(o => o.textContent.trim()))).filter(t => t && !/^--.*--$/.test(t));
+    if (addrs.length !== 1 || plain(addrs[0]) !== ADDRESS.name) throw Object.assign(new Error(`Escalate's delivery address list does not show the one address Crew knows (it shows: ${addrs.join(" | ") || "none"}) — nothing pressed, nothing was ordered`),
+      { why: { reason: "delivery_address", who: "owner", ordered: "no", said: addrs.join(" | ").slice(0, 300) } });
+    await sel.selectOption({ label: addrs[0] });
+    await page.waitForFunction(() => document.querySelector("#postCode")?.value, null, { timeout: 15_000 }).catch(() => {});
+    const postCode = await page.locator("#postCode").inputValue().catch(() => "");
+    if (postCode.trim() !== ADDRESS.postCode) throw Object.assign(new Error(`Escalate filled in a delivery address Crew does not know (postcode "${postCode}") — nothing pressed, nothing was ordered`), { why: { reason: "delivery_address", who: "owner", ordered: "no", said: postCode } });
+    const note = (job.note ?? "").trim();
+    if (note) { await page.locator("#comments").fill(note.slice(0, 1024)); }
+    if (job.deliverOn) { const d = page.locator("#requiredDate"); await d.fill(job.deliverOn); await d.press("Tab"); }
+    await page.waitForTimeout(1500); // freight and the button settle after the address
+    // read it all back right before the button: the lines, the note, the day
+    const lines = await page.locator("unl-shopping-cart-row").evaluateAll(rs => rs.map(r => ({ code: r.querySelector(".description-cell .cart-cell-header")?.getAttribute("title")?.trim() ?? "", qty: Number(r.querySelector(".quantity-cell .cart-value-label")?.textContent) })).filter(l => l.code));
+    const wrong = compareCart(job.lines, lines);
+    if (wrong.length) throw new Error(`Escalate's final page does not match the order: ${wrong.join("; ")}`);
+    if ((await page.locator("#comments").inputValue()) !== note.slice(0, 1024)) throw Object.assign(new Error("The note did not go into Escalate's Comments box — nothing ordered"), { why: { note: { limit: 1024, kept: await page.locator("#comments").inputValue() } } });
+    const day = (await page.locator("#requiredDate").inputValue()).trim();
+    if ((job.deliverOn ?? "") !== day) throw Object.assign(new Error(`Escalate's Required Date holds "${day}", not ${job.deliverOn ? dayName(job.deliverOn) : "empty"} as asked in Crew — nothing pressed, nothing was ordered`), { why: { ordered: "no", day: { asked: job.deliverOn ?? null, offered: [], site: /^\d{4}-\d\d-\d\d$/.test(day) ? day : null } } });
+    const body = await page.locator("body").innerText();
+    const total = money(/(?:^|\n)\s*TOTAL\s*\n?\s*(\$?[\d,]+\.\d\d)/i.exec(body.replace(/SUB TOTAL[^\n]*\n?[^\n]*/i, ""))?.[1] ?? "");
+    const btn = page.locator("button", { hasText: /^\s*Place Order Now\s*$/ });
+    if ((await btn.count()) !== 1 || (await btn.isDisabled())) { await save("Place Order Now is off"); throw Object.assign(new Error("Escalate's \"Place Order Now\" button is switched off on the final page — nothing pressed, nothing was ordered"), { why: { reason: "unknown_screen", who: "dev", ordered: "no" } }); }
+    await save("final page before Place Order Now");
+    await press();
+    await btn.click();
+    // from here nothing is pressed. Ours is an SO number that was not in the order history before.
+    let orderNo = null;
+    const fresh = t => (t.match(/SO-\d{5,}/g) ?? []).find(n => !before.has(n)) ?? null;
+    for (let i = 0; i < 12 && !orderNo; i++) { await page.waitForTimeout(2500); orderNo = fresh(await page.locator("body").innerText().catch(() => "")); }
+    await save("after Place Order Now");
+    if (!orderNo) orderNo = (await numbers().catch(() => [])).find(n => !before.has(n)) ?? null;
+    if (!orderNo) throw new Error("No order number seen after \"Place Order Now\"");
+    return { orderNo, total, delivery: job.deliverOn ?? null, message: null };
   },
   // the bin icon ignores the robot's click; "Clear Cart" works — used only when everything in the cart is ours to remove
   async removeItems(page, codes) {
