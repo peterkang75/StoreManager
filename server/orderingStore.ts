@@ -14,6 +14,8 @@ import { pushOnIds, notify, storeRules } from "./notify";
 import { seal, unseal } from "./gmailInbox";
 import { robotSiteFor, robotSite, robotSiteOf, ROBOT_PLACE } from "@shared/orderRobot";
 import { utcIso, cleanStop, cleanLeftOut } from "@shared/orderWatch";
+import { createHash } from "crypto";
+import { liveFor, answerFits, combine, type Live, type LiveRow, type Met, type Was, type Answer } from "@shared/orderLive";
 import { staffToOrder, orderToStaff, invoiceToStaff, priceToStaff, type UnitConv } from "@shared/orderUnits";
 
 // Ordering stage C-1/2: per store, how much of each product is used a week in
@@ -227,8 +229,14 @@ export async function orderingSheet(storeId: string) {
   }
   const [hb] = ((await db.execute(sql`SELECT seen_at FROM order_robot_heartbeat WHERE id = 'mac'`)) as any).rows;
   const [me] = ((await db.execute(sql`SELECT order_name FROM stores WHERE id = ${storeId}`)) as any).rows;
-  return { season, weekStart: thisWeek, today: sydneyToday(), orderName: (me?.order_name as string | null) ?? null, suppliers: Array.from(suppliers.values()).map(b => ({ ...b, heldDay: held.get(b.supplierId) ?? null,
-      laterDays: Array.from(laterBy.get(b.supplierId) ?? []).sort().map(([day, items]) => ({ day, items, sendOn: sendDayFor(day, b) })) })), robotSeenAt: hb?.seen_at ?? null, senders: await senderNames(storeId).catch(() => null) };
+  const blocks = Array.from(suppliers.values()).map(b => ({ ...b, heldDay: held.get(b.supplierId) ?? null, waits: null as { kind: "fold" | "second"; day: string } | null,
+      laterDays: Array.from(laterBy.get(b.supplierId) ?? []).sort().map(([day, items]) => ({ day, items, sendOn: sendDayFor(day, b) })) }));
+  // items in the basket while an order for the same delivery exists: they go only when a person chooses (the band on the supplier's page; the automatic send leaves them)
+  await Promise.all(blocks.filter(b => (b.items as any[]).some(i => i.basket)).map(async b => {
+    const m = await orderMeets(storeId, b.supplierId, (b as any).nextOnly ? null : b.heldDay).catch(e => { console.error("order meets:", e); return null; });
+    if (m && m.kind !== "busy") b.waits = { kind: m.kind, day: m.day };
+  }));
+  return { season, weekStart: thisWeek, today: sydneyToday(), orderName: (me?.order_name as string | null) ?? null, suppliers: blocks, robotSeenAt: hb?.seen_at ?? null, senders: await senderNames(storeId).catch(() => null) };
 }
 
 export async function setPhoto(productId: string, url: string) {
@@ -351,10 +359,11 @@ export async function buildOrderEmail(storeId: string, supplierId: string, lines
  * kept (status failed) so nothing is lost and it can be retried.
  */
 export async function sendOrder(storeId: string, supplierId: string, lines: OrderLineInput[], note: string | null, senderId: string | null,
-  send: ((m: { to: string; subject: string; text: string }) => Promise<void>) | null, deliverOn: string | null = null) {
-  const mail = await buildOrderEmail(storeId, supplierId, lines, note, senderId, deliverOn, !!send);
+  send: ((m: { to: string; subject: string; text: string }) => Promise<void>) | null, deliverOn: string | null = null, answer: Answer | null = null) {
+  const m = await meet(storeId, supplierId, send ? "email" : "manual", lines, deliverOn, answer);
+  const mail = await buildOrderEmail(storeId, supplierId, m.lines, note, senderId, deliverOn, !!send);
   if (send && (!mail.to || !validEmail(mail.to))) throw new Error("This supplier has no order email yet");
-  const o = await saveOrder(storeId, supplierId, mail, note, senderId, send ? "sending" : "sent", send ? "email" : "manual", null);
+  const o = await saveOrder(storeId, supplierId, mail, note, senderId, send ? "sending" : "sent", send ? "email" : "manual", null, null, m);
   if (!send) return { id: o.id as string, status: "sent" as const };
   try {
     await send({ to: mail.to!, subject: mail.subject, text: mail.body });
@@ -367,15 +376,35 @@ export async function sendOrder(storeId: string, supplierId: string, lines: Orde
 }
 
 async function saveOrder(storeId: string, supplierId: string, mail: Awaited<ReturnType<typeof buildOrderEmail>>, note: string | null, senderId: string | null,
-  status: string, channel: string, site: string | null, toPhone: string | null = null) {
-  const [o] = ((await db.execute(sql`
-    INSERT INTO purchase_orders (store_id, supplier_id, status, channel, to_email, to_phone, subject, body, note, sent_by, sent_at, robot_site, deliver_on)
-    VALUES (${storeId}, ${supplierId}, ${status}, ${channel}, ${channel === "email" ? mail.to : null}, ${toPhone}, ${mail.subject}, ${mail.body}, ${note?.trim() || null}, ${senderId}, ${status === "sent" ? sql`now()` : null}, ${site}, ${mail.deliverOn})
-    RETURNING id`)) as any).rows;
-  for (const i of mail.items) await db.execute(sql`
-    INSERT INTO purchase_order_lines (order_id, product_id, name, sku, unit, qty, stock)
-    VALUES (${o.id}, ${i.productId}, ${i.name}, ${i.sku}, ${i.unit}, ${i.qty}, ${i.stock})`);
-  return o as { id: string };
+  status: string, channel: string, site: string | null, toPhone: string | null, m: Awaited<ReturnType<typeof meet>>) {
+  return db.transaction(async tx => {
+    // one send at a time per supplier, and only into the state it was decided for: two phones pressing together (or one twice) make one order —
+    // the later one is held back with the state as it is now (the transaction's lock is let go when it ends)
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`order:${storeId}:${supplierId}`}))`);
+    const now = await m.again();
+    if (now.stamp !== m.stamp) throw new OrderHeld(now.met ?? { kind: "busy", why: "Crew is ordering this now", day: now.day, stamp: now.stamp });
+    const line = (id: string) => Promise.all(mail.items.map(i => tx.execute(sql`
+      INSERT INTO purchase_order_lines (order_id, product_id, name, sku, unit, qty, stock)
+      VALUES (${id}, ${i.productId}, ${i.name}, ${i.sku}, ${i.unit}, ${i.qty}, ${i.stock})`)));
+    if (!m.into) {
+      const [o] = ((await tx.execute(sql`
+        INSERT INTO purchase_orders (store_id, supplier_id, status, channel, to_email, to_phone, subject, body, note, sent_by, sent_at, robot_site, deliver_on)
+        VALUES (${storeId}, ${supplierId}, ${status}, ${channel}, ${channel === "email" ? mail.to : null}, ${toPhone}, ${mail.subject}, ${mail.body}, ${note?.trim() || null}, ${senderId}, ${status === "sent" ? sql`now()` : null}, ${site}, ${mail.deliverOn})
+        RETURNING id`)) as any).rows;
+      await line(o.id);
+      return o as { id: string };
+    }
+    // the waiting order itself is changed (combined, or replaced by this one): the same record, its lines the chosen ones, and it runs again from the start.
+    // Only while nothing has been pressed for it; the ordering computer taking it at this very moment wins (then: wait and send again).
+    const got = ((await tx.execute(sql`UPDATE purchase_orders SET status = ${status}, subject = ${mail.subject}, body = ${mail.body}, note = coalesce(${note?.trim() || null}, note), sent_by = coalesce(${senderId}, sent_by),
+        sent_at = ${status === "sent" ? sql`now()` : null}, to_email = ${channel === "email" ? mail.to : null}, to_phone = ${toPhone}, attempts = 0, next_try_at = now(),
+        error = NULL, stop_reason = NULL, left_out = NULL, last_alert_at = NULL, auto_result = NULL, basket = ${JSON.stringify(m.lines.map(l => ({ productId: l.productId, qty: l.qty })))}::jsonb
+      WHERE id = ${m.into} AND channel = ${channel} AND status IN ('queued', 'failed', 'in_cart') AND place_pressed_at IS NULL AND press_note IS NULL RETURNING id`)) as any).rows;
+    if (!got.length) throw new OrderHeld({ kind: "busy", why: "Crew is ordering this now", day: now.day, stamp: now.stamp });
+    await tx.execute(sql`DELETE FROM purchase_order_lines WHERE order_id = ${m.into}`);
+    await line(m.into);
+    return { id: m.into };
+  });
 }
 
 /**
@@ -402,6 +431,55 @@ export async function retryOrder(storeId: string, id: string, drop: boolean,
   }
 }
 
+// ── C: one supplier + one delivery day = one live order (owner, 2026-12-10; shared/orderLive) ──
+
+/** A send that must not go as asked: Crew is busy with this supplier's order, or an order for the same delivery exists and the person has not chosen (for the state as it is now). Nothing was saved. */
+export class OrderHeld extends Error {
+  constructor(public live: Met) { super(live.kind === "busy" ? live.why : live.kind === "fold" ? "An order for this delivery is already waiting" : "This supplier already has an order for this delivery"); }
+}
+/** What a new order for this supplier would meet. day: the delivery day it is for ('' = none named). met: the verdict with what the screen shows (the earlier order, and the stamp an answer must carry). */
+export async function orderLive(storeId: string, supplierId: string, channel: "robot" | "email" | "sms" | "manual", deliverOn: string | null): Promise<{ day: string; live: Live; stamp: string; met: Met | null }> {
+  const [how] = ((await db.execute(sql`SELECT next_only, cutoff, order_days FROM ordering_supplier_settings WHERE store_id = ${storeId} AND supplier_id = ${supplierId}`)) as any).rows;
+  // as queueRobotOrder: a next-delivery-only supplier's website order is for the arrival day, whatever was asked
+  const day = channel === "robot" && how?.next_only ? arrivalDay(new Date(), how.cutoff ?? null, (how.order_days ?? []).map(Number)) : deliverOn ?? "";
+  const rows: Array<LiveRow & { b: string }> = ((await db.execute(sql`
+    SELECT id, status, channel, (((created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Australia/Sydney')::date)::text AS made,
+           (place_pressed_at IS NOT NULL OR press_note IS NOT NULL) AS pressed, error IS NOT NULL AS error, basket IS NOT NULL AS "hasBasket", md5(coalesce(basket::text, '')) AS b,
+           -- an open next-delivery order is for whatever the next delivery is now (its arrival day is worked out again when it runs)
+           CASE WHEN channel = 'robot' AND expect_day IS NOT NULL AND status IN ('queued', 'failed', 'in_cart') AND place_pressed_at IS NULL AND press_note IS NULL THEN ${day}
+                ELSE coalesce(deliver_on::text, expect_day::text, '') END AS day
+    FROM purchase_orders WHERE store_id = ${storeId} AND supplier_id = ${supplierId} AND status <> 'cancelled' AND created_at > now() - interval '30 days' ORDER BY created_at DESC`)) as any).rows;
+  const live = liveFor(rows, channel, day, sydneyToday());
+  // any change to this supplier's recent orders makes a new stamp: an answer given to an older state is not carried out
+  const stamp = createHash("md5").update(rows.map(r => `${r.id}:${r.status}:${r.pressed}:${r.b}`).join("|")).digest("hex");
+  return { day, live, stamp, met: live && { ...live, day, stamp, ...(live.kind === "busy" ? {} : { was: await wasOf(live.id) }) } };
+}
+/** The same, for a supplier as it is set up now (what the sheet and the check screen ask). */
+export async function orderMeets(storeId: string, supplierId: string, deliverOn: string | null) {
+  const [how] = ((await db.execute(sql`SELECT order_method FROM ordering_supplier_settings WHERE store_id = ${storeId} AND supplier_id = ${supplierId}`)) as any).rows;
+  return (await orderLive(storeId, supplierId, how?.order_method === "website" ? "robot" : how?.order_method === "sms" ? "sms" : how?.order_method === "email" ? "email" : "manual", deliverOn)).met;
+}
+/** The earlier order as the person compares it: what Crew put into it, in the order sheet's units. */
+async function wasOf(id: string): Promise<Was> {
+  const [o] = ((await db.execute(sql`SELECT o.status, o.supplier_order_no AS no, coalesce(o.sent_at, o.created_at) AS at, o.basket, (SELECT coalesce(nullif(e.nickname, ''), e.first_name) FROM employees e WHERE e.id = o.sent_by) AS by
+    FROM purchase_orders o WHERE o.id = ${id}`)) as any).rows;
+  // shortcut: an order with no basket (made before baskets, or recorded by hand from a typed list) shows its lines in the supplier's units, convert with orderToStaff if those ever differ on screen
+  const lines = ((await db.execute(o?.basket
+    ? sql`SELECT p.id AS "productId", coalesce(nullif(p.nickname, ''), p.name) AS name, (x->>'qty')::float AS qty FROM jsonb_array_elements(${JSON.stringify(o.basket)}::jsonb) x JOIN supplier_products p ON p.id = x->>'productId' ORDER BY 2`
+    : sql`SELECT l.product_id AS "productId", l.name, l.qty::float AS qty FROM purchase_order_lines l WHERE l.order_id = ${id} ORDER BY 2`)) as any).rows;
+  return { status: o?.status ?? "", no: o?.no ?? null, by: o?.by ?? null, at: utcIso(o?.at), lines };
+}
+/** Before an order is saved: refuse (OrderHeld), or the lines to send and the waiting order they go into. An order for the same delivery is never met silently — only with the person's answer to the state as it is. */
+async function meet(storeId: string, supplierId: string, channel: "robot" | "email" | "sms" | "manual", lines: OrderLineInput[], deliverOn: string | null, answer: Answer | null) {
+  const again = () => orderLive(storeId, supplierId, channel, deliverOn);
+  const { live, stamp, met } = await again();
+  if (!live) return { lines, into: null, stamp, again }; // the first order for this delivery: nothing to ask
+  if (!answerFits(live, stamp, answer)) throw new OrderHeld(met!);
+  if (answer.how === "extra") return { lines, into: null, stamp, again };
+  const was = answer.how === "combine" ? met!.was!.lines : [];
+  return { lines: combine(was, lines).map(l => ({ ...l, stock: lines.find(x => x.productId === l.productId)?.stock ?? null })), into: answer.id, stamp, again };
+}
+
 // ── Text-message orders (Crew's Guni number) ───────────────────────────────
 
 /** The order as a short text: the supplier's own wording and codes, the store, the note, who sent it. */
@@ -421,12 +499,13 @@ export async function previewOrderSms(storeId: string, supplierId: string, lines
 
 /** Save the order, then text it. A failed text is kept (status failed) so nothing is lost. */
 export async function sendOrderSms(storeId: string, supplierId: string, lines: OrderLineInput[], note: string | null, senderId: string | null,
-  send: (to: string, text: string, ref: string) => Promise<{ ok: true } | { ok: false; error: string }>, deliverOn: string | null = null) {
+  send: (to: string, text: string, ref: string) => Promise<{ ok: true } | { ok: false; error: string }>, deliverOn: string | null = null, answer: Answer | null = null) {
   const to = await smsTarget(storeId, supplierId);
   if (!to) throw new Error("This supplier has no order phone number yet (Settings → order by SMS)");
-  const mail = await buildOrderEmail(storeId, supplierId, lines, note, senderId, deliverOn);
+  const m = await meet(storeId, supplierId, "sms", lines, deliverOn, answer);
+  const mail = await buildOrderEmail(storeId, supplierId, m.lines, note, senderId, deliverOn);
   const text = orderSmsText(mail, note);
-  const o = await saveOrder(storeId, supplierId, { ...mail, body: text }, note, senderId, "sending", "sms", null, to);
+  const o = await saveOrder(storeId, supplierId, { ...mail, body: text }, note, senderId, "sending", "sms", null, to, m);
   const r = await send(to, text, o.id);
   if (r.ok) { await db.execute(sql`UPDATE purchase_orders SET status = 'sent', sent_at = now() WHERE id = ${o.id}`); return { id: o.id, status: "sent" as const }; }
   await db.execute(sql`UPDATE purchase_orders SET status = 'failed', error = ${r.error.slice(0, 500)} WHERE id = ${o.id}`);
@@ -442,17 +521,18 @@ const ROBOT_DOWN_MIN = 10;    // no "alive" signal this long while orders wait �
 const ALERT_EVERY_MIN = 60; // "again every hour until sorted", where the owner chose it (Settings → Notifications)
 
 /** Staff hand a website order to the robot. Every line needs the supplier's code, so it never guesses by name. */
-export async function queueRobotOrder(storeId: string, supplierId: string, lines: OrderLineInput[], note: string | null, senderId: string | null, owner = false, deliverOn: string | null = null) {
+export async function queueRobotOrder(storeId: string, supplierId: string, lines: OrderLineInput[], note: string | null, senderId: string | null, owner = false, deliverOn: string | null = null, answer: Answer | null = null) {
   const [how] = ((await db.execute(sql`SELECT order_method, order_target, robot_staff, next_only, cutoff, order_days FROM ordering_supplier_settings WHERE store_id = ${storeId} AND supplier_id = ${supplierId}`)) as any).rows;
   // next delivery only: no day is asked for (the site's next day applies); the day Crew told the person goes with the job instead
   const expectDay = how?.next_only ? arrivalDay(new Date(), how.cutoff ?? null, (how.order_days ?? []).map(Number)) : null;
   if (expectDay) deliverOn = null;
   const site = how?.order_method === "website" ? (owner ? robotSiteOf(how.order_target) : robotSiteFor(how.order_target, !!how.robot_staff)) : null; // the owner may try a script before staff get it
   if (!site) throw new Error("Crew can't order from this supplier's website yet");
-  const mail = await buildOrderEmail(storeId, supplierId, lines, note, senderId, deliverOn, false); // the robot picks the day on the site
+  const m = await meet(storeId, supplierId, "robot", lines, deliverOn, answer);
+  const mail = await buildOrderEmail(storeId, supplierId, m.lines, note, senderId, deliverOn, false); // the robot picks the day on the site
   const noCode = mail.items.filter(i => !i.sku?.trim());
   if (noCode.length) throw new Error(`No supplier code for: ${noCode.map(i => i.name).join(", ")}`);
-  const o = await saveOrder(storeId, supplierId, mail, note, senderId, "queued", "robot", site);
+  const o = await saveOrder(storeId, supplierId, mail, note, senderId, "queued", "robot", site, null, m);
   if (expectDay) await db.execute(sql`UPDATE purchase_orders SET expect_day = ${expectDay}::date WHERE id = ${o.id}`);
   return { id: o.id, status: "queued" as const };
 }
@@ -479,7 +559,12 @@ export async function claimRobotJob(info: string | null) {
     RETURNING id, store_id, supplier_id, robot_site, note, attempts, status, deliver_on::text AS deliver_on, expect_day::text AS expect_day,
               (attempts > 0 OR robot_shot IS NOT NULL OR press_note IS NOT NULL) AS again`)) as any).rows;
   if (!o) return null;
-  const [how] = ((await db.execute(sql`SELECT order_target, robot_auto_place FROM ordering_supplier_settings WHERE store_id = ${o.store_id} AND supplier_id = ${o.supplier_id}`)) as any).rows;
+  const [how] = ((await db.execute(sql`SELECT order_target, robot_auto_place, next_only, cutoff, order_days FROM ordering_supplier_settings WHERE store_id = ${o.store_id} AND supplier_id = ${o.supplier_id}`)) as any).rows;
+  // F: the arrival day Crew expects is worked out again each time the order runs (a person's Try again or Crew's own) — yesterday's day would stop at their calendar again
+  if (o.expect_day && o.status === "working" && how?.next_only) {
+    const d = arrivalDay(new Date(), how.cutoff ?? null, (how.order_days ?? []).map(Number));
+    if (d !== o.expect_day) { await db.execute(sql`UPDATE purchase_orders SET expect_day = ${d}::date WHERE id = ${o.id}`); o.expect_day = d; }
+  }
   const lines = ((await db.execute(sql`SELECT sku, name, unit, qty FROM purchase_order_lines WHERE order_id = ${o.id} ORDER BY name`)) as any).rows
     .map((l: any) => ({ code: String(l.sku).trim(), name: l.name, unit: l.unit, qty: Number(l.qty) }));
   return { id: o.id as string, kind: (o.status === "clearing" ? "clear" : "fill") as "clear" | "fill", site: o.robot_site as string, url: (how?.order_target as string | null) ?? null,
@@ -873,7 +958,8 @@ export async function setBasket(storeId: string, productId: string, qty: number 
 }
 /** An order was made from the basket: the supplier's basket empties, and the order remembers what went (see basketBack). */
 export async function basketSent(storeId: string, supplierId: string, orderId: string, lines: OrderLineInput[], by: string | null) {
-  await db.execute(sql`UPDATE purchase_orders SET basket = ${JSON.stringify(lines.filter(l => l.qty > 0).map(l => ({ productId: l.productId, qty: l.qty })))}::jsonb WHERE id = ${orderId}`);
+  // a waiting order that was combined or replaced already carries what it holds now (saveOrder); a new order gets what was sent
+  await db.execute(sql`UPDATE purchase_orders SET basket = ${JSON.stringify(lines.filter(l => l.qty > 0).map(l => ({ productId: l.productId, qty: l.qty })))}::jsonb WHERE id = ${orderId} AND basket IS NULL`);
   await db.execute(sql`DELETE FROM order_basket WHERE store_id = ${storeId} AND supplier_id = ${supplierId} AND day = ''`);
   await db.execute(sql`DELETE FROM order_auto_log WHERE store_id = ${storeId} AND supplier_id = ${supplierId} AND kind = 'promote'`); // the held basket has gone: what is added now is an ordinary next order
   await db.execute(sql`INSERT INTO order_basket_log (store_id, supplier_id, set_by, order_id) VALUES (${storeId}, ${supplierId}, ${by}, ${orderId})`);

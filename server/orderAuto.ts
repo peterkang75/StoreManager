@@ -6,7 +6,9 @@
 // It works per basket (store + supplier + day), so dated baskets can be added later without changing this.
 import { sql } from "drizzle-orm";
 import { db } from "./db";
-import { orderingSheet, queueRobotOrder, sendOrderSms, sendOrder, basketSent, basketDayOf, prepareBaskets, standingDue } from "./orderingStore";
+import { orderingSheet, queueRobotOrder, sendOrderSms, sendOrder, basketSent, basketDayOf, prepareBaskets, standingDue, orderLive, OrderHeld } from "./orderingStore";
+import { heldText } from "@shared/orderLive";
+import { dayLabel } from "@shared/orderText";
 import { notify } from "./notify";
 import { autoAction, byHandText, dueAt, farText, holdText, mustSendText, remindText, resultText, skipRemindText, standingOffText, sydney, type BasketLine } from "@shared/orderAuto";
 
@@ -64,12 +66,15 @@ export async function orderAutoTick(d: AutoDeps, now = new Date()) {
         const must = !!b.heldDay && !(b.autoOn && b.canAuto);
         await say(r.store_id, r.supplier_id, must ? "order_must_send" : "order_remind", must ? mustSendText(name, b.heldDay!) : (usual => r.paused ? standingOffText(name, lines.length ? usual : null) : skipped ? skipRemindText(name, day, lines.length ? usual : null) : usual)(remindText(name, b.autoOn && b.canAuto ? b.autoAt : null, lines)), b.cutoff ?? null);
       }
+      // C: while Crew is in the middle of this supplier's order the automatic send waits — not claimed, so the next minute looks again
+      if (send && lines.length && (await orderLive(r.store_id, r.supplier_id, channelOf(b), b.nextOnly ? null : b.heldDay)).live?.kind === "busy") continue;
       if (send && lines.length && await claim(r.store_id, r.supplier_id, today, "send")) await autoSend(d, r.store_id, b, lines, name, today);
     } catch (e) { console.error("order auto:", r.store_id, r.supplier_id, e); }
   }
   await results(today);
 }
 
+const channelOf = (b: { orderMethod: string | null }) => (b.orderMethod === "sms" ? "sms" : b.orderMethod === "email" ? "email" : "robot") as "sms" | "email" | "robot";
 /** The basket goes out exactly as a sender's send would: the same functions the send routes call. */
 async function autoSend(d: AutoDeps, storeId: string, b: { supplierId: string; cutoff?: string | null; orderMethod: string | null; canAuto: boolean; noCancel: boolean; nextOnly: boolean; heldDay: string | null }, lines: Array<BasketLine & { productId: string }>, name: string, today: string) {
   // a person sent this supplier's order this very minute: theirs stands (their send also refuses for two minutes after ours — routes "left")
@@ -84,7 +89,11 @@ async function autoSend(d: AutoDeps, storeId: string, b: { supplierId: string; c
       : await queueRobotOrder(storeId, b.supplierId, input, null, null, false, on);
     await db.execute(sql`UPDATE purchase_orders SET auto = true, auto_note = ${farText(lines) || null} WHERE id = ${r.id}`);
     await basketSent(storeId, b.supplierId, r.id, input, null);
-  } catch (e: any) { await tell(storeId, b, today, resultText(name, "stopped", String(e?.message ?? e), null)); } // no order was made: the basket is untouched
+  } catch (e: any) {
+    // C: an order for this delivery already exists (waiting, or gone) — what happens to these items is a person's choice, never Crew's own. Nothing sent; the basket is untouched
+    if (e instanceof OrderHeld && e.live.kind !== "busy") return tell(storeId, b, today, heldText(name, lines.length, e.live.day ? dayLabel(e.live.day) : null, e.live.kind === "fold"));
+    await tell(storeId, b, today, resultText(name, "stopped", String(e?.message ?? e), null)); // no order was made: the basket is untouched
+  }
 }
 
 /** What became of an automatic order — told once: placed, stopped with its reason, or still waiting for the ordering computer. */

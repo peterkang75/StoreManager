@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { AlertTriangle, ArrowLeft, Calculator, CalendarDays, Camera, ChevronDown, ChevronRight, Clock, Loader2, Mail, Minus, Phone, Plus, Receipt, Send, Settings as SettingsIcon, ShoppingBasket, ShoppingCart, CalendarClock, CalendarX, Repeat, Check, Ban } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Calculator, CalendarDays, Camera, ChevronDown, ChevronRight, Clock, Loader2, Mail, Minus, Phone, Plus, Receipt, Send, Settings as SettingsIcon, ShoppingBasket, ShoppingCart, CalendarClock, CalendarX, Repeat, Check, Ban, MessageCircle, CircleAlert } from "lucide-react";
 import { SiWhatsapp } from "react-icons/si";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
@@ -19,6 +19,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import type { Store } from "@shared/schema";
 import { formatPack, unitPriceLabel, type Pack } from "@shared/packSize";
 import { contactHref, dayLabel, orderNote } from "@shared/orderText";
+import { busyText, heldBand, type Met, type Answer } from "@shared/orderLive";
 import { sendDayFor, sydney } from "@shared/orderAuto";
 import { arrivalDay, clockLabel, deliveryChoices, minOrderCheck, onOrderList, pickNote, suggestQty, muchMore, cheaperMate, type MinOrder } from "@shared/orderQty";
 
@@ -27,7 +28,7 @@ type Item = {
   termWeekly: number | null; holidayWeekly: number | null; hintTerm: number | null; hintHoliday: number | null;
   stock: number | null; stockAt: string | null; stockBy: string | null;
 };
-export type SupplierBlock = { /** the standing order is used with this supplier (off = no section, nothing filled) */ standingOn?: boolean; /** the standing order is switched off for a while: nothing is filled (the amounts stay); who did it, when */ standingPaused?: boolean; standingPausedBy?: string | null; standingPausedAt?: string | null; /** delivery days whose standing order is skipped (today on) */ standingSkips?: Array<{ day: string; by: string | null; at: string }>; /** send ahead: baskets held for later delivery days, and the delivery day of a held basket that is now the current one */ laterDays?: Array<{ day: string; items: number; sendOn: string }>; heldDay?: string | null; supplierId: string; supplierName: string; shortName?: string | null; about?: string | null; prevFromCrew?: boolean; lastCrewOrder?: string | null; /** an order to this supplier has gone today: the time, "HH:MM" */ orderedToday?: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; nextOnly?: boolean; cutoff?: string | null; /** basket stage 2: reminder / automatic send (Sydney "HH:MM"), whether Crew itself can send this supplier's order, and whether a placed order can be cancelled */ remindAt?: string | null; autoAt?: string | null; autoOn?: boolean; noCancel?: boolean; canAuto?: boolean; prevOrderDate: string | null; items: Item[] };
+export type SupplierBlock = { /** the standing order is used with this supplier (off = no section, nothing filled) */ standingOn?: boolean; /** the standing order is switched off for a while: nothing is filled (the amounts stay); who did it, when */ standingPaused?: boolean; standingPausedBy?: string | null; standingPausedAt?: string | null; /** delivery days whose standing order is skipped (today on) */ standingSkips?: Array<{ day: string; by: string | null; at: string }>; /** send ahead: baskets held for later delivery days, and the delivery day of a held basket that is now the current one */ laterDays?: Array<{ day: string; items: number; sendOn: string }>; heldDay?: string | null; /** items are in the basket while an order for the same delivery exists (fold = still waiting, second = gone): they go only when a person chooses */ waits?: { kind: "fold" | "second"; day: string } | null; supplierId: string; supplierName: string; shortName?: string | null; about?: string | null; prevFromCrew?: boolean; lastCrewOrder?: string | null; /** an order to this supplier has gone today: the time, "HH:MM" */ orderedToday?: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; nextOnly?: boolean; cutoff?: string | null; /** basket stage 2: reminder / automatic send (Sydney "HH:MM"), whether Crew itself can send this supplier's order, and whether a placed order can be cancelled */ remindAt?: string | null; autoAt?: string | null; autoOn?: boolean; noCancel?: boolean; canAuto?: boolean; prevOrderDate: string | null; items: Item[] };
 type Check = "pending" | "match" | "diff" | "no_items" | "unmatched";
 type CheckLine = { name: string; nick?: string | null; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null; productId?: string; fill?: number | null };
 export type SentOrder = { byWeight?: boolean; placedAt?: string | null; deliverOn?: string | null; stop?: OrderStop | null; /** the owner recorded that the supplier moved the delivery day; was = the day their site gave */ deliveryChange?: { was: string | null; by: string; at: string } | null; id: string; supplierId: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "placing" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot" | "sms"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null; supplierOrderNo: string | null; supplierDelivery: string | null; supplierTotal?: number | null; crewEstimate?: number | null; placedShot: string | null;
@@ -799,7 +800,15 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, openAt }:
       const missing = priced.filter(l => l.it.price == null).length;
       const mo = minOf(b, lines);
       const choices = laterChoices(b);
+      const band = !ld && b.waits && priced.length > 0 ? heldBand(priced.length, b.waits.day ? dayLabel(b.waits.day) : null, b.waits.kind === "fold", autoOf(b) ? clockLabel(autoOf(b)!) : null) : null;
       return (<>
+        {/* an order for this delivery exists: these items go only when a person chooses — said here, and the way to choose */}
+        {band && <div className="mx-4 mt-3 rounded-2xl border border-[#F3D9A8] bg-[#FFF6EA] px-4 py-3.5" role="status" data-testid="block-not-sent">
+          <p className="flex items-center gap-2 text-[16px] font-semibold text-[#222222]"><CircleAlert className="h-5 w-5 shrink-0 text-[#B45309]" />{band.title}</p>
+          <p className="mt-1.5 text-[14px] leading-snug text-[#6a6a6a]">{band.text}</p>
+          {canSend ? <button type="button" className="mt-3 h-12 w-full rounded-full bg-[#222222] text-[16px] font-semibold text-white active:bg-black" onClick={() => openDraft(b)} data-testid="button-choose-what">Choose what to do</button>
+            : <p className="mt-1.5 text-[13px] text-[#6a6a6a]">{t.whoSends(sheet?.senders ?? [])}</p>}
+        </div>}
         {/* send ahead. Two colours, one rule: red = the order sent today, blue (LATER) = an order for later. Folded to one line while no later basket exists */}
         {choices.length > 0 && (() => {
           const cur = curDay(b), curN = b.items.filter(i => i.basket).length, days = Array.from(new Set([...(b.laterDays ?? []).map(l => l.day), ...(ld ? [ld] : [])])).sort();
@@ -894,7 +903,7 @@ export function OrderingPanel({ stores, lang, isAdmin, mobile = false, openAt }:
         </div>
         <div className="sticky bottom-0 z-20 mt-auto border-t border-black/[0.08] bg-white px-4 pb-2.5 pt-2.5" /* the bottom navigation is under it and owns the home-indicator room */ data-testid="text-order-total">
           {ld ? <p className="pb-2 text-right text-[12px] font-medium text-[#6a6a6a]" data-testid="text-later-saved">{t.savedAsYouGo}</p> : <>
-          {sendsNote(b, priced.length > 0)}
+          {!band && sendsNote(b, priced.length > 0)}
           {/* adding alone already saved it; sending is the separate act (said only where nothing else says when it goes) */}
           {canSend && priced.length > 0 && !autoOf(b) && !b.heldDay && <p className="pb-2 text-right text-[12px] font-medium text-[#6a6a6a]" data-testid="text-send-when-right">{t.forDay((d => d && dayLabel(d))(curDay(b)))}</p>}
           </>}
@@ -1300,14 +1309,18 @@ function OrderDialog({ storeId, block, lang, initial, deliverOn, robotOnline, is
   const [note, setNote] = useState("");
   const [preview, setPreview] = useState<{ to: string | null; subject: string; body: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  // C: what this send meets among the supplier's orders — the server's verdict, shown before anything is sent (shared/orderLive)
+  const [live, setLive] = useState<Met | null>(null);
+  const [changed, setChanged] = useState(false); // an answer met a newer state: the sheet is shown again as it is now, and says so
   const isSms = !block.robot && block.orderMethod === "sms" && !!block.orderTarget; // order by text from Crew's number
   const isWeb = block.robot || block.orderMethod === "website"; // ordered on the supplier's site: a check list, not an email
   const isEmail = !isWeb && block.orderMethod === "email"; // emailed: the same check list, then Send (the email text itself is not shown)
   // deliverOn is the day of a basket that was held for it (never picked here). null = no day: the order goes out as it did before the
   // field existed. Only a picked day is sent — robot: deliverOn, message: the "Delivery: <day>" line.
-  const payload = (day = deliverOn) => ({
-    supplierId: block.supplierId, note, deliverOn: day,
-    lines: block.items.map(i => ({ productId: i.productId, qty: Number(qty[i.productId] || 0), stock: i.stock })).filter(l => l.qty > 0),
+  // answer: what the person chose on the "already ordered / already waiting" sheet, with the state they were shown. only: "Send only <new items>"
+  const payload = (day = deliverOn, answer?: Answer, only?: Set<string>) => ({
+    supplierId: block.supplierId, note, deliverOn: day, answer,
+    lines: block.items.map(i => ({ productId: i.productId, qty: Number(qty[i.productId] || 0), stock: i.stock })).filter(l => l.qty > 0 && (!only || only.has(l.productId))),
   });
   const bad = block.items.some(i => qty[i.productId] && !(Number(qty[i.productId]) >= 0));
   const count = payload().lines.length;
@@ -1320,21 +1333,30 @@ function OrderDialog({ storeId, block, lang, initial, deliverOn, robotOnline, is
   const doPreview = async (day = deliverOn) => {
     setBusy(true);
     try {
-      if (isSms) { const p = await (await apiRequest("POST", `/api/ordering/${storeId}/preview-sms`, payload(day))).json(); setPreview({ to: p.to, subject: "", body: p.text }); }
-      else setPreview(await (await apiRequest("POST", `/api/ordering/${storeId}/preview`, payload(day))).json());
+      const p = await (await apiRequest("POST", `/api/ordering/${storeId}/${isSms ? "preview-sms" : "preview"}`, payload(day))).json();
+      setLive(p.live ?? null); setChanged(false);
+      setPreview(isSms ? { to: p.to, subject: "", body: p.text } : p);
     }
     catch (e: any) { toast({ title: t.buildFail, description: e?.message, variant: "destructive" }); }
     finally { setBusy(false); }
   };
-  const doSend = async () => {
+  // the send was held back (409 with the verdict): show it — nothing was saved, and the button now says what it will do
+  const held = (e: any, answered = false) => { try { const l = JSON.parse(/^409: ([^]*)$/.exec(e?.message ?? "")?.[1] ?? "null")?.live; if (l) { setLive(l); setChanged(answered); return true; } } catch { /* not ours */ } return false; };
+  // busy: look again every 5 s, so the button comes back by itself
+  useEffect(() => {
+    if (live?.kind !== "busy") return;
+    const id = setInterval(async () => { try { setLive((await (await apiRequest("POST", `/api/ordering/${storeId}/${isSms ? "preview-sms" : "preview"}`, payload())).json()).live ?? null); } catch { /* next look */ } }, 5000);
+    return () => clearInterval(id);
+  }, [live?.kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  const doSend = async (a?: Answer, only?: Set<string>) => {
     if (!preview?.to) return;
     setBusy(true);
     try {
-      const r = await (await apiRequest("POST", `/api/ordering/${storeId}/send`, payload())).json();
+      const r = await (await apiRequest("POST", `/api/ordering/${storeId}/send`, payload(deliverOn, a, only))).json();
       done();
       if (r.status === "sent") { toast({ title: t.sent, description: `${block.supplierName} · ${preview.to}` }); onClose(true); }
       else toast({ title: t.sendFail, description: r.error, variant: "destructive" });
-    } catch (e: any) { toast({ title: t.sendFail, description: e?.message, variant: "destructive" }); }
+    } catch (e: any) { if (!held(e, !!a)) toast({ title: t.sendFail, description: e?.message, variant: "destructive" }); }
     finally { setBusy(false); }
   };
   const doTest = async () => {
@@ -1343,37 +1365,37 @@ function OrderDialog({ storeId, block, lang, initial, deliverOn, robotOnline, is
     catch (e: any) { toast({ title: t.sendFail, description: e?.message, variant: "destructive" }); }
     finally { setBusy(false); }
   };
-  const doSms = async () => {
+  const doSms = async (a?: Answer, only?: Set<string>) => {
     setBusy(true);
     try {
-      const r = await (await apiRequest("POST", `/api/ordering/${storeId}/send-sms`, payload())).json();
+      const r = await (await apiRequest("POST", `/api/ordering/${storeId}/send-sms`, payload(deliverOn, a, only))).json();
       done();
       if (r.status === "sent") { toast({ title: t.smsSent, description: `${block.supplierName} · ${block.orderTarget}` }); onClose(true); }
       else toast({ title: t.sendFail, description: r.error, variant: "destructive" });
-    } catch (e: any) { toast({ title: t.sendFail, description: e?.message, variant: "destructive" }); }
+    } catch (e: any) { if (!held(e, !!a)) toast({ title: t.sendFail, description: e?.message, variant: "destructive" }); }
     finally { setBusy(false); }
   };
-  const doRobot = async () => {
+  const doRobot = async (a?: Answer, only?: Set<string>) => {
     setBusy(true);
     try {
-      const r = await (await apiRequest("POST", `/api/ordering/${storeId}/robot`, payload())).json();
+      const r = await (await apiRequest("POST", `/api/ordering/${storeId}/robot`, payload(deliverOn, a, only))).json();
       done();
       // an order Crew places itself: the person waits on the progress screen until it is really placed. Cart-only suppliers keep the note.
       if (robotPlaces && r?.id) onClose(true, r.id); else { toast({ title: robotPlaces ? t.robotQueued : t.cartQueued }); onClose(true); }
     }
-    catch (e: any) { toast({ title: t.saveFail, description: e?.message, variant: "destructive" }); }
+    catch (e: any) { if (!held(e, !!a)) toast({ title: t.saveFail, description: e?.message, variant: "destructive" }); }
     finally { setBusy(false); }
   };
-  const copy = async () => {
+  const copy = async (a?: Answer) => {
     if (!preview) return;
     try { await navigator.clipboard.writeText(preview.body); } catch { toast({ title: t.copyFail, variant: "destructive" }); return; }
     if (!window.confirm(t.copyAsk)) return;
-    await record();
+    await record(a);
   };
-  const record = async () => {
+  const record = async (a?: Answer, only?: Set<string>) => {
     setBusy(true);
-    try { await apiRequest("POST", `/api/ordering/${storeId}/record`, payload()); done(); toast({ title: t.recorded }); onClose(true); }
-    catch (e: any) { toast({ title: t.saveFail, description: e?.message, variant: "destructive" }); }
+    try { await apiRequest("POST", `/api/ordering/${storeId}/record`, payload(deliverOn, a, only)); done(); toast({ title: t.recorded }); onClose(true); }
+    catch (e: any) { if (!held(e, !!a)) toast({ title: t.saveFail, description: e?.message, variant: "destructive" }); }
     finally { setBusy(false); }
   };
 
@@ -1382,6 +1404,69 @@ function OrderDialog({ storeId, block, lang, initial, deliverOn, robotOnline, is
   const Warn = ({ children, ...rest }: { children: React.ReactNode; "data-testid"?: string }) =>
     <p className="flex gap-1.5 text-[13px] font-medium leading-snug text-[#633806]" {...rest}><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{children}</p>;
   const spin = busy && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />;
+  const wait = live?.kind === "busy", said = live?.kind === "busy" ? busyText(live.why) : null;
+
+  // An order for the same supplier and delivery day already exists: the person chooses, Crew never guesses (owner, 2026-12-10; mockup data/mockups/already-ordered).
+  // Every button is safe twice or from two phones: the answer carries the state it was given for, and the server carries it out only if that is still the state.
+  if (preview && live && live.kind !== "busy" && live.was) {
+    const was = live.was, waiting = live.kind === "fold", sup = block.shortName || block.supplierName, dayT = live.day ? dayLabel(live.day) : null;
+    const mine = payload().lines.map(l => ({ ...l, name: block.items.find(i => i.productId === l.productId)?.name ?? "" }));
+    const had = new Map(was.lines.map(l => [l.productId, l.qty])), both = mine.filter(l => had.has(l.productId)), fresh = mine.filter(l => !had.has(l.productId));
+    const at = was.at ? (d => `${d.toLocaleDateString("en-CA", { timeZone: "Australia/Sydney" }) === new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Sydney" }) ? "" : `${d.toLocaleDateString("en-AU", { timeZone: "Australia/Sydney", weekday: "short" })} `}${d.toLocaleTimeString("en-AU", { timeZone: "Australia/Sydney", hour: "numeric", minute: "2-digit" })}`)(new Date(was.at)) : null;
+    const byHand = !isWeb && !preview.to; // no address to send to: the text is copied and the order recorded, as on the usual screen
+    const go = (how: Answer["how"], only?: Set<string>) => { const a = { how, id: live.id, stamp: live.stamp }; return isWeb && !block.robot ? record(a, only) : byHand ? copy(a) : isSms ? doSms(a, only) : block.robot ? doRobot(a, only) : doSend(a, only); };
+    // "Keep the waiting one" / "Don't send": these items are taken out of the basket (the earlier order is the one) — nothing is sent, nothing is left waiting
+    const drop = async () => {
+      setBusy(true);
+      try { for (const l of mine) await apiRequest("PUT", `/api/ordering/${storeId}/basket`, { productId: l.productId, qty: 0 }); onClose(true); }
+      catch (e: any) { toast({ title: t.saveFail, description: e?.message, variant: "destructive" }); }
+      finally { setBusy(false); }
+    };
+    const num = (n: number) => String(Math.round(n * 1000) / 1000);
+    const card = (head: string, n: number, rows: Array<{ productId: string; name: string; qty: number; tag?: string }>, id: string) => (
+      <div className="rounded-2xl border border-[#e4e4e4] px-4 py-3" data-testid={id}>
+        <p className="flex justify-between gap-3 pb-1 text-[13px] font-semibold text-[#6a6a6a]"><span>{head}</span><span className="shrink-0">{n} item{n === 1 ? "" : "s"}</span></p>
+        {rows.map(r => <p key={r.productId} className="flex items-baseline justify-between gap-3 py-0.5 text-[15px]"><span className="min-w-0">{r.name}{r.tag && <span className="ml-1.5 text-[13px] text-[#B45309]">{r.tag}</span>}</span><span className="shrink-0 font-semibold tabular-nums">{num(r.qty)}</span></p>)}
+      </div>);
+    const off = busy || (under && !!block.minOrder), plain = "min-h-[48px] w-full text-[16px] font-semibold text-[#222222] disabled:opacity-40", under1 = "-mt-1 text-center text-[13px] text-[#6a6a6a]";
+    const href = contactHref({ whatsapp: block.whatsappLink, phone: block.orderMethod === "sms" ? block.orderTarget : null, email: block.orderEmail });
+    const onlyName = fresh.length <= 2 ? fresh.map(l => l.name).join(" and ") : `the ${fresh.length} new items`;
+    return (
+      <Dialog open onOpenChange={o => { if (!o && !busy) onClose(); }}>
+        <DialogContent className="max-h-[92vh] w-[calc(100%-24px)] max-w-lg gap-3.5 overflow-y-auto rounded-[20px] border-0 bg-white p-5 text-[#222222] sm:rounded-[20px] sm:p-6" style={{ boxShadow: CARD_SHADOW }} data-testid={`sheet-order-${live.kind}`}>
+          <DialogHeader><DialogTitle className="pr-6 text-left text-[22px] font-semibold leading-tight tracking-tight">{waiting ? "An order is already waiting" : live.unclear ? "An order may already be in" : "Already ordered"}</DialogTitle></DialogHeader>
+          <p className="text-[15px] leading-snug text-[#6a6a6a]" data-testid="text-sheet-about">{waiting
+            ? `${sup}${dayT ? `, delivery ${dayT}` : ""}. ${was.status === "queued" ? "It is about to go." : was.status === "in_cart" ? "Its items are in the supplier's cart, not ordered yet." : "It stopped before anything was ordered."} Which one should go?`
+            : live.unclear ? `${sup} may already have an order${dayT ? ` for ${dayT}` : ""} — Crew is still confirming it. It can't be changed from here.`
+            : `${sup} has ${was.no ? `order ${was.no}` : "an order"}${dayT ? ` for ${dayT}` : ""}${at ? `, sent ${at}` : ""}. It can't be changed from here.`}</p>
+          {changed && <p className="flex gap-1.5 text-[13px] font-medium leading-snug text-[#633806]" role="status" data-testid="text-sheet-changed"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />This changed while you were choosing. Nothing was sent — check it again.</p>}
+          {card(waiting ? `Waiting${was.by || at ? ` · ${[was.by, at].filter(Boolean).join(", ")}` : ""}` : live.unclear ? "Not confirmed yet" : `Ordered${was.no ? ` · ${was.no}` : ""}`, was.lines.length, was.lines, "card-earlier-order")}
+          {card("This one", mine.length, mine.map(l => ({ ...l, tag: !had.has(l.productId) ? undefined : waiting ? "also in the waiting order" : live.unclear ? `${num(had.get(l.productId)!)} in that order` : `${num(had.get(l.productId)!)} already ordered` })), "card-this-order")}
+          {under && block.minOrder ? <p className="flex gap-2 rounded-2xl bg-[#FBE9E7] px-4 py-3 text-[14px] font-medium leading-snug text-[#c13515]" role="alert"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />{t.minBlock(block.supplierName, usd(block.minOrder), `$${mo.incl.toFixed(2)}`, `$${mo.ex.toFixed(2)}`, `$${mo.short.toFixed(2)}`)}</p> : null}
+          <div className="flex flex-col gap-2.5">
+            {waiting ? <>
+              {/* combining is never short of the minimum the waiting order already met */}
+              <button type="button" className={primary} disabled={busy} onClick={() => go("combine")} data-testid="button-combine">{spin}Combine into one order</button>
+              {both.length > 0 && <p className={under1} data-testid="text-combine-result">{both.map(l => `${l.name} becomes ${num(l.qty + had.get(l.productId)!)}`).join(" · ")}</p>}
+              <button type="button" className={quiet} disabled={off} onClick={() => go("replace")} data-testid="button-replace">Send this one instead</button>
+              <button type="button" className={quiet} disabled={busy} onClick={drop} data-testid="button-keep-waiting">Keep the waiting one</button>
+              <button type="button" className={plain} disabled={busy} onClick={() => onClose()} data-testid="button-sheet-cancel">Cancel</button>
+            </> : <>
+              <button type="button" className={primary} disabled={off} onClick={() => go("extra")} data-testid="button-extra">{spin}Send as an extra order</button>
+              {both.length > 0 && <p className={under1} data-testid="text-extra-result">{both.map(l => `${sup} will get ${num(l.qty + had.get(l.productId)!)} ${l.name} in total`).join(" · ")}</p>}
+              {/* shortcut: the minimum is judged on the whole of "this one", not on the new items alone */}
+              {both.length > 0 && fresh.length > 0 && !byHand && <button type="button" className={quiet} disabled={off} onClick={() => go("extra", new Set(fresh.map(l => l.productId)))} data-testid="button-only-new">Send only {onlyName}</button>}
+              <button type="button" className={plain} disabled={busy} onClick={drop} data-testid="button-dont-send">Don't send</button>
+              <div className="flex items-center gap-3 rounded-2xl bg-[#f7f7f7] px-4 py-3 text-[14px] leading-snug" data-testid="text-ask-supplier">
+                <MessageCircle className="h-5 w-5 shrink-0 text-[#6a6a6a]" /><span className="min-w-0 flex-1">To change or cancel {was.no ?? "that order"}, ask {sup}.</span>
+                {href && <a href={href} {...(href.startsWith("https:") ? { target: "_blank", rel: "noreferrer" } : {})} className="shrink-0 font-semibold" data-testid="link-contact-supplier">Contact supplier</a>}
+              </div>
+            </>}
+          </div>
+        </DialogContent>
+      </Dialog>
+    );
+  }
 
   return (
     <Dialog open onOpenChange={o => { if (!o && !busy) onClose(); }}>
@@ -1476,6 +1561,12 @@ function OrderDialog({ storeId, block, lang, initial, deliverOn, robotOnline, is
         {/* read only. A day shows only when this order carries one: a basket that was held for that day */}
         {preview && block.nextOnly && <Arrives b={block} t={t} className="rounded-2xl bg-[#f7f7f7] px-4" />}
         {preview && !block.nextOnly && deliverOn && <p className="flex min-h-[48px] items-center justify-between gap-3 rounded-2xl bg-[#f7f7f7] px-4 text-[15px]" data-testid="text-deliver-on-check"><span className="text-[#6a6a6a]">{t.deliverOn}</span><span className="font-semibold">{dayLabel(deliverOn)}</span></p>}
+        {preview && said && (
+          <div className="flex gap-2.5 rounded-2xl bg-[#f7f7f7] px-4 py-3.5 text-[14px] leading-snug text-[#222222]" role="status" data-testid="text-order-live-busy">
+            <Loader2 className="mt-0.5 h-5 w-5 shrink-0 animate-spin" />
+            <span><b className="block text-[15px] font-semibold">{said.title}</b>{said.text}</span>
+          </div>
+        )}
         {/* the lighter buttons first, the one red action last — within thumb reach on a phone */}
         <div className="flex flex-col gap-2.5">
           {!preview ? (
@@ -1487,13 +1578,13 @@ function OrderDialog({ storeId, block, lang, initial, deliverOn, robotOnline, is
             <>
               <div className="flex gap-2.5">
                 <button type="button" className={`${quiet} basis-1/3`} disabled={busy} onClick={() => onClose()} data-testid="button-order-edit">{t.back}</button>
-                <button type="button" className={`${quiet} basis-2/3 whitespace-nowrap`} disabled={busy} onClick={copy} data-testid="button-order-copy">{t.copy}</button>
+                <button type="button" className={`${quiet} basis-2/3 whitespace-nowrap`} disabled={busy || wait} onClick={() => copy()} data-testid="button-order-copy">{t.copy}</button>
               </div>
               {isEmail && isAdmin && <button type="button" className={quiet} disabled={busy} onClick={doTest} data-testid="button-order-test-email">{t.testMail}</button>}
-              {isWeb && !block.robot ? <button type="button" className={primary} disabled={busy || under} onClick={record} data-testid="button-order-site-done">{spin}{t.siteDone}</button>
-                : isSms ? <button type="button" className={primary} disabled={busy || under || !preview.to} onClick={doSms} data-testid="button-order-sms">{spin}{t.smsBtn}</button>
-                : block.robot ? <button type="button" className={primary} disabled={busy || under} onClick={doRobot} data-testid="button-order-robot">{spin}{robotPlaces ? t.robotPlaceBtn : t.robotBtn}</button>
-                : <button type="button" className={primary} disabled={busy || under || !preview.to} onClick={doSend} data-testid="button-order-send">{spin}{t.send}</button>}
+              {isWeb && !block.robot ? <button type="button" className={primary} disabled={busy || under || wait} onClick={() => record()} data-testid="button-order-site-done">{spin}{t.siteDone}</button>
+                : isSms ? <button type="button" className={primary} disabled={busy || under || wait || !preview.to} onClick={() => doSms()} data-testid="button-order-sms">{spin}{t.smsBtn}</button>
+                : block.robot ? <button type="button" className={primary} disabled={busy || under || wait} onClick={() => doRobot()} data-testid="button-order-robot">{spin}{robotPlaces ? t.robotPlaceBtn : t.robotBtn}</button>
+                : <button type="button" className={primary} disabled={busy || under || wait || !preview.to} onClick={() => doSend()} data-testid="button-order-send">{spin}{t.send}</button>}
             </>
           )}
         </div>

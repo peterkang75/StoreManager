@@ -25,7 +25,8 @@ import { fetchLinkedPdfs, backfillLinkedPdfs } from "./linkedPdf";
 import { gmailConfigured, gmailAuthUrl, gmailCallback, gmailDisconnect, gmailStatus, pollGmail, startGmailPoll, backfillGmail, claimMessageId } from "./gmailInbox";
 import { registerRobotWatch, claimCheck, siteLocked, siteOfOrder, cartNotes, resumeLogin } from "./robotWatch";
 import { robotSiteOf } from "@shared/orderRobot";
-import { orderingSheet, recentInvoices, orderingPerms, pinItem, setPhoto, queueRobotOrder, previewOrderSms, sendOrderSms, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, supplierCancelled, invoiceOrderFlags, setDeliveryDay, setAutoPlace, setRobotStaff, setDeliveryRule, setAutoRule, setStanding, setStandingPaused, setStandingSkip, openBasket, setBasket, basketSent, canSendOrders, senderList, setSender, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, setOrderMin, setOrderIdent, retryOrder, orderReminder, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, type OrderLineInput } from "./orderingStore";
+import { orderingSheet, recentInvoices, orderingPerms, pinItem, setPhoto, queueRobotOrder, previewOrderSms, sendOrderSms, claimRobotJob, robotResult, robotLogin, robotSetupLogin, resolveRobotOrder, supplierCancelled, invoiceOrderFlags, setDeliveryDay, setAutoPlace, setRobotStaff, setDeliveryRule, setAutoRule, setStanding, setStandingPaused, setStandingSkip, openBasket, setBasket, basketSent, canSendOrders, senderList, setSender, alertRobotOrders, setStock, setUsage, setCoverWeeks, setOrderDays, setOrderMethod, setOrderMin, setOrderIdent, retryOrder, orderReminder, ORDER_METHODS, setOrderEmail, matchCandidates, setOrderInvoice, buildOrderEmail, sendOrder, recentOrders, validEmail, orderMeets, OrderHeld, type OrderLineInput } from "./orderingStore";
+import type { Answer } from "@shared/orderLive";
 import { sendPlainEmail } from "./mailer";
 import { orderAutoTick, autoJustSent } from "./orderAuto";
 import { inbox, markRead, subscribe, unsubscribe, testPush, storeRules, saveRule, testRule, whatsappLive, outboxWaiting, outboxPosted, sendDueTexts, deps as notifyDeps } from "./notify";
@@ -4701,7 +4702,10 @@ export async function registerRoutes(
     if (email && !validEmail(email)) return res.status(400).json({ error: "Not an email address" });
     try { await setOrderEmail(req.params.supplierId, email || null); res.json({ ok: true }); } catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
-  const orderInput = (b: any): { supplierId: string; lines: OrderLineInput[]; note: string | null; deliverOn: string | null } | null => {
+  // C: a send Crew holds back (busy, or an order for the same delivery exists and the person has not chosen for the state as it is) answers 409 with the verdict; the screen shows it and nothing was saved
+  const sendFail = (res: Response, err: any) => res.status(err instanceof OrderHeld ? 409 : 400).json({ error: err?.message ?? "Failed", ...(err instanceof OrderHeld ? { live: err.live } : {}) });
+  const liveOf = (req: Request, input: { supplierId: string; deliverOn: string | null }) => orderMeets(req.params.storeId, input.supplierId, input.deliverOn);
+  const orderInput = (b: any): { supplierId: string; lines: OrderLineInput[]; note: string | null; deliverOn: string | null; /** an order for the same delivery exists: what the person chose, and the state they were shown (shared/orderLive) */ answer: Answer | null } | null => {
     if (typeof b?.supplierId !== "string" || !Array.isArray(b?.lines) || b.lines.length > 300) return null;
     const lines: OrderLineInput[] = [];
     for (const l of b.lines) {
@@ -4715,7 +4719,8 @@ export async function registerRoutes(
       const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney" }).format(new Date()), t = Date.parse(`${day}T00:00:00Z`);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(t) || day < today || t - Date.parse(`${today}T00:00:00Z`) > 21 * 86400000) return null;
     }
-    return { supplierId: b.supplierId, lines, note: typeof b.note === "string" ? b.note.slice(0, 2000) : null, deliverOn: day };
+    return { supplierId: b.supplierId, lines, note: typeof b.note === "string" ? b.note.slice(0, 2000) : null, deliverOn: day,
+      answer: ["combine", "replace", "extra"].includes(b.answer?.how) && typeof b.answer.id === "string" && typeof b.answer.stamp === "string" ? { how: b.answer.how, id: b.answer.id, stamp: b.answer.stamp } : null };
   };
   // an order now exists in Crew (sent, waiting, or failed with "Try again"): its supplier's basket empties. A cancelled-unplaced order puts it back
   const left = async <T,>(req: Request, input: { supplierId: string; lines: OrderLineInput[] }, run: () => Promise<T>): Promise<T> => {
@@ -4806,14 +4811,14 @@ export async function registerRoutes(
   app.post("/api/ordering/:storeId/preview", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
     const input = orderInput(req.body); if (!input) return res.status(400).json({ error: "supplierId and lines [{productId, qty ≥ 0}] are required" });
-    try { const m = await buildOrderEmail(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, input.deliverOn); res.json({ to: m.to, subject: m.subject, body: m.body }); }
+    try { const m = await buildOrderEmail(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, input.deliverOn); res.json({ to: m.to, subject: m.subject, body: m.body, live: await liveOf(req, input) }); }
     catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });
   app.post("/api/ordering/:storeId/send", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "send"); if (deny) return res.status(403).json({ error: deny });
     const input = orderInput(req.body); if (!input) return res.status(400).json({ error: "supplierId and lines [{productId, qty ≥ 0}] are required" });
-    try { res.json(await left(req, input, () => sendOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, sendPlainEmail, input.deliverOn))); }
-    catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
+    try { res.json(await left(req, input, () => sendOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, sendPlainEmail, input.deliverOn, input.answer))); }
+    catch (err: any) { sendFail(res, err); }
   });
   // owner only: the same email, to the company mailbox instead of the supplier; no order is recorded
   app.post("/api/ordering/:storeId/test-email", async (req: Request, res: Response) => {
@@ -4837,28 +4842,28 @@ export async function registerRoutes(
   app.post("/api/ordering/:storeId/preview-sms", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "order"); if (deny) return res.status(403).json({ error: deny });
     const input = orderInput(req.body); if (!input) return res.status(400).json({ error: "supplierId and lines [{productId, qty ≥ 0}] are required" });
-    try { res.json(await previewOrderSms(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, input.deliverOn)); }
+    try { res.json({ ...(await previewOrderSms(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, input.deliverOn)), live: await liveOf(req, input) }); }
     catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
   });
   app.post("/api/ordering/:storeId/send-sms", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "send"); if (deny) return res.status(403).json({ error: deny });
     const input = orderInput(req.body); if (!input) return res.status(400).json({ error: "supplierId and lines [{productId, qty ≥ 0}] are required" });
-    try { res.json(await left(req, input, () => sendOrderSms(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, (to, text, ref) => sendSms(to, text, "order", ref), input.deliverOn))); }
-    catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
+    try { res.json(await left(req, input, () => sendOrderSms(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, (to, text, ref) => sendSms(to, text, "order", ref), input.deliverOn, input.answer))); }
+    catch (err: any) { sendFail(res, err); }
   });
   // the manager copied the order into Ordermentum / a text: keep it for invoice matching
   app.post("/api/ordering/:storeId/record", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "send"); if (deny) return res.status(403).json({ error: deny });
     const input = orderInput(req.body); if (!input) return res.status(400).json({ error: "supplierId and lines [{productId, qty ≥ 0}] are required" });
-    try { res.json(await left(req, input, () => sendOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, null, input.deliverOn))); }
-    catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
+    try { res.json(await left(req, input, () => sendOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, null, input.deliverOn, input.answer))); }
+    catch (err: any) { sendFail(res, err); }
   });
   // website orders: staff queue it, the Mac order robot fills the supplier's cart, staff place it after checking
   app.post("/api/ordering/:storeId/robot", async (req: Request, res: Response) => {
     const deny = await orderGate(req, "send"); if (deny) return res.status(403).json({ error: deny });
     const input = orderInput(req.body); if (!input) return res.status(400).json({ error: "supplierId and lines [{productId, qty ≥ 0}] are required" });
-    try { res.json(await left(req, input, () => queueRobotOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, req.user?.role === "ADMIN", input.deliverOn))); }
-    catch (err: any) { res.status(400).json({ error: err?.message ?? "Failed" }); }
+    try { res.json(await left(req, input, () => queueRobotOrder(req.params.storeId, input.supplierId, input.lines, input.note, req.user?.id ?? null, req.user?.role === "ADMIN", input.deliverOn, input.answer))); }
+    catch (err: any) { sendFail(res, err); }
   });
   // a person closes a robot order: placed on the site / back to the robot / cancel (reason required)
   app.put("/api/ordering/:storeId/orders/:orderId/resolve", async (req: Request, res: Response) => {

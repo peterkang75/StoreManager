@@ -585,6 +585,18 @@
     - 길이 막히지 않게: "주문 중"으로 20분 넘게 멈춘 일감은 목록을 읽을 때도 되돌린다(전에는 주문 컴퓨터가 일을 물어 올 때만 — 컴퓨터가 꺼져 있으면 버튼이 영영 안 먹었다). 주문 컴퓨터가 조용한데 취소 중이면 "Cart emptied" 버튼이 나온다(서버 `cleared`가 `cancelling`도 받는다).
     - 못 한 것: 실제 DB 시험은 C와 함께(`server/oneOrder.dbcheck.ts` 예정). 운영 화면 확인 못 함.
 
+92. **주문 버튼 C — 같은 공급처·같은 배송일에 주문이 이미 있으면 Crew가 짐작하지 않고 묻는다** (12-10, 사장님 "시안대로 해"; 시안 `data/mockups/already-ordered.png`).
+    - 규칙(`shared/orderLive.ts`): 첫 주문은 아무것도 묻지 않고 그대로 간다. 이미 주문이 있으면 전송은 **사람의 답이 있을 때만** 된다(`Answer` = 고른 것 + 그때 본 상태의 도장 `stamp`).
+      - 아직 공급처에 안 간 주문(`fold`: 대기·실패·장바구니만, 주문 버튼 누른 적 없음) → "An order is already waiting": Combine into one order(같은 품목은 수량 합산) / Send this one instead / Keep the waiting one / Cancel.
+      - 이미 갔거나 갔을 수도 있는 주문(`second`: sent, 누른 적 있는 것, 확인 중이던 것) → "Already ordered"(불확실하면 "An order may already be in"): Send as an extra order / Send only <새 품목> / Don't send + "To change or cancel …, ask <supplier>". 합치기·교체 버튼 없음.
+      - 주문 중·확인 중(`busy`)이면 버튼이 꺼지고 5초마다 다시 본다.
+    - 버튼 안전(`saveOrder`): 공급처별로 한 번에 한 전송만(`pg_advisory_xact_lock`), 저장 직전에 도장을 다시 대조한다. 두 휴대폰이 같은 답·다른 답을 동시에 눌러도 하나만 실행되고, 나머지는 **지금 상태의 시트**를 다시 받는다("This changed while you were choosing"). 첫 주문을 두 휴대폰이 동시에 보내도 한 건.
+    - "Keep the waiting one"·"Don't send"는 그 품목을 바구니에서 뺀다(답을 한 것이므로 남겨 두지 않는다). 시트를 그냥 닫으면 아무것도 안 가고 바구니에 남아 공급처 화면 위에 "N items not sent" 띠 + "Choose what to do"(`waits`, 휴대폰 화면).
+    - 저녁 8시 자동 전송(`orderAuto`): 그 배송일 주문이 이미 있으면(대기든 전송됐든) 보내지 않고 알림 한 번(`heldText`). 고정 주문이 자동으로 채운 품목도 같은 취급 — 사람이 담은 것과 똑같이 기다린다. 배송일이 다음 날로 넘어가면 보통 주문으로 돌아간다.
+    - F: 다시 돌 때(`claimRobotJob`) next-only 공급처의 도착일을 새로 계산한다.
+    - 시험: `shared/orderLive.check.ts`, `server/oneOrder.dbcheck.ts`(임시 DB; 동시 누름 포함). 미리보기 `data/order-screen-check/asked-1..3-*-PREVIEW.jpg`.
+    - 안 한 것: 컴퓨터 화면에는 띠가 없다(시트는 뜬다). 오후 알림 문구는 띠 상태여도 "8시에 전송"이라고 할 수 있다. 전송 버튼은 시안의 검정 대신 앱의 빨강을 유지.
+
 ## 진행 중 · 미결
 - Yangzi 문자 번호 임시 변경은 끝남 (12-03 저녁): 사장님 시험 두 번(6:09, 6:22) 뒤 원래 번호(끝 373)로 되돌렸고, 시험 주문은 사본(`data/deleted-test-orders-2026-12-03*.json`)을 뜬 뒤 지움. 지금 Sushi 최근 주문은 Nippon 537641 하나.
 - **거래처 답장이 갈 곳** — 사장님 결정 대기. 지금은 보내는 메일함으로 감(Reply-To 설정 안 함). 문자 답장은 Crew가 못 읽음.
