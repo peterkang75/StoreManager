@@ -568,3 +568,12 @@ node run.mjs try <site> CODE=QTY # Crew 없이 담아 보기
 
 - Pearl 주문 목록의 번호 칸은 `PSF_69195` 또는 `PSF_69195 /- INV-84281` 두 모양뿐이다(저장된 목록 298줄 중 292줄에 송장 번호). 읽기 결과에 `invoice`(`INV-84281`, 없으면 `null`)를 더했다. `no`는 그대로 `PSF_69195`.
 - Nippon·Unleashed·Green Star: 저장된 목록·상세 화면에 송장 번호가 없다(Green Star는 검색 칸 안내 글에만 "Invoice"). 그대로 뒀다.
+
+## §35 Pearl 만료 인증서 — 임시 예외 (2026-12-10, 사장님이 이 방에서 직접: "Pearl 만료 인증서 예외 넣어") — **Pearl이 갱신하면 지울 것**
+
+- **일**: `orders.pearlseafoods.au` 인증서가 12월 10일 11:05 am(시드니)에 만료됐고 갱신되지 않았다. 로봇은 `ERR_CERT_DATE_INVALID`로 접속을 거절했다(주문 f8459cf5 실패, 주문 목록 읽기 실패).
+- **확인(직접 받아서)**: CN=orders.pearlseafoods.au, GoDaddy G2 발급, serial BA12BC1CD8CFD844, 2025-12-10 ~ 2026-12-10. 날짜만 빼면 발급처·주소 검증 통과.
+- **예외**: `robot/sites/pearl.mjs`의 `expiredCert`(공개키 지문 `mFTZ…PAo=`, `until` 2026-12-17 0시 시드니). `run.mjs`의 `browser({ site })`가 그 사이트 일감으로 여는 브라우저에만 Chrome의 `--ignore-certificate-errors-spki-list`를 붙인다. 그 공개키를 가진 인증서만 통과하고, 날짜가 지나면 붙지 않는다. 다른 사이트 일감의 브라우저에는 붙지 않는다.
+- **시험(임시 브라우저, 로그인 없음)**: 지문 없이 → Pearl 거절. 지문 있이 → Pearl 로그인 화면 열림, badssl의 만료·주소 불일치·자체 서명·모르는 발급처 4곳은 계속 거절.
+- **한계**: 같은 열쇠로 온 인증서는 날짜 말고 다른 오류도 통과한다(그 열쇠는 Pearl만 가진다). 손으로 로그인하는 창(`node run.mjs login`)과 `signin`·`trial`에는 붙지 않는다.
+- **지울 때**: Pearl이 갱신한 것을 확인하면 `expiredCert` 줄과 이 절의 "임시"를 정리한다. 안 지워도 12월 17일 뒤에는 동작하지 않는다.

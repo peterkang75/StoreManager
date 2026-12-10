@@ -41,7 +41,10 @@ const allowed = url => { try { const h = new URL(url).hostname.replace(/^www\./,
 // (measured 3 Dec 2026: the app in front did not change once). front: true is the old way — a window that comes forward — only for
 // the owner logging in by hand ("node run.mjs login"), or with ROBOT_FRONT=1 if the quiet way ever fails.
 const PROFILE = path.join(os.homedir(), ".crew-robot", "chrome-profile");
-async function browser({ front = process.env.ROBOT_FRONT === "1", guard = true } = {}) {
+async function browser({ front = process.env.ROBOT_FRONT === "1", guard = true, site = null } = {}) {
+  // a site whose certificate has run out (see sites/pearl.mjs): that one certificate only, in a browser opened for that site only, until the date set there
+  const pin = site?.expiredCert && Date.now() < Date.parse(site.expiredCert.until) ? [`--ignore-certificate-errors-spki-list=${site.expiredCert.spki}`] : [];
+  if (pin.length) log("  this site's expired certificate is accepted until", site.expiredCert.until);
   let ctx;
   if (front) ctx = await chromium.launchPersistentContext(PROFILE, { channel: "chrome", headless: false, viewport: { width: 1280, height: 900 } });
   else {
@@ -49,7 +52,7 @@ async function browser({ front = process.env.ROBOT_FRONT === "1", guard = true }
     fs.mkdirSync(PROFILE, { recursive: true }); fs.rmSync(portFile, { force: true });
     // port 0: Chrome picks a free local port and writes it to the profile folder
     execFileSync("open", ["-g", "-j", "-n", "-a", "Google Chrome", "--args", `--user-data-dir=${PROFILE}`, "--remote-debugging-port=0", "--no-startup-window", "--no-first-run", "--no-default-browser-check",
-      "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling"]);
+      "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling", ...pin]);
     let b = null;
     for (let i = 0; i < 60 && !b; i++) {
       await new Promise(r => setTimeout(r, 500));
@@ -280,7 +283,7 @@ if (cmd === "login") {
       if (job) {
         if (job.kind === "orders") {
           log("read orders", job.site);
-          const t = stopwatch(), ctx = await browser(); t("browser open");
+          const t = stopwatch(), ctx = await browser({ site: SITES[job.site] }); t("browser open");
           let r;
           try { r = await runCheck(ctx, job, loginFor(`/api/robot/checks/${job.id}/login`, job.site), t); t("orders read"); } finally { await ctx.close().catch(() => {}); t("browser closed"); }
           await crew(`/api/robot/checks/${job.id}/result`, r);
@@ -288,7 +291,7 @@ if (cmd === "login") {
           continue;
         }
         log("job", job.id, job.site, `try ${job.attempt}`, `${job.lines.length} lines`);
-        const t = stopwatch(), ctx = await browser(); t("browser open"); // only while working
+        const t = stopwatch(), ctx = await browser({ site: SITES[job.site] }); t("browser open"); // only while working
         let r;
         try { r = await runJob(ctx, job, loginFor(`/api/robot/orders/${job.id}/login`, job.site), t); } finally { await ctx.close().catch(() => {}); t("browser closed"); }
         // once the order button was pressed the order has its own way back (never the retry path)

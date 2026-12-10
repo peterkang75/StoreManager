@@ -9,6 +9,10 @@ export default {
   hosts: ["orders.pearlseafoods.au"],
   home: `${BASE}/Main/OrderHistory`,
   loginUrl: `${BASE}/Account/Login`,
+  // TEMPORARY (owner, 10 Dec 2026: "Pearl 만료 인증서 예외 넣어"): Pearl's certificate ran out on 10 Dec 2026 11:05 am Sydney and was not renewed in time.
+  // Chrome accepts a certificate with exactly this public key (theirs: GoDaddy-issued for this address, checked 10 Dec — only the date is wrong) and nothing else;
+  // only in a browser opened for a Pearl job, and not after `until`. A renewed certificate makes this do nothing. DELETE this block once Pearl has renewed.
+  expiredCert: { spki: "mFTZIIqlnAtuA3YXVW/THx1jsNxcoFy2kSfnXejDPAo=", until: "2026-12-17T00:00:00+11:00" },
   homeIsLogin: true, // not signed in, the home address lands on the login form itself: it is not loaded a second time
   cartUrl: `${BASE}/Main/Cart`,
   async loggedIn(page) { return !/\/Account\/Login/i.test(page.url()) && !(await page.locator('input[type="password"]').first().isVisible().catch(() => false)); },
