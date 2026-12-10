@@ -1849,26 +1849,38 @@ async function resolveOrder(storeId: string, id: string, action: "placed" | "ret
   if (action === "cancel" || action === "supplier_cancelled") { reason = window.prompt(action === "cancel" ? t.cancelAsk : t.supCancelAsk)?.trim() || null; if (!reason) return; }
   // the site's number: asked (optional) only when Crew cannot tell it — a number named in the order's own text is used without asking (owner, 2026-12-06)
   if (action === "supplier_cancelled" && noGuess !== undefined) orderNo = noGuess || window.prompt(t.supNoAsk)?.trim();
-  try { await apiRequest("PUT", `/api/ordering/${storeId}/orders/${id}/resolve`, { action, reason, deliverOn, orderNo }); queryClient.invalidateQueries({ queryKey: [`/api/ordering/${storeId}/orders`] }); if (action === "placed") toast({ title: t.placedOk }); }
-  catch (e: any) { toast({ title: t.saveFail, description: e?.message, variant: "destructive" }); }
+  try { await apiRequest("PUT", `/api/ordering/${storeId}/orders/${id}/resolve`, { action, reason, deliverOn, orderNo }); if (action === "placed") toast({ title: t.placedOk }); }
+  // pressed at a moment it cannot be done (the list here was a step behind): the plain reason, and the list catches up — never "Couldn't save"
+  catch (e: any) { const why = refused(e); toast(why ? { title: why } : { title: t.saveFail, description: e?.message, variant: "destructive" }); }
+  finally { await queryClient.invalidateQueries({ queryKey: [`/api/ordering/${storeId}/orders`] }); }
 }
+/** The server's own sentence when it refused a press (409), else null. */
+const refused = (e: any): string | null => { const m = /^409: ([^]*)$/.exec(e?.message ?? ""); if (!m) return null; try { return JSON.parse(m[1]).error || null; } catch { return m[1]; } };
+/** Why this order's buttons cannot be pressed right now (the server's WHY_NOT lines) — null when they can. They come back by themselves: the list follows the order. */
+export const orderBusy = (o: Pick<SentOrder, "status" | "error">): string | null =>
+  o.status === "working" ? "Crew is ordering this now" : o.status === "placing" && !o.error ? "Checking with the supplier" : ["cancelling", "clearing"].includes(o.status) ? "This order is being cancelled" : null;
 
-function ResolveButtons({ storeId, order: o, lang, isAdmin }: { storeId: string; order: SentOrder; lang: Lang; isAdmin: boolean }) {
+function ResolveButtons({ storeId, order: o, lang, isAdmin, down }: { storeId: string; order: SentOrder; lang: Lang; isAdmin: boolean; /** the ordering computer is silent */ down?: boolean }) {
   const t = T[lang]; const { toast } = useToast();
   // "Try again" sends the order again: only for the store's senders (the sheet is already loaded — same cache). The server checks it too
   const { data: sheet } = useQuery<Sheet>({ queryKey: [`/api/ordering/${storeId}`] });
   const canSend = sheet?.perms.canSend !== false, sorts = <p className="text-[13px] text-[#6a6a6a]" data-testid="text-will-sort">{t.willSort(sheet?.senders ?? [])}</p>;
-  if (o.status === "cancel_failed") return (
-    <button type="button" className={`${BTN_RED} sm:max-w-sm`} onClick={() => resolveOrder(storeId, o.id, "cleared", t, toast)} data-testid={`button-order-cleared-${o.id}`}>{t.cleared}</button>
+  // a button that would be refused cannot be pressed, and says why; one press at a time (owner, 2026-12-10)
+  const [going, setGoing] = useState(false), byHand = o.status === "cancelling" && !!down, why = byHand ? null : orderBusy(o), off = going || !!why; // byHand: nobody will empty the cart for them — the person does, and says so
+  const act = async (a: Parameters<typeof resolveOrder>[2]) => { setGoing(true); try { await resolveOrder(storeId, o.id, a, t, toast); } finally { setGoing(false); } };
+  const BTN_OFF = "disabled:opacity-40";
+  if (o.status === "cancel_failed" || byHand) return (
+    <button type="button" className={`${BTN_RED} ${BTN_OFF} sm:max-w-sm`} disabled={off} onClick={() => act("cleared")} data-testid={`button-order-cleared-${o.id}`}>{t.cleared}</button>
   );
   // The red action is "Try again". "Ordered on site" records an order as placed, so it is never the prominent button
   // (pressed by habit, an order that was never placed would read as done) — where there is no retry, nothing is red (owner, 2026-12-04).
   return (
     <div className="flex flex-col gap-2 sm:max-w-sm">
-      {o.status !== "placing" && (canSend ? <button type="button" className={BTN_RED} onClick={() => resolveOrder(storeId, o.id, "retry", t, toast)} data-testid={`button-order-retry-${o.id}`}>{t.retry}</button> : sorts)}
+      {why && <p className="flex items-center gap-1.5 text-[14px] font-medium text-[#6a6a6a]" role="status" data-testid={`text-order-busy-${o.id}`}><Loader2 className="h-4 w-4 animate-spin" />{why}</p>}
+      {(o.status !== "placing" || why) && (canSend ? <button type="button" className={`${BTN_RED} ${BTN_OFF}`} disabled={off} onClick={() => act("retry")} data-testid={`button-order-retry-${o.id}`}>{t.retry}</button> : sorts)}
       <div className="flex gap-2">
-        {isAdmin && <button type="button" className={`${BTN_QUIET} whitespace-nowrap px-2`} onClick={() => resolveOrder(storeId, o.id, "placed", t, toast)} data-testid={`button-order-placed-${o.id}`}>{t.placed}</button>}
-        <button type="button" className={BTN_QUIET} onClick={() => resolveOrder(storeId, o.id, "cancel", t, toast)} data-testid={`button-order-cancel-${o.id}`}>{t.cancelBtn}</button>
+        {isAdmin && <button type="button" className={`${BTN_QUIET} ${BTN_OFF} whitespace-nowrap px-2`} disabled={off} onClick={() => act("placed")} data-testid={`button-order-placed-${o.id}`}>{t.placed}</button>}
+        <button type="button" className={`${BTN_QUIET} ${BTN_OFF}`} disabled={off} onClick={() => act("cancel")} data-testid={`button-order-cancel-${o.id}`}>{t.cancelBtn}</button>
       </div>
     </div>
   );
@@ -1880,16 +1892,20 @@ function NeedsAction({ storeId, lang, robotSeenAt, isAdmin }: { storeId: string;
   // "Try again" sends the order again: only for the store's senders (the sheet is already loaded — same cache). The server checks it too
   const { data: sheet } = useQuery<Sheet>({ queryKey: [`/api/ordering/${storeId}`] });
   const canSend = sheet?.perms.canSend !== false, sorts = <p className="text-[13px] text-[#6a6a6a]" data-testid="text-will-sort">{t.willSort(sheet?.senders ?? [])}</p>;
-  const { data: orders = [] } = useQuery<SentOrder[]>({ queryKey: [`/api/ordering/${storeId}/orders`] });
+  // two phones on one order must agree: while anything here is unsettled the list is read again every 10 s
+  const { data: orders = [] } = useQuery<SentOrder[]>({ queryKey: [`/api/ordering/${storeId}/orders`], refetchInterval: q => (q.state.data?.some(o => !["sent", "cancelled"].includes(o.status)) ? 10_000 : false) });
+  const [going, setGoing] = useState<string | null>(null);
   const down = !robotSeenAt || Date.now() - Date.parse(robotSeenAt) > 10 * 60_000;
   const again = async (o: SentOrder, drop: boolean) => {
     if (drop && !window.confirm(t.dropAsk)) return;
+    setGoing(o.id);
     try {
       const r = await (await apiRequest("POST", `/api/ordering/${storeId}/orders/${o.id}/again`, { drop })).json();
       queryClient.invalidateQueries({ queryKey: [`/api/ordering/${storeId}/orders`] });
       if (r.status === "sent") toast({ title: t.againOk, description: o.supplierName });
       else if (r.status === "failed") toast({ title: t.sendFail, description: r.error, variant: "destructive" });
-    } catch (e: any) { toast({ title: t.sendFail, description: e?.message, variant: "destructive" }); }
+    } catch (e: any) { queryClient.invalidateQueries({ queryKey: [`/api/ordering/${storeId}/orders`] }); const why = refused(e); toast(why ? { title: why } : { title: t.sendFail, description: e?.message, variant: "destructive" }); }
+    finally { setGoing(null); }
   };
   const unsent = (o: SentOrder) => (o.channel === "email" || o.channel === "sms") && o.status === "failed"; // an email / text that did not go out
   const open = orders.filter(o => unsent(o) || o.channel === "robot" && (["failed", "in_cart", "cancel_failed", "placing"].includes(o.status) || (down && ["queued", "working", "cancelling", "clearing"].includes(o.status))));
@@ -1906,8 +1922,10 @@ function NeedsAction({ storeId, lang, robotSeenAt, isAdmin }: { storeId: string;
       {open.map(o => (
         <div key={o.id} className="space-y-2 rounded-2xl bg-white p-4 text-[15px]">
           <p className="font-semibold leading-snug">{o.supplierName} <span className="font-normal text-[#6a6a6a]">· {t.st[o.status as keyof typeof t.st]}</span></p>
-          {o.status === "placing" && !o.error ? <p className="text-[13px] leading-snug text-[#6a6a6a]">{t.placingHelp}</p>
-            : ["queued", "working", "cancelling", "clearing"].includes(o.status) ? <p className="text-[14px] font-medium leading-snug text-[#c13515]">{t.robotDown}</p>
+          {o.status === "placing" && !o.error ? null
+            : o.status === "queued" ? <p className="text-[14px] font-medium leading-snug text-[#c13515]">{t.robotDown}</p>
+            : o.status === "cancelling" ? <p className="text-[14px] font-medium leading-snug text-[#c13515]">These items are still in the supplier's cart. Take them out on the supplier's site, then tap '{t.cleared}'.</p>
+            : ["working", "clearing"].includes(o.status) ? null
             : o.status === "cancel_failed" ? <p className="text-[14px] font-medium leading-snug text-[#c13515]">{o.robotNote ?? ""}</p>
             : o.error && <p className="text-[14px] font-medium leading-snug text-[#c13515]">{o.error}</p>}
           <ul className="text-[13px] text-[#6a6a6a]">{o.lines.map((l, i) => <li key={i}>{l.ordered} × {l.name}</li>)}</ul>
@@ -1915,10 +1933,10 @@ function NeedsAction({ storeId, lang, robotSeenAt, isAdmin }: { storeId: string;
           {o.robotShot && <ShotLink href={o.robotShot} label={t.cartShot} className="block text-[13px] underline">{t.cartShot}</ShotLink>}
           {unsent(o) ? (
             <div className="flex flex-col gap-2 sm:max-w-sm">
-              {canSend ? <button type="button" className={BTN_RED} onClick={() => again(o, false)} data-testid={`button-order-again-${o.id}`}>{t.again}</button> : sorts}
-              <button type="button" className={BTN_QUIET} onClick={() => again(o, true)} data-testid={`button-order-drop-${o.id}`}>{t.drop}</button>
+              {canSend ? <button type="button" className={`${BTN_RED} disabled:opacity-40`} disabled={going === o.id} onClick={() => again(o, false)} data-testid={`button-order-again-${o.id}`}>{t.again}</button> : sorts}
+              <button type="button" className={`${BTN_QUIET} disabled:opacity-40`} disabled={going === o.id} onClick={() => again(o, true)} data-testid={`button-order-drop-${o.id}`}>{t.drop}</button>
             </div>
-          ) : !["cancelling", "clearing"].includes(o.status) && !(o.status === "placing" && !o.error) && <ResolveButtons storeId={storeId} order={o} lang={lang} isAdmin={isAdmin} />}
+          ) : <ResolveButtons storeId={storeId} order={o} lang={lang} isAdmin={isAdmin} down={down} />}
         </div>
       ))}
     </div>

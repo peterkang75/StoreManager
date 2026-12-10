@@ -388,7 +388,8 @@ export async function retryOrder(storeId: string, id: string, drop: boolean,
   const [o] = ((await db.execute(sql`UPDATE purchase_orders SET status = ${drop ? "cancelled" : "sending"}
     WHERE id = ${id} AND store_id = ${storeId} AND channel IN ('email', 'sms') AND status = 'failed'
     RETURNING channel, to_email, to_phone, subject, body`)) as any).rows;
-  if (!o) return null;
+  // the same press again (a second tap, a second phone): it is already as asked — say so, send nothing twice
+  if (!o) return orderNow(storeId, id, drop ? ["cancelled"] : ["sending", "sent"], "channel IN ('email', 'sms')");
   if (drop) { await basketBack(id); return { status: "cancelled" as const }; }
   try {
     if (o.channel === "sms") { const r = await text(o.to_phone, o.body, id); if (!r.ok) throw new Error(r.error); }
@@ -456,9 +457,8 @@ export async function queueRobotOrder(storeId: string, supplierId: string, lines
   return { id: o.id, status: "queued" as const };
 }
 
-/** The robot asks for work: oldest due queued job, or nothing. Also its "still alive" signal. */
-export async function claimRobotJob(info: string | null) {
-  await db.execute(sql`INSERT INTO order_robot_heartbeat (id, seen_at, info) VALUES ('mac', now(), ${info}) ON CONFLICT (id) DO UPDATE SET seen_at = now(), info = ${info}`);
+/** A job nobody finished: "working" / "clearing" longer than ROBOT_STALE_MIN goes back to be run again, or to a person after ROBOT_TRIES. */
+async function staleJobs() {
   await db.execute(sql`UPDATE purchase_orders SET attempts = attempts + 1,
       status = CASE WHEN attempts + 1 >= ${ROBOT_TRIES} THEN 'failed' ELSE 'queued' END, next_try_at = now(),
       error = 'The order did not finish in time', stop_reason = '{"reason":"site_down","who":"retry","ordered":"no"}'::jsonb
@@ -466,6 +466,11 @@ export async function claimRobotJob(info: string | null) {
   await db.execute(sql`UPDATE purchase_orders SET attempts = attempts + 1, next_try_at = now(),
       status = CASE WHEN attempts + 1 >= ${ROBOT_TRIES} THEN 'cancel_failed' ELSE 'cancelling' END
     WHERE channel = 'robot' AND status = 'clearing' AND robot_claimed_at < now() - make_interval(mins => ${ROBOT_STALE_MIN})`);
+}
+/** The robot asks for work: oldest due queued job, or nothing. Also its "still alive" signal. */
+export async function claimRobotJob(info: string | null) {
+  await db.execute(sql`INSERT INTO order_robot_heartbeat (id, seen_at, info) VALUES ('mac', now(), ${info}) ON CONFLICT (id) DO UPDATE SET seen_at = now(), info = ${info}`);
+  await staleJobs();
   // orders to fill (queued) and cancelled ones whose items must come back out of the cart (cancelling)
   const [o] = ((await db.execute(sql`
     UPDATE purchase_orders SET status = CASE WHEN status = 'cancelling' THEN 'clearing' ELSE 'working' END, robot_claimed_at = now()
@@ -546,7 +551,7 @@ export async function setDeliveryDay(storeId: string, id: string, day: string, b
 /** deliverOn, on a retry only ("Send again" on the waiting screen): a day = that day, null = no day, undefined = as it was. Same order record either way. */
 export async function resolveRobotOrder(storeId: string, id: string, action: "placed" | "retry" | "cancel" | "cleared", reason: string | null, deliverOn?: string | null) {
   const r: any = await db.execute(
-    action === "cleared" ? sql`UPDATE purchase_orders SET status = 'cancelled', robot_note = NULL WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status = 'cancel_failed' RETURNING id` :
+    action === "cleared" ? sql`UPDATE purchase_orders SET status = 'cancelled', robot_note = NULL WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status IN ('cancel_failed', 'cancelling') RETURNING id` : // cancelling: the cart could not be emptied for them (ordering computer silent) and the person did it
     action === "placed" ? sql`UPDATE purchase_orders SET status = 'sent', sent_at = now(), stop_reason = NULL, error = NULL WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status IN ('in_cart', 'failed', 'queued', 'placing') RETURNING id`
     : action === "retry" ? sql`UPDATE purchase_orders SET status = 'queued', attempts = 0, next_try_at = now(), error = NULL, stop_reason = NULL, left_out = NULL, last_alert_at = NULL, deliver_on = CASE WHEN ${deliverOn === null} THEN NULL ELSE COALESCE(${deliverOn ?? null}::date, deliver_on) END WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status IN ('failed', 'in_cart') RETURNING id`
     // cancel: nothing was added yet → done; otherwise the robot takes this order's items back out of the supplier cart
@@ -556,7 +561,19 @@ export async function resolveRobotOrder(storeId: string, id: string, action: "pl
           WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND (status IN ('in_cart', 'failed', 'queued') OR (status = 'placing' AND error IS NOT NULL)) RETURNING id`);
   const done = (r.rows ?? r).length > 0;
   if (done && action === "cancel") await basketBack(id);
-  return done;
+  if (done) return true;
+  // the same press again (a second tap, a second phone looking at an older list): already as asked = fine, nothing is done twice.
+  // Anything else: the plain reason, for the screen to show instead of "Couldn't save"
+  const same = { retry: ["queued", "working", "placing", "sent"], placed: ["sent"], cancel: ["cancelled", "cancelling", "clearing"], cleared: ["cancelled"] }[action];
+  if (await orderNow(storeId, id, same, "channel = 'robot'")) return true;
+  return WHY_NOT[(await orderNow(storeId, id, Object.keys(WHY_NOT), "channel = 'robot'"))?.status ?? ""] ?? "This order can't be changed now";
+}
+/** Why a press on an order cannot be done at this moment — staff wording (never "robot"). The screen shows the same lines on its disabled buttons. */
+export const WHY_NOT: Record<string, string> = { working: "Crew is ordering this now", placing: "Checking with the supplier", sent: "This order has already been placed", cancelled: "This order was cancelled", cancelling: "This order is being cancelled", clearing: "This order is being cancelled" };
+/** The order's status when it is one of `among` (and of this store and kind), else null. */
+async function orderNow(storeId: string, id: string, among: string[], kind: "channel = 'robot'" | "channel IN ('email', 'sms')") {
+  const [o] = ((await db.execute(sql`SELECT status FROM purchase_orders WHERE id = ${id} AND store_id = ${storeId} AND ${sql.raw(kind)}`)) as any).rows;
+  return o && among.includes(o.status) ? { status: o.status as "sent" | "sending" | "cancelled" } : null;
 }
 
 /** One-time setup: the saved login for a robot site (the route only allows it inside the owner's short setup window). */
@@ -743,6 +760,7 @@ async function compareOrder(o: any, withPrices: boolean) {
 
 export async function recentOrders(storeId: string, withPrices = false, limit = 20) {
   await autoMatch(storeId);
+  await staleJobs(); // a job nobody finished gets its buttons back here too — not only when the ordering computer next asks for work
   const orders: any[] = ((await db.execute(sql`
     SELECT o.id, o.supplier_id, s.name AS supplier_name, o.status, o.channel, o.to_email, o.subject, o.error, o.stop_reason, o.left_out, o.delivery_change, o.second_look, o.sent_at, o.created_at, o.robot_shot, o.note, o.robot_note,
            o.supplier_order_no, o.supplier_delivery, o.supplier_total, o.placed_shot, o.deliver_on::text AS deliver_on, o.auto,

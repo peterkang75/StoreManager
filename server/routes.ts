@@ -4872,7 +4872,7 @@ export async function registerRoutes(
       && req.body.deliverOn >= new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney" }).format(new Date()) ? req.body.deliverOn as string
       : action === "retry" && req.body?.deliverOn === null ? null : undefined; // null = send again with no day ("No particular day"); absent = keep the order's day
     if (!["placed", "retry", "cancel", "cleared", "supplier_cancelled"].includes(action) || (["cancel", "supplier_cancelled"].includes(action) && !reason)) return res.status(400).json({ error: "action placed|retry|cancel|cleared|supplier_cancelled (cancelling needs a reason)" });
-    try { (action === "supplier_cancelled" ? await supplierCancelled(req.params.storeId, req.params.orderId, reason, typeof req.body?.orderNo === "string" ? req.body.orderNo.trim().slice(0, 60) : "") : await resolveRobotOrder(req.params.storeId, req.params.orderId, action, reason || null, day)) ? res.json({ ok: true }) : res.status(409).json({ error: "This order can't be changed now" }); }
+    try { const r = action === "supplier_cancelled" ? await supplierCancelled(req.params.storeId, req.params.orderId, reason, typeof req.body?.orderNo === "string" ? req.body.orderNo.trim().slice(0, 60) : "") : await resolveRobotOrder(req.params.storeId, req.params.orderId, action, reason || null, day); r === true ? res.json({ ok: true }) : res.status(409).json({ error: r || "This order can't be changed now" }); }
     catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });
   // the owner records that the supplier moved a placed order's delivery day — Crew's record only
