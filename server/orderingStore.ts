@@ -471,7 +471,8 @@ export async function claimRobotJob(info: string | null) {
     UPDATE purchase_orders SET status = CASE WHEN status = 'cancelling' THEN 'clearing' ELSE 'working' END, robot_claimed_at = now()
     WHERE id = (SELECT id FROM purchase_orders WHERE channel = 'robot' AND status IN ('queued', 'cancelling') AND coalesce(next_try_at, created_at) <= now()
                 ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
-    RETURNING id, store_id, supplier_id, robot_site, note, attempts, status, deliver_on::text AS deliver_on, expect_day::text AS expect_day`)) as any).rows;
+    RETURNING id, store_id, supplier_id, robot_site, note, attempts, status, deliver_on::text AS deliver_on, expect_day::text AS expect_day,
+              (attempts > 0 OR robot_shot IS NOT NULL OR press_note IS NOT NULL) AS again`)) as any).rows;
   if (!o) return null;
   const [how] = ((await db.execute(sql`SELECT order_target, robot_auto_place FROM ordering_supplier_settings WHERE store_id = ${o.store_id} AND supplier_id = ${o.supplier_id}`)) as any).rows;
   const lines = ((await db.execute(sql`SELECT sku, name, unit, qty FROM purchase_order_lines WHERE order_id = ${o.id} ORDER BY name`)) as any).rows
@@ -480,6 +481,7 @@ export async function claimRobotJob(info: string | null) {
     note: (o.note as string | null) ?? null, attempt: Number(o.attempts) + 1, autoPlace: !!how?.robot_auto_place,
     deliverOn: (o.deliver_on as string | null) ?? null, // the day staff asked for on the order sheet (YYYY-MM-DD); null = earliest, as before
     expectDay: (o.expect_day as string | null) ?? null, // next-delivery-only supplier: the arrival day Crew told the person (YYYY-MM-DD). Nothing to choose on the site — stop before the order button if the site's day differs
+    again: !!o.again, // this order has been run before: the robot looks at their order list first (robotWatch alreadyOrdered)
     lines };
 }
 
@@ -550,7 +552,8 @@ export async function resolveRobotOrder(storeId: string, id: string, action: "pl
     // cancel: nothing was added yet → done; otherwise the robot takes this order's items back out of the supplier cart
     : sql`UPDATE purchase_orders SET error = ${reason}, attempts = 0, next_try_at = now(), last_alert_at = NULL,
             status = CASE WHEN status = 'queued' THEN 'cancelled' ELSE 'cancelling' END
-          WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status IN ('in_cart', 'failed', 'queued', 'placing') RETURNING id`);
+          -- an unclear press that is still being settled from their order list cannot be cancelled: the order may have gone, and its items would go back into the basket to be ordered again
+          WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND (status IN ('in_cart', 'failed', 'queued') OR (status = 'placing' AND error IS NOT NULL)) RETURNING id`);
   const done = (r.rows ?? r).length > 0;
   if (done && action === "cancel") await basketBack(id);
   return done;

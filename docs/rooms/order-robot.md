@@ -590,3 +590,10 @@ node run.mjs try <site> CODE=QTY # Crew 없이 담아 보기
 - **첫 실제 주문 (12월 10일 5:52 pm, f2aa6f06)**: "Place Order Now" 한 번 → "Thank You For Your Order" 화면(주문 번호는 안 나옴, `out/step-unleashed-2.html`). 주문 목록에는 번호 없이 `Pending · - · - · 831.33 · Processing`으로 올라온다. 로봇이 `SO-` 번호만 읽어서 이 줄을 건너뛰었고, 두 번 읽고도 없으면 서버가 "주문 안 됨 — Try again"이라고 할 뻔했다(두 번 주문 위험). 고침: `readOrders`가 Pending 줄을 `Pending <합계>`(날짜는 오늘)로 보고한다. 나중에 `SO-` 번호가 붙은 줄은 따로 올라온다 — 둘을 잇는 일은 아직 안 함.
 - **마저 한 것 (같은 날 저녁, 사장님 "남은 것도 마저 해")**: ① `place()`가 "Thank You For Your Order"를 보면 기다림을 멈추고, 주문 목록에서 전에 없던 줄(`SO-…` 또는 `Pending <합계>`)을 주문 번호로 받는다 — 다음부터는 "확인 중"을 거치지 않고 바로 "Ordered". ② 서버 `pendingToNumber`(`server/robotWatch.ts`): 저장된 Pending 줄이 이번 읽기에 더 안 보이고, Crew가 처음 보는 줄 가운데 합계와 품목이 같은 것이 정확히 하나면 사이트 줄과 Crew 주문의 번호를 함께 그 `SO-` 번호로 바꾼다. 없거나 둘 이상이면 손대지 않는다. 시험: `sites/unleashed.place.test.mjs`(thanks 경우), `server/pendingNumber.dbcheck.ts`(버리는 임시 DB).
 - **아직 실제로 못 본 것**: Pending 줄이 `SO-` 번호를 받을 때 합계·품목이 그대로인지(다르면 이어지지 않고 "Crew가 모르는 주문" 한 줄로 보인다 — 12월 10일 주문이 번호를 받으면 확인).
+
+## §37 "눌러도 문제가 없어야 한다" — 버튼 감사와 고침 (2026-12-10, 사장님 규칙)
+
+- 사장님: "누르라고 생긴 버튼을 눌러서 문제가 되지않도록 … 아예 못누르게 하던가, 눌러도 문제가 생기지 않도록해야해". 감사 표와 제안 전문은 기획방 공유 노트 `order-buttons-audit-2026-12-10.md`.
+- **고친 것**: ① 한 번이라도 돌았던 주문(`job.again`)은 로봇이 로그인 직후 주문 목록을 읽어 `/api/robot/orders/:id/already`에 묻는다(`alreadyOrdered`, `server/robotWatch.ts`). 이 주문이 만들어진 뒤 처음 보인·그날 이후 날짜·다른 Crew 주문 것이 아닌·품목이 같은 줄이 정확히 하나면 그 번호로 `sent`, 다시 주문하지 않음. 품목 없는 목록(Pearl)은 `press_note`가 있을 때만. ② `placing`이고 아직 사람에게 안 넘어간(`error` 없음) 주문은 취소 불가(`resolveRobotOrder`).
+- **시험**: `server/alreadyOrdered.dbcheck.ts`, `server/pendingNumber.dbcheck.ts`(버리는 임시 DB). 로봇 쪽 새 가지(`again`)는 실제 재실행에서 아직 안 돌았다.
+- **한계**: 품절로 줄이 빠진 채 나간 주문은 품목이 달라 "이미 주문됨"으로 못 알아본다. 손으로 넣은 주문이 품목이 다르면 여전히 두 번 주문될 수 있다(제안 D).

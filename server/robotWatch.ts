@@ -96,8 +96,8 @@ const numOrNull = (v: any) => (typeof v === "number" && isFinite(v) ? v : null);
  * A stored Pending line that this read no longer shows becomes the one line that is new to Crew with the same total and the same items —
  * the line on their site and the Crew order that carries it are renamed together. No such line, or more than one: nothing is touched.
  */
+const key = (ls: any) => JSON.stringify((Array.isArray(ls) ? ls : []).map((l: any) => `${String(l.code).trim()}×${Number(l.qty)}`).sort());
 export async function pendingToNumber(site: string, orders: any[]) {
-  const key = (ls: any) => JSON.stringify((Array.isArray(ls) ? ls : []).map((l: any) => `${String(l.code).trim()}×${Number(l.qty)}`).sort());
   const shown = new Set(orders.map(o => String(o.no).trim()));
   for (const p of await q(sql`SELECT order_no, total::float AS total, lines FROM supplier_site_orders WHERE site = ${site} AND order_no LIKE 'Pending %'`)) {
     if (shown.has(p.order_no) || !Array.isArray(p.lines) || !p.lines.length) continue;
@@ -112,14 +112,10 @@ export async function pendingToNumber(site: string, orders: any[]) {
   }
 }
 
-/** The robot reports what the supplier's order history shows. */
-export async function checkResult(id: string, r: { ok: boolean; message: string | null; from: string | null; orders: any[] }) {
-  const orders = (Array.isArray(r.orders) ? r.orders : []).filter(o => typeof o?.no === "string" && o.no.trim() && o.no.length <= 60 && isDay(o.date)).slice(0, 300);
-  const [c] = await q(sql`UPDATE robot_checks SET status = ${r.ok ? "done" : "failed"}, done_at = now(), error = ${r.message?.slice(0, 500) ?? null},
-      found = ${orders.length}, covers_from = ${r.ok && isDay(r.from) ? r.from : null}
-    WHERE id = ${id} AND status = 'working' RETURNING site`);
-  if (!c) return null;
-  if (r.ok) await pendingToNumber(c.site, orders);
+const siteOrdersOf = (raw: unknown) => (Array.isArray(raw) ? raw : []).filter(o => typeof o?.no === "string" && o.no.trim() && o.no.length <= 60 && isDay(o.date)).slice(0, 300);
+/** What a read of their order list showed goes into supplier_site_orders (a line seen before keeps its first-seen time). */
+async function storeSiteOrders(site: string, orders: any[]) {
+  const c = { site };
   for (const o of orders) {
     const lines = Array.isArray(o.lines) ? JSON.stringify(o.lines.filter((l: any) => typeof l?.code === "string" && l.code && isFinite(Number(l.qty)))
       .slice(0, 200).map((l: any) => ({ code: String(l.code).trim().slice(0, 60), qty: Number(l.qty) }))) : null;
@@ -129,6 +125,44 @@ export async function checkResult(id: string, r: { ok: boolean; message: string 
       ON CONFLICT (site, order_no) DO UPDATE SET order_date = excluded.order_date, total = coalesce(excluded.total, supplier_site_orders.total), status = coalesce(excluded.status, supplier_site_orders.status),
         delivery = coalesce(excluded.delivery, supplier_site_orders.delivery), lines = coalesce(excluded.lines, supplier_site_orders.lines), invoice_no = coalesce(excluded.invoice_no, supplier_site_orders.invoice_no), seen_at = now()`);
   }
+}
+
+/**
+ * An order that is being run AGAIN (a person's "Try again", or a later try): before anything is put in the cart or pressed, the robot reads
+ * their order list and asks here. If the list shows this order already — a line first seen since the order was made, dated that day or later,
+ * not another Crew order's, with the same items (a list without items, Pearl: only when this order's button was pressed before) — and only one
+ * such line, the order is recorded as ordered with that number and nothing is ordered again. So pressing "Try again" on an order that did go
+ * through cannot order twice (owner, 10 Dec 2026: "눌러도 문제가 생기지 않도록").
+ */
+export async function alreadyOrdered(id: string, raw: unknown) {
+  const [o] = await q(sql`SELECT robot_site, created_at, press_note, ((created_at AT TIME ZONE 'Australia/Sydney')::date)::text AS day,
+      coalesce((SELECT json_agg(json_build_object('code', l.sku, 'qty', l.qty)) FROM purchase_order_lines l WHERE l.order_id = o.id AND l.qty > 0 AND coalesce(l.sku, '') <> ''), '[]'::json) AS lines
+    FROM purchase_orders o WHERE o.id = ${id} AND o.channel = 'robot' AND o.status = 'working' AND o.place_pressed_at IS NULL`);
+  if (!o) return null;
+  const orders = siteOrdersOf(raw);
+  await pendingToNumber(o.robot_site, orders);
+  await storeSiteOrders(o.robot_site, orders);
+  const fit = (await q(sql`SELECT s.order_no, s.total::float AS total, s.delivery, s.lines FROM supplier_site_orders s
+    WHERE s.site = ${o.robot_site} AND s.order_date >= ${o.day}::date AND s.first_seen_at >= ${new Date(o.created_at).toISOString()}::timestamptz AND coalesce(s.status, '') !~* 'cancel'
+      AND NOT EXISTS (SELECT 1 FROM purchase_orders p WHERE p.robot_site = s.site AND p.supplier_order_no = s.order_no AND p.id <> ${id})`))
+    .filter(s => Array.isArray(s.lines) && s.lines.length ? key(s.lines) === key(o.lines) : !!o.press_note);
+  if (fit.length !== 1) return null;
+  const [done] = await q(sql`UPDATE purchase_orders SET status = 'sent', sent_at = coalesce(sent_at, now()), error = NULL, stop_reason = NULL, last_alert_at = NULL,
+      supplier_order_no = ${fit[0].order_no}, supplier_total = coalesce(supplier_total, ${fit[0].total}), supplier_delivery = coalesce(supplier_delivery, ${fit[0].delivery ?? null}),
+      press_note = ${`not ordered again: already on their order list as ${fit[0].order_no}`}
+    WHERE id = ${id} AND status = 'working' AND place_pressed_at IS NULL RETURNING id`);
+  return done ? { no: fit[0].order_no as string } : null;
+}
+
+/** The robot reports what the supplier's order history shows. */
+export async function checkResult(id: string, r: { ok: boolean; message: string | null; from: string | null; orders: any[] }) {
+  const orders = siteOrdersOf(r.orders);
+  const [c] = await q(sql`UPDATE robot_checks SET status = ${r.ok ? "done" : "failed"}, done_at = now(), error = ${r.message?.slice(0, 500) ?? null},
+      found = ${orders.length}, covers_from = ${r.ok && isDay(r.from) ? r.from : null}
+    WHERE id = ${id} AND status = 'working' RETURNING site`);
+  if (!c) return null;
+  if (r.ok) await pendingToNumber(c.site, orders);
+  await storeSiteOrders(c.site, orders);
   if (r.ok) await settle(c.site);
   else await unsure(sql`robot_site = ${c.site}`, `: their order list could not be read (${r.message?.slice(0, 200) ?? "no reason given"})`);
   return { site: c.site as string, found: orders.length };
@@ -324,6 +358,7 @@ export function registerRobotWatch(app: Express, robotOk: (req: Request) => bool
     res.json(await loginResult(site, req.body?.ok === true));
   }));
   // the single gate in front of the supplier's order button
+  app.post("/api/robot/orders/:id/already", robot(async (req, res) => { res.json({ already: await alreadyOrdered(req.params.id, req.body?.orders) }); }));
   app.post("/api/robot/orders/:id/pressing", robot(async (req, res) => { res.json({ go: await pressing(req.params.id) }); }));
   app.post("/api/robot/orders/:id/placed", robot(async (req, res) => {
     const b = req.body ?? {};

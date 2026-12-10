@@ -96,6 +96,13 @@ async function runJob(ctx, job, getLogin, t = () => {}) {
   const snap = async () => { try { job.pageText = (await page.locator("body").innerText({ timeout: 3000 }).catch(() => "")).replace(/[ \t]+/g, " ").slice(0, 12000); const b = await page.screenshot({ fullPage: true }); fs.writeFileSync(path.join(out, `${job.site}-${Date.now()}.png`), b); return b.toString("base64"); } catch { return undefined; } };
   try {
     await site.ensureLogin(page, getLogin); t("signed in");
+    // an order that has been run before (a person's "Try again", a later try): their order list first — if it is already there, it is recorded as ordered and nothing is ordered again
+    if (job.kind !== "clear" && job.again && job.autoPlace && site.place && site.readOrders) {
+      const seen = await site.readOrders(page, { since: new Date(Date.now() - 3 * 86400_000).toISOString().slice(0, 10), known: new Set(), save: async () => {} });
+      const { already } = await crew(`/api/robot/orders/${job.id}/already`, { orders: seen.orders });
+      t(already ? `already on their order list as ${already.no}` : "not on their order list yet");
+      if (already) return { already };
+    }
     if (job.kind === "clear") { // the order was cancelled in Crew: take its items back out of the cart, then check
       const mine = new Set(job.lines.map(l => l.code.toUpperCase()));
       const there = (await site.readCart(page)).filter(c => mine.has(c.code.toUpperCase())).map(c => c.code);
@@ -294,6 +301,7 @@ if (cmd === "login") {
         const t = stopwatch(), ctx = await browser({ site: SITES[job.site] }); t("browser open"); // only while working
         let r;
         try { r = await runJob(ctx, job, loginFor(`/api/robot/orders/${job.id}/login`, job.site), t); } finally { await ctx.close().catch(() => {}); t("browser closed"); }
+        if (r.already) { log("→ sent — already ordered as", r.already.no, "(not ordered again)"); continue; }
         // once the order button was pressed the order has its own way back (never the retry path)
         const back = r.pressed
           ? await crew(`/api/robot/orders/${job.id}/placed`, { placed: !!r.placed, orderNo: r.orderNo, total: r.total, delivery: r.delivery, message: r.message ?? null, why: r.why ?? null, pageText: r.placed ? null : job.pageText ?? null, leftOut: r.leftOut ?? [], screenshot: r.screenshot ?? null, cartScreenshot: r.cartScreenshot ?? null })
