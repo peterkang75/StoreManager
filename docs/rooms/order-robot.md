@@ -587,3 +587,5 @@ node run.mjs try <site> CODE=QTY # Crew 없이 담아 보기
 - `shared/orderRobot.ts` `ROBOT_PLACE`에 `unleashed` 추가. 실제로 누르려면 Crew 공급처 설정에서 Escalate의 "자동 주문" 스위치가 켜져 있어야 한다.
 - **시험**: `node sites/unleashed.place.test.mjs`(가짜 화면) — 정상(한 번 누름, 옛 번호를 내 것으로 착각 안 함), 주소 둘·다른 우편번호·수량 다름·줄 하나 더·버튼 꺼짐은 누르지 않고 멈춤, 누른 뒤 아무 표시 없으면 한 번만 누르고 불분명.
 - **실제 사이트에서 본 적 없는 것**: 주소를 고른 뒤 화면이 어떻게 바뀌는지, "Place Order Now" 뒤에 뜨는 화면, Required Date에 글자로 넣은 날짜를 사이트가 받는지. 첫 실제 주문이 첫 실행이다.
+- **첫 실제 주문 (12월 10일 5:52 pm, f2aa6f06)**: "Place Order Now" 한 번 → "Thank You For Your Order" 화면(주문 번호는 안 나옴, `out/step-unleashed-2.html`). 주문 목록에는 번호 없이 `Pending · - · - · 831.33 · Processing`으로 올라온다. 로봇이 `SO-` 번호만 읽어서 이 줄을 건너뛰었고, 두 번 읽고도 없으면 서버가 "주문 안 됨 — Try again"이라고 할 뻔했다(두 번 주문 위험). 고침: `readOrders`가 Pending 줄을 `Pending <합계>`(날짜는 오늘)로 보고한다. 나중에 `SO-` 번호가 붙은 줄은 따로 올라온다 — 둘을 잇는 일은 아직 안 함.
+- **남은 것**: `place()`가 "Thank You For Your Order"를 완료로 알아보고 새 Pending 줄을 주문 번호 대신 받아들이게 하기(지금은 "번호 못 봄 → 확인 중"으로 가서 5분 뒤 목록 읽기로 판정된다).

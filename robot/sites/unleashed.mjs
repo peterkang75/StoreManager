@@ -60,7 +60,11 @@ export default {
         lines: Array.from(r.querySelectorAll(".details-dropdown .order-line-row:not(.header)")).map(l => ({
           name: l.querySelector(".product-name-cell")?.textContent?.trim() ?? "", qty: l.querySelector(".quantity-cell")?.textContent?.trim() ?? "" })) };
     }));
-    const orders = got.filter(o => /^SO-\d+$/.test(o.no)).map(o => ({ no: o.no, date: isoDay(o.date), delivery: isoDay(o.delivery), total: money(o.total), status: o.status || null,
+    // a new order has no number or dates yet: "Pending  -  -  831.33  Processing" (first seen 10 Dec 2026 — left out, the order looked "not there").
+    // It is reported as "Pending <total>", dated today; the SO number comes later as a row of its own.
+    // shortcut: that later SO row is not tied back to the Pending one, do it when a second Escalate order shows how the row changes
+    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Sydney" });
+    const orders = got.filter(o => /^SO-\d+$/.test(o.no) || /^Pending$/i.test(o.no)).map(o => /^Pending$/i.test(o.no) ? { ...o, no: `Pending ${o.total}`, date: today, delivery: "" } : { ...o, date: isoDay(o.date) }).map(o => ({ no: o.no, date: o.date, delivery: isoDay(o.delivery), total: money(o.total), status: o.status || null,
       // "PT-L002L - PET Lid For PET Sauce Cup 60ml (2000/CTN)": the code is what is before the first " - "
       lines: o.lines.length ? o.lines.map(l => ({ code: l.name.split(" - ")[0].trim(), qty: Number(l.qty) })) : null }));
     if (!orders.length) throw new Error("Escalate: no orders found on the order history page");
