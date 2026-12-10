@@ -80,7 +80,8 @@ export default {
    */
   async place(page, job, { press, save }) {
     const numbers = async () => { await go(page, `${BASE}/orderHistory`); await page.locator("unl-order-history-row").first().waitFor({ state: "attached", timeout: 30_000 }); await page.waitForTimeout(2000);
-      return (await page.locator("unl-order-history-row .so-number-cell").allInnerTexts()).map(t => t.trim()).filter(t => /^SO-\d+$/.test(t)); };
+      // a new order has no number yet: it is listed as "Pending" with its total — named here as readOrders names it
+      return (await page.locator("unl-order-history-row").evaluateAll(rs => rs.map(r => { const no = r.querySelector(".so-number-cell")?.textContent?.trim() ?? ""; return /^Pending$/i.test(no) ? `Pending ${r.querySelector(".total-cell")?.textContent?.trim() ?? ""}` : no; }))).filter(t => /^(SO-\d+|Pending \S+)$/.test(t)); };
     const before = new Set(await numbers()); // to recognise ours afterwards
     if (!before.size) throw new Error("Escalate: the order history could not be read before ordering");
     await go(page, `${BASE}/shoppingcart/confirm`);
@@ -117,9 +118,11 @@ export default {
     // from here nothing is pressed. Ours is an SO number that was not in the order history before.
     let orderNo = null;
     const fresh = t => (t.match(/SO-\d{5,}/g) ?? []).find(n => !before.has(n)) ?? null;
-    for (let i = 0; i < 12 && !orderNo; i++) { await page.waitForTimeout(2500); orderNo = fresh(await page.locator("body").innerText().catch(() => "")); }
+    // their own words when it has gone (seen 10 Dec 2026): "Thank You For Your Order" — with no number on the page; the order history then lists it as "Pending"
+    let thanked = false;
+    for (let i = 0; i < 12 && !orderNo && !thanked; i++) { await page.waitForTimeout(2500); const body = await page.locator("body").innerText().catch(() => ""); orderNo = fresh(body); thanked = /Thank You For Your Order/i.test(body); }
     await save("after Place Order Now");
-    if (!orderNo) orderNo = (await numbers().catch(() => [])).find(n => !before.has(n)) ?? null;
+    for (let i = 0; i < 2 && !orderNo; i++) { if (i) await page.waitForTimeout(5000); orderNo = (await numbers().catch(() => [])).find(n => !before.has(n)) ?? null; }
     if (!orderNo) throw new Error("No order number seen after \"Place Order Now\"");
     return { orderNo, total, delivery: job.deliverOn ?? null, message: null };
   },

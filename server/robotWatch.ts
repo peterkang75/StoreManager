@@ -91,6 +91,27 @@ export async function checkLogin(id: string) {
 const isDay = (s: any) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s);
 const numOrNull = (v: any) => (typeof v === "number" && isFinite(v) ? v : null);
 
+/**
+ * Escalate lists a new order as "Pending" and gives it its SO number later (the robot reports it as "Pending <total>", first seen 10 Dec 2026).
+ * A stored Pending line that this read no longer shows becomes the one line that is new to Crew with the same total and the same items —
+ * the line on their site and the Crew order that carries it are renamed together. No such line, or more than one: nothing is touched.
+ */
+export async function pendingToNumber(site: string, orders: any[]) {
+  const key = (ls: any) => JSON.stringify((Array.isArray(ls) ? ls : []).map((l: any) => `${String(l.code).trim()}×${Number(l.qty)}`).sort());
+  const shown = new Set(orders.map(o => String(o.no).trim()));
+  for (const p of await q(sql`SELECT order_no, total::float AS total, lines FROM supplier_site_orders WHERE site = ${site} AND order_no LIKE 'Pending %'`)) {
+    if (shown.has(p.order_no) || !Array.isArray(p.lines) || !p.lines.length) continue;
+    const same: any[] = [];
+    for (const o of orders) if (!/^Pending /.test(String(o.no)) && numOrNull(o.total) === p.total && key(o.lines) === key(p.lines)
+      && !(await q(sql`SELECT 1 FROM supplier_site_orders WHERE site = ${site} AND order_no = ${String(o.no).trim()}`)).length) same.push(o);
+    if (same.length !== 1) continue;
+    const no = String(same[0].no).trim();
+    await db.execute(sql`UPDATE supplier_site_orders SET order_no = ${no} WHERE site = ${site} AND order_no = ${p.order_no}`);
+    await db.execute(sql`UPDATE purchase_orders SET supplier_order_no = ${no} WHERE robot_site = ${site} AND supplier_order_no = ${p.order_no}`);
+    console.log(`[order watch] ${site}: ${p.order_no} is now ${no}`);
+  }
+}
+
 /** The robot reports what the supplier's order history shows. */
 export async function checkResult(id: string, r: { ok: boolean; message: string | null; from: string | null; orders: any[] }) {
   const orders = (Array.isArray(r.orders) ? r.orders : []).filter(o => typeof o?.no === "string" && o.no.trim() && o.no.length <= 60 && isDay(o.date)).slice(0, 300);
@@ -98,6 +119,7 @@ export async function checkResult(id: string, r: { ok: boolean; message: string 
       found = ${orders.length}, covers_from = ${r.ok && isDay(r.from) ? r.from : null}
     WHERE id = ${id} AND status = 'working' RETURNING site`);
   if (!c) return null;
+  if (r.ok) await pendingToNumber(c.site, orders);
   for (const o of orders) {
     const lines = Array.isArray(o.lines) ? JSON.stringify(o.lines.filter((l: any) => typeof l?.code === "string" && l.code && isFinite(Number(l.qty)))
       .slice(0, 200).map((l: any) => ({ code: String(l.code).trim().slice(0, 60), qty: Number(l.qty) }))) : null;
