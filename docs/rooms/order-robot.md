@@ -597,3 +597,12 @@ node run.mjs try <site> CODE=QTY # Crew 없이 담아 보기
 - **고친 것**: ① 한 번이라도 돌았던 주문(`job.again`)은 로봇이 로그인 직후 주문 목록을 읽어 `/api/robot/orders/:id/already`에 묻는다(`alreadyOrdered`, `server/robotWatch.ts`). 이 주문이 만들어진 뒤 처음 보인·그날 이후 날짜·다른 Crew 주문 것이 아닌·품목이 같은 줄이 정확히 하나면 그 번호로 `sent`, 다시 주문하지 않음. 품목 없는 목록(Pearl)은 `press_note`가 있을 때만. ② `placing`이고 아직 사람에게 안 넘어간(`error` 없음) 주문은 취소 불가(`resolveRobotOrder`).
 - **시험**: `server/alreadyOrdered.dbcheck.ts`, `server/pendingNumber.dbcheck.ts`(버리는 임시 DB). 로봇 쪽 새 가지(`again`)는 실제 재실행에서 아직 안 돌았다.
 - **한계**: 품절로 줄이 빠진 채 나간 주문은 품목이 달라 "이미 주문됨"으로 못 알아본다. 손으로 넣은 주문이 품목이 다르면 여전히 두 번 주문될 수 있다(제안 D).
+
+## §38 사장님이 승인한 제안 B·D·E의 로봇 쪽 (2026-12-10 저녁)
+
+- 계약서: `docs/rooms/order-robot-contract.md` (주문 화면 방과 나눈 경계: 로봇 방 = `robot/**`, `server/robotWatch.ts`, `/api/robot/*`. `orderingStore.ts`·`orderAuto.ts`는 기획방을 거쳐 주문 화면 방에).
+- **B**: `whyOf`가 `site_down` 멈춤에 `outside: true`, `cause`(certificate·http·network·browser·timeout), `said`(첫 줄)를 붙인다. 누른 뒤의 멈춤과 로그인 거절에는 안 붙는다. 서버가 이것을 보고 계속 시도하는 것은 주문 화면 방 몫(아직).
+- **E**: `askOnList(orderId)` → 주문 목록 읽기 한 번(`robot_checks.reason = 'on-site'`, 하루 한도 밖) → `purchase_orders.site_check`에 found(번호)/not_found/cannot_tell. 읽기가 시작되기 전에 물은 것만 그 읽기가 답한다. 주문의 status는 안 바꾼다.
+- **D**: 읽을 때마다, 열린 Crew 주문(가장 최근 하나)에 품목이 다른(또는 품목을 알 수 없는) 새 주문을 `site_candidate`로. `answer: "no"`인 번호는 다시 안 올린다.
+- **C·F**: 로봇 코드 변경 없음. 같은 날 두 번째 주문은 Pearl만 본 적 있음(19·20 Nov).
+- 시험: `server/onList.dbcheck.ts`, `server/alreadyOrdered.dbcheck.ts`, `robot/sites/check.test.mjs`. **실제로 돈 것은 없다**(화면에서 부르는 곳이 아직 없음).

@@ -77,6 +77,11 @@ console.log("pressOrder ok");
     ["The supplier site answered 503 for /cart", "site_down/retry/no"], ["locator.click: Timeout 30000ms exceeded.", "site_down/retry/no"],
     ["Green Star shows a box before ordering: \"Maintenance tonight\" — nothing pressed", "unknown_screen/dev/no"],
   ]) assert.equal(R(m), want, m);
+  // a stop whose cause is outside Crew says so, with the cause (the server keeps trying by itself); a refused login and a stop after the button never do
+  for (const [m, cause] of [["page.goto: net::ERR_CERT_DATE_INVALID at https://x", "certificate"], ["The supplier site answered 503 for /cart", "http"], ["page.goto: net::ERR_CONNECTION_REFUSED", "network"],
+    ["locator.click: Timeout 30000ms exceeded.\nCall log", "timeout"]]) assert.deepEqual([whyOf(m).outside, whyOf(m).cause], [true, cause], m);
+  assert.equal(whyOf("locator.click: Timeout 30000ms exceeded.\nCall log").said, "locator.click: Timeout 30000ms exceeded.");
+  assert.equal(whyOf("Log in was refused").outside, undefined); assert.equal(whyOf("locator.click: Timeout 30000ms exceeded.", null, true).outside, undefined);
   // after the order button a stop is unclear — unless the stop itself knows the order did not go (Pearl's calendar)
   assert.equal(R('Green Star asked "Over the usual amount" after Confirm on the delivery day — nothing pressed on it', null, true), "unknown_screen/dev/unclear");
   assert.equal(R("Payment screen — nothing pressed: Enter card", null, true), "payment_screen/owner/unclear");

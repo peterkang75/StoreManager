@@ -59,7 +59,7 @@ export async function queueChecks() {
       (SELECT locked_at FROM robot_sites WHERE site = ${site}) AS locked,
       (SELECT max(created_at) FROM robot_checks WHERE site = ${site}) AS last,
       (SELECT max(done_at) FROM robot_checks WHERE site = ${site} AND status = 'done') AS done,
-      (SELECT count(*)::int FROM robot_checks WHERE site = ${site} AND reason NOT IN ('manual', 'after-order') AND created_at > now() - interval '24 hours') AS today, -- a read after a pressed order is never held back by the day's count (4 Dec 2026: an order sat unread); it ends by itself once the order is settled or with a person
+      (SELECT count(*)::int FROM robot_checks WHERE site = ${site} AND reason NOT IN ('manual', 'after-order', 'on-site') AND created_at > now() - interval '24 hours') AS today, -- a read after a pressed order is never held back by the day's count (4 Dec 2026: an order sat unread); it ends by itself once the order is settled or with a person
       EXISTS (SELECT 1 FROM purchase_orders WHERE channel = 'robot' AND robot_site = ${site} AND watch_at IS NULL
               AND NOT (status = 'placing' AND error IS NOT NULL) -- already with a person: no more reads for it (the daily read still settles it if their list shows it later)
               AND place_pressed_at BETWEEN now() - interval '2 days' AND now() - make_interval(mins => ${AFTER_ORDER_MIN})) AS after_order`);
@@ -72,8 +72,8 @@ export async function queueChecks() {
 /** The robot has no order to work on: give it a read of one site's order history, if one is due. */
 export async function claimCheck() {
   await queueChecks();
-  await db.execute(sql`UPDATE robot_checks SET status = 'failed', done_at = now(), error = 'Reading their order history did not finish in time'
-    WHERE status = 'working' AND claimed_at < now() - make_interval(mins => ${CHECK_STALE_MIN})`);
+  for (const x of await q(sql`UPDATE robot_checks SET status = 'failed', done_at = now(), error = 'Reading their order history did not finish in time'
+    WHERE status = 'working' AND claimed_at < now() - make_interval(mins => ${CHECK_STALE_MIN}) RETURNING site, claimed_at`)) await answerOnList(x.site, x.claimed_at, false, "the read did not finish in time");
   const [c] = await q(sql`UPDATE robot_checks SET status = 'working', claimed_at = now()
     WHERE id = (SELECT id FROM robot_checks WHERE status = 'queued' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING id, site`);
   if (!c) return null;
@@ -134,18 +134,65 @@ async function storeSiteOrders(site: string, orders: any[]) {
  * such line, the order is recorded as ordered with that number and nothing is ordered again. So pressing "Try again" on an order that did go
  * through cannot order twice (owner, 10 Dec 2026: "눌러도 문제가 생기지 않도록").
  */
+/** Lines on their list that could be this order: first seen since the order was made, dated that day or later, not cancelled, not another Crew order's. */
+const newLinesFor = (o: { id: string; robot_site: string; day: string; created_at: any }) => q(sql`SELECT s.order_no, s.order_date::text AS d, s.total::float AS total, s.delivery, s.lines FROM supplier_site_orders s
+    WHERE s.site = ${o.robot_site} AND s.order_date >= ${o.day}::date AND s.first_seen_at >= ${new Date(o.created_at).toISOString()}::timestamptz AND coalesce(s.status, '') !~* 'cancel'
+      AND NOT EXISTS (SELECT 1 FROM purchase_orders p WHERE p.robot_site = s.site AND p.supplier_order_no = s.order_no AND p.id <> ${o.id}) ORDER BY s.first_seen_at DESC`);
+const hasLines = (s: any) => Array.isArray(s.lines) && s.lines.length > 0;
+const ORDER_FOR_LIST = sql`o.id, o.robot_site, o.created_at, o.press_note, o.site_check, o.site_candidate, ((o.created_at AT TIME ZONE 'Australia/Sydney')::date)::text AS day,
+      coalesce((SELECT json_agg(json_build_object('code', l.sku, 'qty', l.qty)) FROM purchase_order_lines l WHERE l.order_id = o.id AND l.qty > 0 AND coalesce(l.sku, '') <> ''), '[]'::json) AS lines`;
+
+export type SiteCheck = { state: "asked" | "found" | "not_found" | "cannot_tell"; askedAt: string; at?: string; reads?: number; no?: string; total?: number | null; delivery?: string | null; why?: string };
+const saveCheck = async (id: string, c: SiteCheck) => { await db.execute(sql`UPDATE purchase_orders SET site_check = ${JSON.stringify(c)}::jsonb WHERE id = ${id}`); return c; };
+/**
+ * "Is this order on their order list?" — asked when a person says they ordered on the supplier's site (contract: docs/rooms/order-robot-contract.md, E).
+ * Queues one read of the list (nothing is ever pressed) and answers in purchase_orders.site_check. Safe to call any number of times.
+ */
+export async function askOnList(orderId: string): Promise<SiteCheck | null> {
+  const [o] = await q(sql`SELECT o.id, o.robot_site, o.site_check FROM purchase_orders o WHERE o.id = ${orderId} AND o.channel = 'robot'`);
+  if (!o) return null;
+  const was: SiteCheck | null = o.site_check ?? null, now = new Date().toISOString();
+  if (was?.state === "asked") return was;
+  const cannot = (why: string) => saveCheck(o.id, { state: "cannot_tell", askedAt: now, at: now, reads: was?.reads ?? 0, why });
+  if (!o.robot_site) return cannot("This supplier's order list cannot be read from Crew");
+  if (await siteLocked(o.robot_site)) return cannot("Logins to the supplier's website are paused");
+  if (!(await accounts()).some(a => a.site === o.robot_site && a.login && a.sealed)) return cannot("No saved login for the supplier's website");
+  if (!(await q(sql`SELECT 1 FROM robot_checks WHERE site = ${o.robot_site} AND status = 'queued'`)).length)
+    await db.execute(sql`INSERT INTO robot_checks (site, reason) VALUES (${o.robot_site}, 'on-site')`);
+  return saveCheck(o.id, { state: "asked", askedAt: now, reads: was?.reads ?? 0 });
+}
+/** A read of one site ended: every question asked before that read began gets its answer. */
+async function answerOnList(site: string, began: any, ok: boolean, message: string | null) {
+  for (const o of await q(sql`SELECT ${ORDER_FOR_LIST} FROM purchase_orders o WHERE o.robot_site = ${site} AND o.site_check->>'state' = 'asked' AND (o.site_check->>'askedAt')::timestamptz <= ${new Date(began).toISOString()}::timestamptz`)) {
+    const c: SiteCheck = o.site_check, at = new Date().toISOString(), reads = (c.reads ?? 0) + (ok ? 1 : 0);
+    if (!ok) { await saveCheck(o.id, { ...c, state: "cannot_tell", at, why: `Their order list could not be read (${message?.slice(0, 200) ?? "no reason given"})` }); continue; }
+    // a list without items (Pearl) cannot be compared: one new line since the order was made is taken as it — a person has said they ordered
+    const fit = (await newLinesFor(o)).filter(s => !hasLines(s) || key(s.lines) === key(o.lines));
+    await saveCheck(o.id, fit.length === 1 ? { ...c, state: "found", at, reads, no: fit[0].order_no, total: fit[0].total, delivery: fit[0].delivery ?? null }
+      : fit.length ? { ...c, state: "cannot_tell", at, reads, why: `${fit.length} orders on their list could be this one (${fit.map(f => f.order_no).join(", ")})` }
+      : { ...c, state: "not_found", at, reads, why: "Not on their order list" });
+  }
+}
+
+/**
+ * Their list shows a new order that no Crew order owns while a Crew order for that supplier is still open, and its items differ (or cannot be read):
+ * it is kept on the newest open order as site_candidate, for the owner to be asked once (contract D). The same items need no question — alreadyOrdered takes them on the next run.
+ */
+async function candidates(site: string) {
+  const [o] = await q(sql`SELECT ${ORDER_FOR_LIST} FROM purchase_orders o WHERE o.channel = 'robot' AND o.robot_site = ${site} AND o.status IN ('queued', 'failed', 'in_cart') ORDER BY o.created_at DESC LIMIT 1`);
+  if (!o) return;
+  const had = o.site_candidate ?? null;
+  const c = (await newLinesFor(o)).find(s => !(hasLines(s) && key(s.lines) === key(o.lines)) && !(had?.answer === "no" && had.no === s.order_no));
+  if (c && had?.no !== c.order_no) await db.execute(sql`UPDATE purchase_orders SET site_candidate = ${JSON.stringify({ no: c.order_no, date: c.d, total: c.total, lines: hasLines(c) ? c.lines : null, seenAt: new Date().toISOString() })}::jsonb WHERE id = ${o.id}`);
+}
+
 export async function alreadyOrdered(id: string, raw: unknown) {
-  const [o] = await q(sql`SELECT robot_site, created_at, press_note, ((created_at AT TIME ZONE 'Australia/Sydney')::date)::text AS day,
-      coalesce((SELECT json_agg(json_build_object('code', l.sku, 'qty', l.qty)) FROM purchase_order_lines l WHERE l.order_id = o.id AND l.qty > 0 AND coalesce(l.sku, '') <> ''), '[]'::json) AS lines
-    FROM purchase_orders o WHERE o.id = ${id} AND o.channel = 'robot' AND o.status = 'working' AND o.place_pressed_at IS NULL`);
+  const [o] = await q(sql`SELECT ${ORDER_FOR_LIST} FROM purchase_orders o WHERE o.id = ${id} AND o.channel = 'robot' AND o.status = 'working' AND o.place_pressed_at IS NULL`);
   if (!o) return null;
   const orders = siteOrdersOf(raw);
   await pendingToNumber(o.robot_site, orders);
   await storeSiteOrders(o.robot_site, orders);
-  const fit = (await q(sql`SELECT s.order_no, s.total::float AS total, s.delivery, s.lines FROM supplier_site_orders s
-    WHERE s.site = ${o.robot_site} AND s.order_date >= ${o.day}::date AND s.first_seen_at >= ${new Date(o.created_at).toISOString()}::timestamptz AND coalesce(s.status, '') !~* 'cancel'
-      AND NOT EXISTS (SELECT 1 FROM purchase_orders p WHERE p.robot_site = s.site AND p.supplier_order_no = s.order_no AND p.id <> ${id})`))
-    .filter(s => Array.isArray(s.lines) && s.lines.length ? key(s.lines) === key(o.lines) : !!o.press_note);
+  const fit = (await newLinesFor(o)).filter(s => hasLines(s) ? key(s.lines) === key(o.lines) : !!o.press_note);
   if (fit.length !== 1) return null;
   const [done] = await q(sql`UPDATE purchase_orders SET status = 'sent', sent_at = coalesce(sent_at, now()), error = NULL, stop_reason = NULL, last_alert_at = NULL,
       supplier_order_no = ${fit[0].order_no}, supplier_total = coalesce(supplier_total, ${fit[0].total}), supplier_delivery = coalesce(supplier_delivery, ${fit[0].delivery ?? null}),
@@ -159,10 +206,12 @@ export async function checkResult(id: string, r: { ok: boolean; message: string 
   const orders = siteOrdersOf(r.orders);
   const [c] = await q(sql`UPDATE robot_checks SET status = ${r.ok ? "done" : "failed"}, done_at = now(), error = ${r.message?.slice(0, 500) ?? null},
       found = ${orders.length}, covers_from = ${r.ok && isDay(r.from) ? r.from : null}
-    WHERE id = ${id} AND status = 'working' RETURNING site`);
+    WHERE id = ${id} AND status = 'working' RETURNING site, claimed_at`);
   if (!c) return null;
   if (r.ok) await pendingToNumber(c.site, orders);
   await storeSiteOrders(c.site, orders);
+  await answerOnList(c.site, c.claimed_at, r.ok, r.message);
+  if (r.ok) await candidates(c.site);
   if (r.ok) await settle(c.site);
   else await unsure(sql`robot_site = ${c.site}`, `: their order list could not be read (${r.message?.slice(0, 200) ?? "no reason given"})`);
   return { site: c.site as string, found: orders.length };

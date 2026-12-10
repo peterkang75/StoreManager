@@ -541,6 +541,8 @@ const STATEMENTS: string[] = [
   `ALTER TABLE supplier_site_orders ADD COLUMN IF NOT EXISTS invoice_no text`, // the site's own tie between an order and its invoice (Pearl: "PSF_69195 /- INV-84281")
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS supplier_cancelled_at timestamptz`, // when the owner recorded that the supplier cancelled it
   `ALTER TABLE supplier_site_orders ADD COLUMN IF NOT EXISTS first_seen_at timestamptz NOT NULL DEFAULT now()`, // when Crew first read the order on their list: one read before a press is not that press
+  `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS site_check jsonb`, // "is this order on their order list?" asked and answered (robotWatch askOnList; docs/rooms/order-robot-contract.md E)
+  `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS site_candidate jsonb`, // an order on their list Crew did not place, seen while this order was open (contract D)
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS delivery_change jsonb`, // the owner recorded that the supplier moved the delivery day: { was (the day their site gave, or null), by, at }; supplier_delivery then holds the new day
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS second_look jsonb`, // server/secondLook.ts: { state: running|done|unknown, reason, who, confidence, sentence, model, was, at } — once per order
   `ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS left_out jsonb`, // sold-out lines the order went without: [{ code, name }]

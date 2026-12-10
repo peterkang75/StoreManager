@@ -16,7 +16,7 @@ const reset = async (o1 = "") => { await db.execute(sql.raw(`
   CREATE TABLE supplier_site_orders (site text NOT NULL, order_no text NOT NULL, order_date date NOT NULL, total numeric, status text, delivery text, lines jsonb, invoice_no text,
     seen_at timestamptz NOT NULL DEFAULT now(), first_seen_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (site, order_no));
   CREATE TABLE purchase_orders (id text PRIMARY KEY, channel text, status text, robot_site text, created_at timestamptz DEFAULT now() - interval '1 hour', press_note text, place_pressed_at timestamptz,
-    sent_at timestamptz, error text, stop_reason jsonb, last_alert_at timestamptz, supplier_order_no text, supplier_total numeric, supplier_delivery text);
+    sent_at timestamptz, error text, stop_reason jsonb, last_alert_at timestamptz, supplier_order_no text, supplier_total numeric, supplier_delivery text, site_check jsonb, site_candidate jsonb);
   CREATE TABLE purchase_order_lines (order_id text, sku text, qty numeric);
   INSERT INTO purchase_orders (id, channel, status, robot_site) VALUES ('o1', 'robot', 'working', 'unleashed'), ('o2', 'robot', 'sent', 'unleashed');
   UPDATE purchase_orders SET supplier_order_no = 'SO-9' WHERE id = 'o2';

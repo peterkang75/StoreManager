@@ -6,6 +6,9 @@
 아래에서 "내가 쓴다" = 로봇 방 코드가 값을 써 넣는다, "읽는다/정한다" = 주문 화면 방이 그 값을 보고 화면·상태를 정한다.
 새 칸은 모두 `purchase_orders`의 jsonb이고 없으면 `null`. 로봇 방은 이 칸들만 쓰고 **주문의 `status`는 바꾸지 않는다**(예외는 이미 있는 것: `pressing`, `placeResult`, `settle`, `alreadyOrdered`).
 
+> **만든 상태 (2026-12-10 저녁)**: B(`outside`·`cause`·`said`)와 E(`askOnList`, `site_check`)와 D(`site_candidate`)는 이 문서대로 들어갔다. 두 칸은 서버가 시작할 때 스스로 생긴다(`bootstrap-migrations.ts`). 시험은 버리는 임시 DB(`server/onList.dbcheck.ts`)와 `robot/sites/check.test.mjs`뿐 — 실제 주문·실제 읽기에서는 아직 안 돌았다. C와 F는 로봇이 바꿀 것이 없다(아래 표가 답).
+> 문서와 다른 점 하나: `cause`에 맞는 말이 없으면 `"timeout"`으로 온다("did not load", "did not open" 포함).
+
 ## E — "이 주문이 그쪽 주문 목록에 있나?" (읽기만, 아무것도 누르지 않음)
 
 - **묻기**: `askOnList(orderId: string): Promise<SiteCheck>` (`server/robotWatch.ts`에서 내보냄). "Ordered on site"를 눌렀을 때 주문 화면 방이 부른다. 몇 번 불러도 된다(이미 대기 중인 읽기가 있으면 새로 만들지 않음).

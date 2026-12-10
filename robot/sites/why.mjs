@@ -20,10 +20,13 @@ const RULES = [
   [/every item is out of stock/i, "out_of_stock", "staff"],
   [/answered \d+|did not open|did not load|could not be read before ordering|Timeout|net::ERR|browser .* did not start/i, "site_down", "retry"],
 ];
+// A site_down stop is "outside Crew": nothing in Crew can be changed and a later run may simply work, so the server keeps trying by itself (contract B). A refused login is not: more tries lock the account.
+const CAUSES = [[/ERR_CERT|certificate/i, "certificate"], [/answered \d+/i, "http"], [/net::ERR/i, "network"], [/browser .* did not start/i, "browser"]];
 /** pressed = the supplier's order button was pressed in this run. A stop after it is "unclear" unless the stop itself knows the order did not go ("no"). */
 export function whyOf(message, more = null, pressed = false) {
   const [, reason, who] = RULES.find(([re]) => re.test(message ?? "")) ?? [null, "unknown_screen", "dev"];
-  const w = { reason, who, ...(reason === "unknown_screen" ? { said: String(message ?? "").slice(0, 300) } : {}), ...more };
+  const out = reason === "site_down" && !pressed ? { outside: true, cause: CAUSES.find(([re]) => re.test(message))?.[1] ?? "timeout", said: String(message).split("\n")[0].slice(0, 300) } : {};
+  const w = { reason, who, ...(reason === "unknown_screen" ? { said: String(message ?? "").slice(0, 300) } : {}), ...out, ...more };
   return { ...w, ordered: pressed ? w.ordered ?? "unclear" : "no" };
 }
 /** What a person is told to do next, by who can fix it. Nobody is sent to the supplier's site. */
