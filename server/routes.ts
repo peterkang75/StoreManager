@@ -4867,7 +4867,7 @@ export async function registerRoutes(
   });
   // a person closes a robot order: placed on the site / back to the robot / cancel (reason required)
   app.put("/api/ordering/:storeId/orders/:orderId/resolve", async (req: Request, res: Response) => {
-    const deny = await orderGate(req, req.body?.action === "retry" ? "send" : "order"); if (deny) return res.status(403).json({ error: deny });
+    const deny = await orderGate(req, ["retry", "placed_phone"].includes(req.body?.action) ? "send" : "order"); if (deny) return res.status(403).json({ error: deny }); // "Ordered by phone" records an order as placed: the store's senders
     const action = req.body?.action, reason = typeof req.body?.reason === "string" ? req.body.reason.trim().slice(0, 300) : "";
     // "Ordered on site" is the owner's: staff do not go into supplier sites (owner, 2026-12-04)
     if (action === "placed" && req.user?.role !== "ADMIN") return res.status(403).json({ error: "Only the owner can mark an order as placed on the supplier's site" });
@@ -4876,7 +4876,7 @@ export async function registerRoutes(
     const day = action === "retry" && typeof req.body?.deliverOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(req.body.deliverOn) && !Number.isNaN(Date.parse(req.body.deliverOn))
       && req.body.deliverOn >= new Intl.DateTimeFormat("en-CA", { timeZone: "Australia/Sydney" }).format(new Date()) ? req.body.deliverOn as string
       : action === "retry" && req.body?.deliverOn === null ? null : undefined; // null = send again with no day ("No particular day"); absent = keep the order's day
-    if (!["placed", "retry", "cancel", "cleared", "supplier_cancelled"].includes(action) || (["cancel", "supplier_cancelled"].includes(action) && !reason)) return res.status(400).json({ error: "action placed|retry|cancel|cleared|supplier_cancelled (cancelling needs a reason)" });
+    if (!["placed", "placed_phone", "retry", "cancel", "cleared", "supplier_cancelled"].includes(action) || (["cancel", "supplier_cancelled"].includes(action) && !reason)) return res.status(400).json({ error: "action placed|retry|cancel|cleared|supplier_cancelled (cancelling needs a reason)" });
     try { const r = action === "supplier_cancelled" ? await supplierCancelled(req.params.storeId, req.params.orderId, reason, typeof req.body?.orderNo === "string" ? req.body.orderNo.trim().slice(0, 60) : "") : await resolveRobotOrder(req.params.storeId, req.params.orderId, action, reason || null, day); r === true ? res.json({ ok: true }) : res.status(409).json({ error: r || "This order can't be changed now" }); }
     catch (err: any) { res.status(500).json({ error: err?.message ?? "Failed" }); }
   });

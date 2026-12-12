@@ -597,6 +597,15 @@
     - 시험: `shared/orderLive.check.ts`, `server/oneOrder.dbcheck.ts`(임시 DB; 동시 누름 포함). 미리보기 `data/order-screen-check/asked-1..3-*-PREVIEW.jpg`.
     - 안 한 것: 컴퓨터 화면에는 띠가 없다(시트는 뜬다). 오후 알림 문구는 띠 상태여도 "8시에 전송"이라고 할 수 있다. 전송 버튼은 시안의 검정 대신 앱의 빨강을 유지.
 
+93. **주문 버튼 B — 원인이 Crew 밖이면 Crew가 스스로 다시 시도하고, 언제까지인지 말한다** (12-13, 사장님 "자동 재시도(B)를 캡처대로 운영에 올려").
+    - 대상: 주문 컴퓨터가 실패 이유에 `outside: true`를 단 경우만(공급처 사이트가 안 열림 — 주문 버튼을 누른 뒤나 로그인 거절은 해당 없음; 계약 `docs/rooms/order-robot-contract.md`).
+    - 서버(`robotResult`): 3번 실패해도 `failed`로 넘기지 않고 `queued`로 두며 12분 뒤 다시(`OUTSIDE_RETRY_MIN`). 마지막 시각 `stop_reason.until`은 첫 실패 때 한 번 정한다 = 다음 마감 30분 전(시드니 시각). 마감이 없으면 2시간(`noCutoff`). 그 시각이 지난 뒤의 실패는 `failed` + `gaveUp`.
+    - 화면: 시도 중엔 띠가 회색("N order(s) not placed yet / Crew is still trying. Nothing for you to do.")이고 카드에 "Trying again by itself until 2:30 pm", 버튼은 Cancel만(Try again 없음). 포기 뒤엔 빨간 띠에 "Contact the supplier" + Contact supplier(저장된 연락처가 없으면 그렇게 적음) / Ordered by phone / Cancel.
+    - "Ordered by phone"(`placed_phone`): 주문 보낼 권한이 있는 사람이 누른다. `outside` + `gaveUp`으로 멈춘 주문에만 되고, 두 번 눌러도 같다. 주문됨으로 기록하고 메모 "Ordered by phone".
+    - 밖의 원인이 아닌 실패는 전과 같다(3번 뒤 사람).
+    - 시험: `server/oneOrder.dbcheck.ts`(임시 DB). 미리보기 `data/order-screen-check/outside-B1..B2-*-PREVIEW.jpg`.
+    - 안 한 것: 주문 컴퓨터가 꺼진 경우는 그대로. E(공급처 주문 목록으로 "Ordered on site" 확인)는 만들어 두었으나 사장님 결정 전이라 커밋하지 않았다 — 작업 폴더의 같은 파일들에 커밋 안 된 채로 남아 있다.
+
 ## 진행 중 · 미결
 - Yangzi 문자 번호 임시 변경은 끝남 (12-03 저녁): 사장님 시험 두 번(6:09, 6:22) 뒤 원래 번호(끝 373)로 되돌렸고, 시험 주문은 사본(`data/deleted-test-orders-2026-12-03*.json`)을 뜬 뒤 지움. 지금 Sushi 최근 주문은 Nippon 537641 하나.
 - **거래처 답장이 갈 곳** — 사장님 결정 대기. 지금은 보내는 메일함으로 감(Reply-To 설정 안 함). 문자 답장은 Crew가 못 읽음.

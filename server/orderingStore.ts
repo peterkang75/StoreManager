@@ -516,6 +516,7 @@ export async function sendOrderSms(storeId: string, supplierId: string, lines: O
 
 const ROBOT_STALE_MIN = 20;  // a job "working" longer than this went wrong; safe to run again (the robot only tops the cart up to the order)
 const ROBOT_TRIES = 3;        // script tries before it needs a person
+const OUTSIDE_RETRY_MIN = 12; // B: while the supplier's site is not answering (contract: 10–15 minutes)
 const ROBOT_RETRY_MIN = 3;
 const ROBOT_DOWN_MIN = 10;    // no "alive" signal this long while orders wait → tell people
 const ALERT_EVERY_MIN = 60; // "again every hour until sorted", where the owner chose it (Settings → Notifications)
@@ -599,12 +600,26 @@ export async function robotResult(id: string, r: { ok: boolean; placed?: boolean
       status = CASE WHEN ${r.ok} THEN 'cancelled' WHEN ${!!r.final} OR attempts + 1 >= ${ROBOT_TRIES} THEN 'cancel_failed' ELSE 'cancelling' END
     WHERE id = ${id} AND channel = 'robot' AND status = 'clearing' RETURNING status`);
   if ((cleared.rows ?? cleared).length) return (cleared.rows ?? cleared)[0].status as string;
+  // B: the cause is outside Crew (their site is not answering — never after the order button, never a refused login): no person is asked after three tries.
+  // Crew keeps trying every OUTSIDE_RETRY_MIN until 30 minutes before the supplier's cut-off (none set: two hours), then it is a person's: contact the supplier.
+  // The moment is fixed at the first such failure of a run of tries (a person's Try again starts a new run).
+  let out: "keep" | "gaveUp" | null = null, stopNow = stop;
+  if (!r.ok && !r.final && why && (why as any).outside === true) {
+    const [u] = ((await db.execute(sql`SELECT coalesce(o.stop_reason->>'until', to_char(CASE WHEN s.cutoff IS NULL THEN now() + interval '2 hours' ELSE
+          ((SELECT CASE WHEN n::date + s.cutoff::time <= n THEN n::date + s.cutoff::time + interval '1 day' ELSE n::date + s.cutoff::time END FROM (SELECT now() AT TIME ZONE 'Australia/Sydney' AS n) x) - interval '30 minutes') AT TIME ZONE 'Australia/Sydney' END
+          AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')) AS until, (s.cutoff IS NULL) AS "noCutoff"
+        FROM purchase_orders o LEFT JOIN ordering_supplier_settings s ON s.store_id = o.store_id AND s.supplier_id = o.supplier_id WHERE o.id = ${id}`)) as any).rows;
+    if (u?.until) {
+      out = Date.parse(u.until) > Date.now() ? "keep" : "gaveUp";
+      stopNow = JSON.stringify({ ...why, until: u.until, ...(u.noCutoff ? { noCutoff: true } : {}), ...(out === "gaveUp" ? { gaveUp: true } : {}) });
+    }
+  }
   const res: any = await db.execute(sql`
-    UPDATE purchase_orders SET attempts = attempts + 1, robot_shot = coalesce(${r.shot}, robot_shot), error = ${msg ?? (r.ok ? null : "Failed")}, stop_reason = ${stop}::jsonb, left_out = ${left}::jsonb,
-      status = CASE WHEN ${r.ok && !!r.placed} THEN 'sent' WHEN ${r.ok} THEN 'in_cart'
+    UPDATE purchase_orders SET attempts = attempts + 1, robot_shot = coalesce(${r.shot}, robot_shot), error = ${msg ?? (r.ok ? null : "Failed")}, stop_reason = ${stopNow}::jsonb, left_out = ${left}::jsonb,
+      status = CASE WHEN ${r.ok && !!r.placed} THEN 'sent' WHEN ${r.ok} THEN 'in_cart' WHEN ${out === "keep"} THEN 'queued' WHEN ${out === "gaveUp"} THEN 'failed'
                     WHEN ${!!r.final} OR attempts + 1 >= ${ROBOT_TRIES} THEN 'failed' ELSE 'queued' END,
       sent_at = CASE WHEN ${r.ok && !!r.placed} THEN now() ELSE sent_at END,
-      next_try_at = now() + make_interval(mins => ${ROBOT_RETRY_MIN}), last_alert_at = NULL
+      next_try_at = now() + make_interval(mins => ${out === "keep" ? OUTSIDE_RETRY_MIN : ROBOT_RETRY_MIN}), last_alert_at = NULL
     WHERE id = ${id} AND channel = 'robot' AND status = 'working' RETURNING status`);
   return ((res.rows ?? res)[0]?.status as string | undefined) ?? null;
 }
@@ -634,9 +649,11 @@ export async function setDeliveryDay(storeId: string, id: string, day: string, b
 
 /** A person closes a robot order: placed it on the site, hand it back to the robot, or cancel (with why). */
 /** deliverOn, on a retry only ("Send again" on the waiting screen): a day = that day, null = no day, undefined = as it was. Same order record either way. */
-export async function resolveRobotOrder(storeId: string, id: string, action: "placed" | "retry" | "cancel" | "cleared", reason: string | null, deliverOn?: string | null) {
+export async function resolveRobotOrder(storeId: string, id: string, action: "placed" | "placed_phone" | "retry" | "cancel" | "cleared", reason: string | null, deliverOn?: string | null) {
   const r: any = await db.execute(
     action === "cleared" ? sql`UPDATE purchase_orders SET status = 'cancelled', robot_note = NULL WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status IN ('cancel_failed', 'cancelling') RETURNING id` : // cancelling: the cart could not be emptied for them (ordering computer silent) and the person did it
+    // B: their site never answered and Crew stopped trying — the person contacted the supplier and says the order is in
+    action === "placed_phone" ? sql`UPDATE purchase_orders SET status = 'sent', sent_at = now(), stop_reason = NULL, error = NULL, robot_note = 'Ordered by phone' WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status = 'failed' AND stop_reason->>'outside' = 'true' AND stop_reason->>'gaveUp' = 'true' RETURNING id` :
     action === "placed" ? sql`UPDATE purchase_orders SET status = 'sent', sent_at = now(), stop_reason = NULL, error = NULL WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status IN ('in_cart', 'failed', 'queued', 'placing') RETURNING id`
     : action === "retry" ? sql`UPDATE purchase_orders SET status = 'queued', attempts = 0, next_try_at = now(), error = NULL, stop_reason = NULL, left_out = NULL, last_alert_at = NULL, deliver_on = CASE WHEN ${deliverOn === null} THEN NULL ELSE COALESCE(${deliverOn ?? null}::date, deliver_on) END WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status IN ('failed', 'in_cart') RETURNING id`
     // cancel: nothing was added yet → done; otherwise the robot takes this order's items back out of the supplier cart
@@ -649,7 +666,7 @@ export async function resolveRobotOrder(storeId: string, id: string, action: "pl
   if (done) return true;
   // the same press again (a second tap, a second phone looking at an older list): already as asked = fine, nothing is done twice.
   // Anything else: the plain reason, for the screen to show instead of "Couldn't save"
-  const same = { retry: ["queued", "working", "placing", "sent"], placed: ["sent"], cancel: ["cancelled", "cancelling", "clearing"], cleared: ["cancelled"] }[action];
+  const same = { retry: ["queued", "working", "placing", "sent"], placed: ["sent"], placed_phone: ["sent"], cancel: ["cancelled", "cancelling", "clearing"], cleared: ["cancelled"] }[action];
   if (await orderNow(storeId, id, same, "channel = 'robot'")) return true;
   return WHY_NOT[(await orderNow(storeId, id, Object.keys(WHY_NOT), "channel = 'robot'"))?.status ?? ""] ?? "This order can't be changed now";
 }

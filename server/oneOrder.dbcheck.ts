@@ -6,20 +6,23 @@ import { sql } from "drizzle-orm";
 if (!/@127\.0\.0\.1:\d+\/postgres$/.test(process.env.DATABASE_URL ?? "")) throw new Error("a throwaway local database only");
 (async () => {
 const { db, pool } = await import("./db");
-const { queueRobotOrder, sendOrder, basketSent, resolveRobotOrder, retryOrder, orderLive, orderMeets, OrderHeld, claimRobotJob } = await import("./orderingStore");
+const { sydney } = await import("@shared/orderAuto");
+const { robotResult, queueRobotOrder, sendOrder, basketSent, resolveRobotOrder, retryOrder, orderLive, orderMeets, OrderHeld, claimRobotJob } = await import("./orderingStore");
 const q = async (x: any) => ((await db.execute(x)) as any).rows as any[];
 await db.execute(sql.raw(`
-  DROP TABLE IF EXISTS purchase_order_lines, purchase_orders, ordering_supplier_settings, stores, suppliers, supplier_products, product_prices, order_basket, order_basket_log, order_auto_log, order_robot_heartbeat, employees;
+  DROP TABLE IF EXISTS purchase_order_lines, purchase_orders, ordering_supplier_settings, stores, suppliers, supplier_products, product_prices, order_basket, order_basket_log, order_auto_log, order_robot_heartbeat, employees, robot_sites, robot_checks;
+  CREATE TABLE robot_sites (site text PRIMARY KEY, login_fails int NOT NULL DEFAULT 0, locked_at timestamptz);
+  CREATE TABLE robot_checks (id varchar PRIMARY KEY DEFAULT gen_random_uuid(), site text NOT NULL, reason text NOT NULL, status text NOT NULL DEFAULT 'queued');
   CREATE TABLE employees (id varchar PRIMARY KEY, nickname text, first_name text); INSERT INTO employees VALUES ('mina', NULL, 'Mina');
   CREATE TABLE stores (id varchar PRIMARY KEY, name text, order_name text, body_aliases text[]); INSERT INTO stores VALUES ('s', 'Sushi', NULL, NULL);
   CREATE TABLE suppliers (id varchar PRIMARY KEY, name text, order_email text); INSERT INTO suppliers VALUES ('p', 'Pearl', NULL), ('e', 'Mail Co', 'orders@example.test');
   CREATE TABLE ordering_supplier_settings (store_id varchar, supplier_id varchar, order_method text, order_target text, robot_staff boolean, robot_auto_place boolean, next_only boolean, cutoff text, order_days int[], account_no text, whatsapp_link text, order_login text, order_password text);
-  INSERT INTO ordering_supplier_settings (store_id, supplier_id, order_method, order_target, robot_staff, order_days) VALUES ('s', 'p', 'website', 'https://orders.pearlseafoods.au/', true, '{1,2,3,4,5}'), ('s', 'e', 'email', 'orders@example.test', false, NULL);
+  INSERT INTO ordering_supplier_settings (store_id, supplier_id, order_method, order_target, robot_staff, order_days, order_login, order_password) VALUES ('s', 'p', 'website', 'https://orders.pearlseafoods.au/', true, '{1,2,3,4,5}', 'made-up', 'made-up'), ('s', 'e', 'email', 'orders@example.test', false, NULL, NULL, NULL);
   CREATE TABLE supplier_products (id varchar PRIMARY KEY, supplier_id varchar, name text, nickname text, raw_description text, sku text, unit text, staff_unit text, staff_per numeric, order_unit text, weighed boolean, unit_kg numeric);
   INSERT INTO supplier_products (id, supplier_id, name, sku, unit) VALUES ('a', 'p', 'Salmon', 'SAL', 'EA'), ('b', 'p', 'Tuna', 'TUN', 'EA'), ('c', 'p', 'Prawn', 'PRA', 'KG'), ('m', 'e', 'Rice', NULL, 'BAG'), ('n', 'e', 'Nori', NULL, 'PK');
   CREATE TABLE product_prices (product_id varchar, store_id varchar, unit text, unit_price numeric, price_date date);
   CREATE TABLE purchase_orders (id varchar PRIMARY KEY DEFAULT gen_random_uuid(), store_id varchar, supplier_id varchar, status text, channel text, to_email text, to_phone text, subject text, body text, note text, sent_by varchar,
-    sent_at timestamp, created_at timestamp NOT NULL DEFAULT (now() AT TIME ZONE 'UTC'), robot_site text, deliver_on date, expect_day date, basket jsonb, supplier_order_no text, attempts int NOT NULL DEFAULT 0, next_try_at timestamp, last_alert_at timestamp,
+    sent_at timestamp, created_at timestamp NOT NULL DEFAULT (now() AT TIME ZONE 'UTC'), robot_site text, deliver_on date, expect_day date, basket jsonb, supplier_order_no text, site_check jsonb, site_candidate jsonb, attempts int NOT NULL DEFAULT 0, next_try_at timestamp, last_alert_at timestamp,
     error text, stop_reason jsonb, left_out jsonb, robot_note text, robot_shot text, robot_claimed_at timestamp, place_pressed_at timestamptz, press_note text, auto boolean NOT NULL DEFAULT false, auto_result text);
   CREATE TABLE purchase_order_lines (order_id varchar, product_id varchar, name text, sku text, unit text, qty numeric, stock numeric);
   CREATE TABLE order_basket (store_id varchar NOT NULL, product_id varchar NOT NULL, supplier_id varchar NOT NULL, qty numeric NOT NULL, prev_qty numeric, set_by varchar, set_at timestamptz NOT NULL DEFAULT now(), standing boolean NOT NULL DEFAULT false, day text NOT NULL DEFAULT '', PRIMARY KEY (store_id, product_id, day));
@@ -139,6 +142,44 @@ assert.equal(mails, 1);
 const x = await ans("extra");
 assert.match(await both([() => sendOrder("s", "e", L({ m: 5 }), null, null, mail, null, x), () => sendOrder("s", "e", L({ m: 5 }), null, null, mail, null, x)]), /^(busy|second) went$/); // the other phone is shown the state as it is now (still sending, or the new order)
 assert.equal(mails, 2); assert.equal(await count("e"), 2);
+
+// ── B: the supplier's site is not answering (outside Crew): Crew keeps trying by itself until 30 minutes before the cut-off, then one thing is left — contact the supplier ──
+await db.execute(sql`UPDATE purchase_orders SET status = 'cancelled' WHERE supplier_id = 'p'`);
+const down = { ok: false, message: "ERR_CERT_DATE_INVALID", shot: null, why: { reason: "site_down", who: "retry", ordered: "no", outside: true, cause: "certificate", said: "certificate has expired" } };
+const stopOf = async (id: string) => (await q(sql`SELECT stop_reason FROM purchase_orders WHERE id = ${id}`))[0].stop_reason as any;
+const due = (id: string) => db.execute(sql`UPDATE purchase_orders SET next_try_at = now() WHERE id = ${id}`);
+const b1 = (await queueRobotOrder("s", "p", L({ a: 1 }), null, null, false, "2026-12-21")).id as string;
+let until = "";
+for (let i = 0; i < 5; i++) {                                                         // five failures — more than the three tries a person is normally asked after
+  assert.equal((await claimRobotJob(null))?.id, b1);
+  assert.equal(await robotResult(b1, down), "queued");
+  const s = await stopOf(b1); assert.equal(s.outside, true); assert.equal(s.noCutoff, true); assert.ok(!s.gaveUp);
+  if (i) assert.equal(s.until, until); until = s.until;                               // the last moment is fixed at the first failure
+  assert.equal(await claimRobotJob(null), null);                                      // not at once: some minutes later
+  await due(b1);
+}
+assert.ok(Math.abs(Date.parse(until) - Date.now() - 2 * 3600e3) < 120e3);            // no cut-off set: two hours
+// the last moment has passed: a person's, with the one thing to do
+await db.execute(sql`UPDATE purchase_orders SET stop_reason = stop_reason || '{"until":"2026-01-01T00:00:00Z"}'::jsonb WHERE id = ${b1}`);
+assert.equal((await claimRobotJob(null))?.id, b1);
+assert.equal(await robotResult(b1, down), "failed");
+assert.equal((await stopOf(b1)).gaveUp, true);
+assert.equal(await resolveRobotOrder("s", b1, "placed_phone", null), true);
+assert.equal(await resolveRobotOrder("s", b1, "placed_phone", null), true);          // twice: fine
+assert.equal(await st(b1), "sent");
+// with a cut-off: 30 minutes before the next one
+await db.execute(sql`UPDATE ordering_supplier_settings SET cutoff = '03:00' WHERE supplier_id = 'p'`);
+const b2 = (await queueRobotOrder("s", "p", L({ a: 1 }), null, null, false, "2026-12-22")).id as string;
+assert.equal((await claimRobotJob(null))?.id, b2);
+const went = await robotResult(b2, down), sb = await stopOf(b2);
+assert.equal(sydney(new Date(sb.until)).hm, "02:30"); assert.ok(!sb.noCutoff);
+assert.ok(Date.parse(sb.until) - Date.now() < 24 * 3600e3);                           // the NEXT cut-off, not a later one
+assert.equal(went, Date.parse(sb.until) > Date.now() ? "queued" : "failed");          // inside the last 30 minutes there is no time left: a person at once
+// a failure that is NOT outside (a person is needed) is asked after three tries as before, and "Ordered by phone" is not offered for it
+const b3 = (await queueRobotOrder("s", "p", L({ a: 1 }), null, null, false, "2026-12-23")).id as string;
+await db.execute(sql`UPDATE purchase_orders SET status = 'cancelled' WHERE id = ${b2}`);
+for (let i = 0; i < 3; i++) { await due(b3); assert.equal((await claimRobotJob(null))?.id, b3); assert.equal(await robotResult(b3, { ...down, why: { reason: "site_down", who: "retry", ordered: "no" } }), i < 2 ? "queued" : "failed"); }
+assert.equal(await resolveRobotOrder("s", b3, "placed_phone", null), "This order can't be changed now");
 
 console.log("oneOrder ok");
 await pool.end();

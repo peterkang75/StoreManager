@@ -19,7 +19,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import type { Store } from "@shared/schema";
 import { formatPack, unitPriceLabel, type Pack } from "@shared/packSize";
 import { contactHref, dayLabel, orderNote } from "@shared/orderText";
-import { busyText, heldBand, type Met, type Answer } from "@shared/orderLive";
+import { busyText, heldBand, retryingItself, gaveUpOutside, outsideText, type Met, type Answer, type Outside } from "@shared/orderLive";
 import { sendDayFor, sydney } from "@shared/orderAuto";
 import { arrivalDay, clockLabel, deliveryChoices, minOrderCheck, onOrderList, pickNote, suggestQty, muchMore, cheaperMate, type MinOrder } from "@shared/orderQty";
 
@@ -1934,19 +1934,25 @@ function DeliveryDayChange({ storeId, order: o, t }: { storeId: string; order: S
 /** undefined = Crew already holds the supplier's order number; otherwise what to offer in the box: a number named in the order's own text, or nothing. */
 const siteNoGuess = (o: SentOrder) => (o.supplierOrderNo ? undefined : /\b[A-Z]{2,}[_-]\d{3,}\b/.exec(o.error ?? "")?.[0] ?? "");
 
-async function resolveOrder(storeId: string, id: string, action: "placed" | "retry" | "cancel" | "cleared" | "supplier_cancelled", t: (typeof T)[Lang], toast: ReturnType<typeof useToast>["toast"], deliverOn?: string | null, noGuess?: string) {
+async function resolveOrder(storeId: string, id: string, action: "placed" | "placed_phone" | "retry" | "cancel" | "cleared" | "supplier_cancelled", t: (typeof T)[Lang], toast: ReturnType<typeof useToast>["toast"], deliverOn?: string | null, noGuess?: string) {
   let reason: string | null = null, orderNo: string | undefined;
   if (action === "placed" && !window.confirm(t.placedAsk)) return; // it records the order as placed — ask once
+  if (action === "placed_phone" && !window.confirm("Did the supplier take this order? It will be recorded as ordered.")) return;
   if (action === "cancel" || action === "supplier_cancelled") { reason = window.prompt(action === "cancel" ? t.cancelAsk : t.supCancelAsk)?.trim() || null; if (!reason) return; }
   // the site's number: asked (optional) only when Crew cannot tell it — a number named in the order's own text is used without asking (owner, 2026-12-06)
   if (action === "supplier_cancelled" && noGuess !== undefined) orderNo = noGuess || window.prompt(t.supNoAsk)?.trim();
-  try { await apiRequest("PUT", `/api/ordering/${storeId}/orders/${id}/resolve`, { action, reason, deliverOn, orderNo }); if (action === "placed") toast({ title: t.placedOk }); }
+  try { await apiRequest("PUT", `/api/ordering/${storeId}/orders/${id}/resolve`, { action, reason, deliverOn, orderNo }); if (action === "placed") toast({ title: t.placedOk }); if (action === "placed_phone") toast({ title: "Marked as ordered" }); }
   // pressed at a moment it cannot be done (the list here was a step behind): the plain reason, and the list catches up — never "Couldn't save"
   catch (e: any) { const why = refused(e); toast(why ? { title: why } : { title: t.saveFail, description: e?.message, variant: "destructive" }); }
   finally { await queryClient.invalidateQueries({ queryKey: [`/api/ordering/${storeId}/orders`] }); }
 }
 /** The server's own sentence when it refused a press (409), else null. */
 const refused = (e: any): string | null => { const m = /^409: ([^]*)$/.exec(e?.message ?? ""); if (!m) return null; try { return JSON.parse(m[1]).error || null; } catch { return m[1]; } };
+/** B: the last moment Crew tries by itself, as the person reads it — "2:30 pm", with the day when it is not today. */
+const untilText = (iso?: string) => { if (!iso) return ""; const d = new Date(iso), day = (x: Date) => x.toLocaleDateString("en-CA", { timeZone: "Australia/Sydney" });
+  return `${day(d) === day(new Date()) ? "" : `${d.toLocaleDateString("en-AU", { timeZone: "Australia/Sydney", weekday: "short" })} `}${d.toLocaleTimeString("en-AU", { timeZone: "Australia/Sydney", hour: "numeric", minute: "2-digit" })}`; };
+/** B: what the order's card says while the cause is outside Crew — null otherwise. */
+const outsideSaid = (o: SentOrder) => outsideText(o.status, o.stop as Outside, o.supplierName, untilText((o.stop as Outside)?.until));
 /** Why this order's buttons cannot be pressed right now (the server's WHY_NOT lines) — null when they can. They come back by themselves: the list follows the order. */
 export const orderBusy = (o: Pick<SentOrder, "status" | "error">): string | null =>
   o.status === "working" ? "Crew is ordering this now" : o.status === "placing" && !o.error ? "Checking with the supplier" : ["cancelling", "clearing"].includes(o.status) ? "This order is being cancelled" : null;
@@ -1960,6 +1966,23 @@ function ResolveButtons({ storeId, order: o, lang, isAdmin, down }: { storeId: s
   const [going, setGoing] = useState(false), byHand = o.status === "cancelling" && !!down, why = byHand ? null : orderBusy(o), off = going || !!why; // byHand: nobody will empty the cart for them — the person does, and says so
   const act = async (a: Parameters<typeof resolveOrder>[2]) => { setGoing(true); try { await resolveOrder(storeId, o.id, a, t, toast); } finally { setGoing(false); } };
   const BTN_OFF = "disabled:opacity-40";
+  // B: the supplier's site is not answering. While Crew tries by itself the only button is Cancel; once it has stopped, one action — contact the supplier — and the two ways to tell Crew what happened
+  if (retryingItself(o.status, o.stop as Outside)) return (
+    <button type="button" className={`${BTN_QUIET} ${BTN_OFF} sm:max-w-sm`} disabled={off} onClick={() => act("cancel")} data-testid={`button-order-cancel-${o.id}`}>{t.cancelBtn}</button>
+  );
+  if (gaveUpOutside(o.status, o.stop as Outside)) {
+    const b = sheet?.suppliers.find(x => x.supplierId === o.supplierId), href = b ? contactHref({ whatsapp: b.whatsappLink, phone: b.orderMethod === "sms" ? b.orderTarget : null, email: b.orderEmail }) : null;
+    return (
+      <div className="flex flex-col gap-2 sm:max-w-sm">
+        {href ? <a href={href} {...(href.startsWith("https:") ? { target: "_blank", rel: "noreferrer" } : {})} className={`${BTN_RED} flex items-center justify-center gap-2`} data-testid={`link-contact-supplier-${o.id}`}><Phone className="h-4 w-4" />Contact supplier</a>
+          : <p className="text-[13px] text-[#6a6a6a]" data-testid="text-no-contact">No phone number or chat is saved for this supplier in Crew.</p>}
+        <div className="flex gap-2">
+          {canSend && <button type="button" className={`${BTN_QUIET} ${BTN_OFF} whitespace-nowrap px-2`} disabled={off} onClick={() => act("placed_phone")} data-testid={`button-order-phoned-${o.id}`}>Ordered by phone</button>}
+          <button type="button" className={`${BTN_QUIET} ${BTN_OFF}`} disabled={off} onClick={() => act("cancel")} data-testid={`button-order-cancel-${o.id}`}>{t.cancelBtn}</button>
+        </div>
+      </div>
+    );
+  }
   if (o.status === "cancel_failed" || byHand) return (
     <button type="button" className={`${BTN_RED} ${BTN_OFF} sm:max-w-sm`} disabled={off} onClick={() => act("cleared")} data-testid={`button-order-cleared-${o.id}`}>{t.cleared}</button>
   );
@@ -1999,21 +2022,25 @@ function NeedsAction({ storeId, lang, robotSeenAt, isAdmin }: { storeId: string;
     finally { setGoing(null); }
   };
   const unsent = (o: SentOrder) => (o.channel === "email" || o.channel === "sms") && o.status === "failed"; // an email / text that did not go out
-  const open = orders.filter(o => unsent(o) || o.channel === "robot" && (["failed", "in_cart", "cancel_failed", "placing"].includes(o.status) || (down && ["queued", "working", "cancelling", "clearing"].includes(o.status))));
+  const open = orders.filter(o => unsent(o) || o.channel === "robot" && (["failed", "in_cart", "cancel_failed", "placing"].includes(o.status) || (down && ["queued", "working", "cancelling", "clearing"].includes(o.status)) || retryingItself(o.status, o.stop as Outside)));
   if (!open.length) return null;
+  const calm = open.every(o => retryingItself(o.status, o.stop as Outside)); // B: nothing here needs a person — Crew is trying by itself: said, not alarmed
   return (
-    <div className="space-y-3 rounded-[20px] border-2 border-[#ef4444] bg-[#FBE9E7] p-4 text-[#222222]" role="alert" data-testid="banner-needs-action">
-      <div className="flex gap-2 text-[#c13515]">
-        <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
+    <div className={`space-y-3 rounded-[20px] border-2 p-4 text-[#222222] ${calm ? "border-[#dddddd] bg-[#f7f7f7]" : "border-[#ef4444] bg-[#FBE9E7]"}`} role={calm ? "status" : "alert"} data-testid="banner-needs-action">
+      <div className={`flex gap-2 ${calm ? "text-[#222222]" : "text-[#c13515]"}`}>
+        {calm ? <Clock className="mt-0.5 h-5 w-5 shrink-0" /> : <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />}
         <div>
-          <p className="text-[16px] font-semibold leading-snug">{t.needTitle(open.length)}</p>
-          <p className="text-[13px]">{t.needHelp}</p>
+          <p className="text-[16px] font-semibold leading-snug">{calm ? `${open.length} order${open.length === 1 ? "" : "s"} not placed yet` : t.needTitle(open.length)}</p>
+          <p className="text-[13px]">{calm ? "Crew is still trying. Nothing for you to do." : t.needHelp}</p>
         </div>
       </div>
       {open.map(o => (
         <div key={o.id} className="space-y-2 rounded-2xl bg-white p-4 text-[15px]">
           <p className="font-semibold leading-snug">{o.supplierName} <span className="font-normal text-[#6a6a6a]">· {t.st[o.status as keyof typeof t.st]}</span></p>
-          {o.status === "placing" && !o.error ? null
+          {outsideSaid(o) ? <div className="flex gap-2.5 rounded-2xl bg-[#f7f7f7] px-3.5 py-3 text-[14px] leading-snug" role="status" data-testid={`text-outside-${o.id}`}>
+              {o.status === "failed" ? <Phone className="mt-0.5 h-5 w-5 shrink-0 text-[#c13515]" /> : <Loader2 className="mt-0.5 h-5 w-5 shrink-0 animate-spin text-[#6a6a6a] motion-reduce:animate-none" />}
+              <span><b className="block text-[15px] font-semibold">{outsideSaid(o)!.title}</b>{outsideSaid(o)!.text}</span></div>
+            : o.status === "placing" && !o.error ? null
             : o.status === "queued" ? <p className="text-[14px] font-medium leading-snug text-[#c13515]">{t.robotDown}</p>
             : o.status === "cancelling" ? <p className="text-[14px] font-medium leading-snug text-[#c13515]">These items are still in the supplier's cart. Take them out on the supplier's site, then tap '{t.cleared}'.</p>
             : ["working", "clearing"].includes(o.status) ? null

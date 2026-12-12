@@ -50,3 +50,17 @@ export const heldBand = (n: number, dayText: string | null, waiting: boolean, au
 /** The automatic send met an order for the same delivery: nothing was sent, one thing to do. */
 export const heldText = (supplier: string, n: number, dayText: string | null, waiting: boolean) =>
   `[Order] ${supplier}: ${n} item${n === 1 ? "" : "s"} ${n === 1 ? "was" : "were"} NOT sent — an order${dayText ? ` for ${dayText}` : " for today"} ${waiting ? "is already waiting" : "has already gone"}. Open the Order screen and choose what to do.`;
+
+// ── B: the cause is outside Crew (the supplier's site is not answering): Crew keeps trying by itself and says until when; after that one thing is left — contact the supplier ──
+/** The order's stop as the screen needs it. until: the last moment Crew tries (30 minutes before the supplier's cut-off). noCutoff: no cut-off is set, two hours were used. gaveUp: that moment has passed. */
+export type Outside = { outside?: boolean; until?: string; noCutoff?: boolean; gaveUp?: boolean } | null | undefined;
+export const retryingItself = (status: string, s: Outside) => !!s?.outside && !s.gaveUp && !!s.until && ["queued", "working"].includes(status);
+export const gaveUpOutside = (status: string, s: Outside) => status === "failed" && !!s?.outside && !!s.gaveUp;
+/** untilText: that moment as the person reads it ("2:30 pm"). */
+export function outsideText(status: string, s: Outside, supplier: string, untilText: string): { title: string; text: string } | null {
+  if (retryingItself(status, s)) return { title: `Trying again by itself until ${untilText}`,
+    text: `The website of ${supplier} is not answering. Nothing is wrong at the store and there is nothing for you to do — Crew tries again every few minutes. ${s!.noCutoff ? "No cut-off time is set for this supplier, so Crew tries for two hours." : `${untilText} is 30 minutes before their cut-off.`}` };
+  if (gaveUpOutside(status, s)) return { title: "Contact the supplier",
+    text: `The website of ${supplier} did not answer by ${untilText}, so this order was NOT placed. Phone or message them to place it, then tell Crew what happened: Ordered by phone, or Cancel.` };
+  return null;
+}
