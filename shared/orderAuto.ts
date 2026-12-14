@@ -60,10 +60,7 @@ export const holdText = (supplier: string, lines: BasketLine[]) =>
  */
 export const resumeFills = (o: { claimed: boolean; removedDay: string | null; day: string; orderToday: boolean; hm: string; autoAt: string | null }) =>
   !o.orderToday && !(o.autoAt && o.hm >= o.autoAt) && (!o.claimed || o.removedDay === o.day);
-/** The daily reminder while it is off: nobody should find out from an empty fridge. `usual` = the ordinary reminder when people have put items in. */
-export const standingOffText = (supplier: string, usual: string | null) =>
-  usual ? `${usual} Standing order is OFF: only what people added will go.`
-    : `[Order] ${supplier} standing order is OFF. Nothing will be ordered unless someone adds items or turns it back on. Open the Order screen.`;
+// While the standing order is switched off no notice says so (owner, 2026-12-14: "껐을때는 껐다고 메세지를 보낼 필요 없어") — the Order screen shows it.
 // ── One delivery day's standing order skipped ──────────────────────────────
 const leftText = (left: number, autoAt: string | null) => `${left} item${left === 1 ? "" : "s"} added by hand will still go${autoAt ? ` at ${clockLabel(autoAt)}` : ""}`;
 /** Told to the store's order people when someone skips a day (left = lines people put in, which stay and still go). */

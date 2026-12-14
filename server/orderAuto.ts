@@ -10,7 +10,7 @@ import { orderingSheet, queueRobotOrder, sendOrderSms, sendOrder, basketSent, ba
 import { heldText } from "@shared/orderLive";
 import { dayLabel } from "@shared/orderText";
 import { notify } from "./notify";
-import { autoAction, byHandText, dueAt, farText, holdText, mustSendText, remindText, resultText, skipRemindText, standingOffText, sydney, type BasketLine } from "@shared/orderAuto";
+import { autoAction, byHandText, dueAt, farText, holdText, mustSendText, remindText, resultText, skipRemindText, sydney, type BasketLine } from "@shared/orderAuto";
 
 type Sent = { ok: true } | { ok: false; error: string };
 export type AutoDeps = {
@@ -42,7 +42,7 @@ export async function orderAutoTick(d: AutoDeps, now = new Date()) {
            (x.standing_on AND EXISTS (SELECT 1 FROM order_standing_skip k WHERE k.store_id = x.store_id AND k.supplier_id = x.supplier_id AND k.day >= ${today}::date)) AS skips FROM ordering_supplier_settings x
     WHERE (x.remind_at IS NOT NULL OR (x.auto_on AND x.auto_at IS NOT NULL) OR (x.standing_on AND x.standing_paused)
         OR EXISTS (SELECT 1 FROM order_auto_log p WHERE p.store_id = x.store_id AND p.supplier_id = x.supplier_id AND p.kind = 'promote' AND p.day >= ${today}::date))
-      -- the standing order is switched off, or a day of it skipped: its basket may be empty, and the reminder must still say so
+      -- a day of the standing order skipped: its basket may be empty, and the reminder must still say so (switched off: nothing is said — owner, 2026-12-14)
       AND (EXISTS (SELECT 1 FROM order_basket b WHERE b.store_id = x.store_id AND b.supplier_id = x.supplier_id AND b.day = '') OR (x.standing_on AND x.standing_paused)
         OR EXISTS (SELECT 1 FROM order_standing_skip k WHERE k.store_id = x.store_id AND k.supplier_id = x.supplier_id AND k.day >= ${today}::date))`);
   const sheets = new Map<string, Awaited<ReturnType<typeof orderingSheet>>>();
@@ -57,14 +57,14 @@ export async function orderAutoTick(d: AutoDeps, now = new Date()) {
       const b = sheets.get(r.store_id)!.suppliers.find(x => x.supplierId === r.supplier_id);
       const lines = (b?.items ?? []).filter((i: any) => i.basket).map((i: any) => ({ productId: i.productId as string, name: i.name as string, qty: i.basket.qty as number, last: (i.basket.standing ? null : i.prevQty) as number | null })); // an untouched standing amount is never "unusual"
       if (!b) continue;
-      // nothing in the basket: nothing to do — except to say, on a day the standing order would have filled it, that it is switched off
-      // (a skipped delivery likewise: the current basket's day is one of the skipped days)
+      // nothing in the basket: nothing to do — except to say, on a day the standing order would have filled it, that this delivery is skipped
+      // (the current basket's day is one of the skipped days). Switched off altogether: nothing is said (owner, 2026-12-14)
       const day = basketDayOf({ next_only: b.nextOnly, cutoff: b.cutoff, order_days: b.orderDays }, now), skipped = !r.paused && r.skips && b.standingSkips.some(k => k.day === day);
-      if (!lines.length && !((r.paused || skipped) && remind && await standingDue(r.store_id, r.supplier_id, now))) continue;
+      if (!lines.length && !(skipped && remind && await standingDue(r.store_id, r.supplier_id, now))) continue;
       const name = b.shortName || b.supplierName;
       if (remind && await claim(r.store_id, r.supplier_id, today, "remind")) {
         const must = !!b.heldDay && !(b.autoOn && b.canAuto);
-        await say(r.store_id, r.supplier_id, must ? "order_must_send" : "order_remind", must ? mustSendText(name, b.heldDay!) : (usual => r.paused ? standingOffText(name, lines.length ? usual : null) : skipped ? skipRemindText(name, day, lines.length ? usual : null) : usual)(remindText(name, b.autoOn && b.canAuto ? b.autoAt : null, lines)), b.cutoff ?? null);
+        await say(r.store_id, r.supplier_id, must ? "order_must_send" : "order_remind", must ? mustSendText(name, b.heldDay!) : (usual => skipped ? skipRemindText(name, day, lines.length ? usual : null) : usual)(remindText(name, b.autoOn && b.canAuto ? b.autoAt : null, lines)), b.cutoff ?? null);
       }
       // C: while Crew is in the middle of this supplier's order the automatic send waits — not claimed, so the next minute looks again
       if (send && lines.length && (await orderLive(r.store_id, r.supplier_id, channelOf(b), b.nextOnly ? null : b.heldDay)).live?.kind === "busy") continue;
