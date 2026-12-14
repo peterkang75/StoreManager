@@ -1676,7 +1676,8 @@ function PastRow({ p, storeId, lang, isAdmin, withSupplier, open, onToggle, tint
   const loc = lang === "ko" ? "ko-KR" : "en-AU";
   if (p.order) {
     const o = p.order;
-    const when = new Date(p.at).toLocaleString(loc, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    // who sent it, beside when (owner, 2026-12-14): the sender's name; unknown = nothing. "Sent automatically" stays on the line below, where it is never cut short
+    const when = `${new Date(p.at).toLocaleString(loc, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}${!o.auto && o.sentByName ? ` · ${o.sentByName}` : ""}`;
     const chk = t.chk[o.check].replace(/^\S+\s/, "");
     const state = o.status === "cancelled" && o.error?.startsWith("Cancelled by supplier: ") ? o.error.replace(": ", " · ") : o.status !== "sent" ? t.st[o.status] : o.invoice ? `${m.invoice} ${o.invoice.number} · ${chk}` : `${t.st[o.channel]} · ${chk}`;
     return (<div>
