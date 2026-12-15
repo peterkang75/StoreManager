@@ -3,6 +3,7 @@
 import { sql } from "drizzle-orm";
 import { db } from "./db";
 import { STORE_DEF, inQuiet } from "@shared/notifyRules";
+import { smsTexts, orderSmsWhy } from "@shared/smsText";
 
 type SmsResult = { ok: true; id?: string } | { ok: false; error: string };
 
@@ -47,10 +48,33 @@ export async function checkSmsKey(): Promise<{ ok: boolean; detail: string }> {
 }
 
 /**
- * Send one text from Crew's number and log it. kind: why (order, alert, onboarding…), ref: e.g. an order id.
+ * Send a text from Crew's number and log it. kind: why (order, alert, onboarding…), ref: e.g. an order id.
  * Never throws; returns ok:false with the reason.
  */
 export async function sendSms(to: string, body: string, kind = "other", ref: string | null = null): Promise<SmsResult> {
+  return kind === "order" ? sendOrderTexts(to, body, ref) : sendOne(to, body, kind, ref);
+}
+
+/**
+ * An order to a supplier (owner, 2026-12-15): never refused for its length or characters — sent in plain characters and, when long,
+ * as several marked texts (shared/smsText). A part that already went for this order is not sent again, so "Send again" after a
+ * half-sent order sends only the rest. The reason given back is for the person at the screen; the provider's words are in sms_log.
+ */
+async function sendOrderTexts(to: string, body: string, ref: string | null): Promise<SmsResult> {
+  const parts = smsTexts(body);
+  const went: string[] = ref ? ((await db.execute(sql`SELECT body FROM sms_log WHERE ref = ${ref} AND kind = 'order' AND direction = 'out' AND status = 'sent'`)) as any).rows.map((r: any) => r.body) : [];
+  const skip = went.every(b => parts.includes(b)) ? went : []; // the order was changed since: what went before is not part of this one
+  let last: SmsResult = { ok: true }, gone = parts.filter(p => skip.includes(p)).length;
+  for (const p of parts) {
+    if (skip.includes(p)) continue;
+    last = await sendOne(to, p, "order", ref);
+    if (!last.ok) return { ok: false, error: orderSmsWhy(last.error, gone, parts.length) };
+    gone++;
+  }
+  return last;
+}
+
+async function sendOne(to: string, body: string, kind: string, ref: string | null): Promise<SmsResult> {
   const phone = auMobile(to);
   const log = async (status: string, error: string | null, id: string | null) => {
     await db.execute(sql`INSERT INTO sms_log (direction, phone, body, kind, ref, status, error, provider_id) VALUES ('out', ${phone ?? to}, ${body}, ${kind}, ${ref}, ${status}, ${error}, ${id})`).catch(e => console.error("sms_log failed", e));

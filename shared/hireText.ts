@@ -27,7 +27,7 @@ export function hireText(w: Welcome, o: { firstName: string; store: string; link
 }
 
 // the GSM 7-bit alphabet a plain text message is written in; one character outside it and the whole text costs double
-const GSM = "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà", GSM2 = "^{}\\[~]|€";
+export const GSM = "@£$¥èéùìòÇ\nØø\rÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ !\"#¤%&'()*+,-./0123456789:;<=>?¡ABCDEFGHIJKLMNOPQRSTUVWXYZÄÖÑÜ§¿abcdefghijklmnopqrstuvwxyzäöñüà", GSM2 = "^{}\\[~]|€";
 /** How many text messages it is billed as: 160 characters in one, 153 in each of several; 70 / 67 with a character outside the plain alphabet. */
 export function smsParts(text: string): number {
   let n = 0, plain = true;
