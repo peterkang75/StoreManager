@@ -64,3 +64,6 @@ export function orderSmsWhy(error: string, gone = 0, of = 1): string {
   if (/Not an Australian mobile/i.test(error)) return "The supplier's order number is not an Australian mobile. Correct it in Settings, then press Send again.";
   return "The text to the supplier did not go. Press Send again. If it still does not go, contact the supplier directly." + some;
 }
+
+/** What may stay in the order-note field: everything but pictures (emoji). The phone's curly quotes and dashes stay — they are made plain when the text is built. */
+export const noEmoji = (text: string) => Array.from(text).filter(c => /\s/.test(c) || smsPlain(c) !== "").join("");

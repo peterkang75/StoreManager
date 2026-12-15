@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { smsPlain, smsTexts, orderSmsWhy, SMS_MAX, SMS_MAX_WIDE } from "./smsText";
+import { noEmoji, smsPlain, smsTexts, orderSmsWhy, SMS_MAX, SMS_MAX_WIDE } from "./smsText";
 import { smsParts } from "./hireText";
 import { orderText } from "./orderText";
 
@@ -32,4 +32,7 @@ assert.ok(long.length > 3 && long.every(p => p.length <= SMS_MAX) && long.join("
 
 assert.ok(!/Guni|nginx|203/.test(orderSmsWhy("Guni 203 (nginx): character limit exceeds")));
 assert.ok(orderSmsWhy("Guni 500", 1, 2).includes("Part 1 of 2 went"));
+// the note field: pictures go, everything a person means stays (curly quotes, other alphabets, line breaks)
+assert.equal(noEmoji("Don’t forget – ginger 🙏👍🏽\n김치 “2” ❤️"), "Don’t forget – ginger \n김치 “2” ");
+assert.equal(noEmoji("plain note, 10am"), "plain note, 10am");
 console.log("smsText ok");
