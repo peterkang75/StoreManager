@@ -8,6 +8,7 @@
 export type LiveRow = {
   id: string; status: string; channel: string; /** the delivery day it is for, '' = none named */ day: string; /** the Sydney day it was made */ made: string;
   /** its order button was pressed at some point: its lines must never change (their order list is matched against them) */ pressed: boolean;
+  /** D: their list shows an order Crew did not send and the owner has not answered yet — until then nothing sends this order, or adds to it */ asked?: boolean;
   /** it stopped with a message (a "placing" order with one is an unclear press, not one in progress) */ error: boolean; /** Crew knows what went into it, in the sheet's units */ hasBasket: boolean;
 };
 export type Live = { kind: "fold"; id: string } | { kind: "busy"; why: string } | { kind: "second"; id: string; day: string; /** the earlier order is not confirmed as placed */ unclear: boolean } | null;
@@ -25,6 +26,7 @@ export function liveFor(rows: LiveRow[], channel: string, day: string, today: st
   const same = rows.filter(o => o.day === day && (day !== "" || o.made === today) && !OVER.includes(o.status));
   const busy = same.find(o => o.status === "sending" || (o.channel === "robot" && (o.status === "working" || (o.status === "placing" && !o.error))));
   if (busy) return { kind: "busy", why: busy.status === "placing" ? "Checking with the supplier" : "Crew is ordering this now" };
+  if (same.some(o => o.asked)) return { kind: "busy", why: CANDIDATE_WAIT };
   const open = same.find(o => o.channel === channel && !o.pressed && o.hasBasket && (channel === "robot" ? ["queued", "failed", "in_cart"].includes(o.status) : ["email", "sms"].includes(channel) && o.status === "failed"));
   if (open) return { kind: "fold", id: open.id };
   return same.length ? { kind: "second", id: (same.find(o => o.status === "sent") ?? same[0]).id, day, unclear: same.every(o => o.status !== "sent") } : null;
@@ -41,7 +43,7 @@ export function combine(was: Amount[], now: Amount[]): Amount[] {
 }
 
 /** While Crew is busy with the supplier's order: the one line under the switched-off button. */
-export const busyText = (why: string) => ({ title: why, text: "You can send this in a moment — the button comes back by itself." });
+export const busyText = (why: string) => ({ title: why, text: why === CANDIDATE_WAIT ? "The button comes back as soon as the owner has answered." : "You can send this in a moment — the button comes back by itself." });
 /** Items in the basket that an earlier order for the same delivery keeps from going by themselves. */
 export const heldBand = (n: number, dayText: string | null, waiting: boolean, autoAt: string | null, /** the earlier order has certainly reached the supplier */ gone = false, /** the supplier has a minimum order */ min = false) => (gone && autoAt ? {
   // the earlier order has reached the supplier and the automatic send is on: these go then as an extra order (owner, 2026-12-18) — unless that order alone is under the supplier's minimum
@@ -74,6 +76,12 @@ export function onListText(c: OnList, supplier: string, owner: boolean): { title
 }
 
 // ── D: their order list shows an order Crew did not place while a Crew order for that supplier is open (owner, 2026-12-10; docs/rooms/order-robot-contract.md) ──
+/** While the question is open, this order is not sent again by anyone or anything (owner, 2026-12-18: "막아") — it could be the same order twice. The reason on every switched-off button, and the server's answer to a press. */
+export const CANDIDATE_WAIT = "Waiting for the owner to check an order on the supplier's list";
+/** The same, for the owner — who is the one to answer. */
+export const CANDIDATE_WAIT_OWNER = "Answer the question above first. Until then this order is not sent again.";
+/** The one notice to the owner when the question first appears. */
+export const candidateNotice = (store: string, supplier: string, no: string) => `[Order] ${store} ${supplier}: their order list shows an order Crew did not send (${no}). This order waits until you answer. Open the Order screen.`;
 /** purchase_orders.site_candidate as the owner's screen gets it (never sent once answered, or to anyone else). name: Crew's name for the code, when it knows one. */
 export type Candidate = { no: string; date: string | null; total: number | null; lines: Array<{ code: string; qty: number; name: string | null }> | null } | null | undefined;
 /** The one question, asked once: is that order this one? Yes = this order is ordered, under their number. No = carry on; that number is not asked about again. */

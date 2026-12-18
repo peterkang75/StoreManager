@@ -301,6 +301,25 @@ assert.equal(await st(cd2), "sent");
 const cd3 = await candOrder("2026-12-30", "working");                                        // Crew is ordering it at this moment: Yes waits, with why
 assert.equal(await said(cd3, true), "Crew is ordering this now"); assert.equal(await st(cd3), "working");
 
+// ── D, the owner's "막아" (2026-12-18): while the question is open nothing sends this order again — a person, Crew's own retry, or the automatic send ──
+await db.execute(sql`UPDATE purchase_orders SET status = 'cancelled' WHERE status NOT IN ('sent', 'cancelled')`);
+const WAIT = "Waiting for the owner to check an order on the supplier's list";
+const h1 = await candOrder("2026-12-31"); await basketSent("s", "p", h1, L({ a: 1 }), "mina"); await old(h1);
+assert.equal(await resolveRobotOrder("s", h1, "retry", null), WAIT);                         // Try again from a screen that is a step behind: the plain reason, nothing queued
+assert.equal(await st(h1), "in_cart");
+assert.deepEqual((await orderLive("s", "p", "robot", "2026-12-31")).live, { kind: "busy", why: WAIT }); // a new send for the same delivery waits too
+await assert.rejects(queueRobotOrder("s", "p", L({ b: 1 }), null, "mina", false, "2026-12-31", { how: "combine", id: h1, stamp: "old" }), (e: any) => e instanceof OrderHeld && e.live.kind === "busy");
+await claimIt(); await autoSend(noSend, "s", B("2026-12-31"), bl({ b: 3 }), "Pearl", today);  // the automatic send: nothing, and it looks again next minute
+assert.equal(await lines(h1), "a:1"); assert.deepEqual(await liveOn("2026-12-31"), [h1]); assert.equal(await claimed(), 0);
+await db.execute(sql`UPDATE purchase_orders SET status = 'queued', next_try_at = now() - interval '1 minute' WHERE id = ${h1}`);
+assert.equal(await claimRobotJob(null), null);                                               // Crew's own next try waits as well
+assert.equal(await resolveRobotOrder("s", h1, "retry", null), WAIT);                         // not a silent "fine" on a waiting order either
+assert.equal(await said(h1, false), true);                                                   // answered No: everything as before
+assert.equal(await resolveRobotOrder("s", h1, "retry", null), true);
+assert.equal((await claimRobotJob(null))?.id, h1);
+const h2 = await candOrder("2027-01-02");                                                   // Cancel never puts an order in twice: it stays
+assert.equal(await resolveRobotOrder("s", h2, "cancel", "not needed"), true); assert.equal(await st(h2), "cancelling");
+
 console.log("oneOrder ok");
 await pool.end();
 })();

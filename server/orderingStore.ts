@@ -16,7 +16,7 @@ import { robotSiteFor, robotSite, robotSiteOf, ROBOT_PLACE } from "@shared/order
 import { utcIso, cleanStop, cleanLeftOut } from "@shared/orderWatch";
 import { askOnList } from "./robotWatch";
 import { createHash } from "crypto";
-import { ON_LIST_CHECKING, liveFor, answerFits, combine, type Live, type LiveRow, type Met, type Was, type Answer } from "@shared/orderLive";
+import { ON_LIST_CHECKING, CANDIDATE_WAIT, candidateNotice, liveFor, answerFits, combine, type Live, type LiveRow, type Met, type Was, type Answer } from "@shared/orderLive";
 import { staffToOrder, orderToStaff, invoiceToStaff, priceToStaff, type UnitConv } from "@shared/orderUnits";
 
 // Ordering stage C-1/2: per store, how much of each product is used a week in
@@ -445,7 +445,7 @@ export async function orderLive(storeId: string, supplierId: string, channel: "r
   const day = channel === "robot" && how?.next_only ? arrivalDay(new Date(), how.cutoff ?? null, (how.order_days ?? []).map(Number)) : deliverOn ?? "";
   const rows: Array<LiveRow & { b: string }> = ((await db.execute(sql`
     SELECT id, status, channel, (((created_at AT TIME ZONE 'UTC') AT TIME ZONE 'Australia/Sydney')::date)::text AS made,
-           (place_pressed_at IS NOT NULL OR press_note IS NOT NULL OR coalesce(site_check->>'state' IN ('found', 'cannot_tell') OR ${CHECKING}, false)) AS pressed, error IS NOT NULL AS error, basket IS NOT NULL AS "hasBasket", md5(coalesce(basket::text, '')) AS b,
+           (place_pressed_at IS NOT NULL OR press_note IS NOT NULL OR coalesce(site_check->>'state' IN ('found', 'cannot_tell') OR ${CHECKING}, false)) AS pressed, error IS NOT NULL AS error, coalesce(status IN ('queued', 'failed', 'in_cart') AND ${ASKED}, false) AS asked, basket IS NOT NULL AS "hasBasket", md5(coalesce(basket::text, '')) AS b,
            -- an open next-delivery order is for whatever the next delivery is now (its arrival day is worked out again when it runs)
            CASE WHEN channel = 'robot' AND expect_day IS NOT NULL AND status IN ('queued', 'failed', 'in_cart') AND place_pressed_at IS NULL AND press_note IS NULL THEN ${day}
                 ELSE coalesce(deliver_on::text, expect_day::text, '') END AS day
@@ -554,6 +554,8 @@ async function staleJobs() {
 const OPEN = sql`('in_cart', 'failed', 'queued', 'placing')`;
 /** their list is being read for this order (shared onListChecking): nothing else may happen to it meanwhile */
 const CHECKING = sql`(site_check->>'state' = 'asked' OR (site_check->>'state' = 'not_found' AND coalesce((site_check->>'reads')::int, 0) < 2))`;
+/** D: their list shows an order Crew did not send, and the owner has not answered: until then this order is not sent again — by a person, by Crew's own retries, or by the automatic send (owner, 2026-12-18) */
+const ASKED = sql`(site_candidate->>'no' IS NOT NULL AND site_candidate->>'answer' IS NULL)`;
 /** Acts on the answers: found = ordered, with their number. Not on the list = one more read five minutes later (a list can lag), then it stays not ordered. No answer in ten minutes = cannot tell. */
 async function settleOnList() {
   await db.execute(sql`UPDATE purchase_orders SET status = 'sent', sent_at = now(), supplier_order_no = coalesce(supplier_order_no, nullif(site_check->>'no', '')), stop_reason = NULL, error = NULL
@@ -570,7 +572,7 @@ export async function claimRobotJob(info: string | null) {
   // orders to fill (queued) and cancelled ones whose items must come back out of the cart (cancelling)
   const [o] = ((await db.execute(sql`
     UPDATE purchase_orders SET status = CASE WHEN status = 'cancelling' THEN 'clearing' ELSE 'working' END, robot_claimed_at = now()
-    WHERE id = (SELECT id FROM purchase_orders WHERE channel = 'robot' AND status IN ('queued', 'cancelling') AND coalesce(next_try_at, created_at) <= now() AND NOT coalesce(${CHECKING}, false)
+    WHERE id = (SELECT id FROM purchase_orders WHERE channel = 'robot' AND status IN ('queued', 'cancelling') AND coalesce(next_try_at, created_at) <= now() AND NOT coalesce(${CHECKING}, false) AND NOT (status = 'queued' AND coalesce(${ASKED}, false))
                 ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED)
     RETURNING id, store_id, supplier_id, robot_site, note, attempts, status, deliver_on::text AS deliver_on, expect_day::text AS expect_day,
               (attempts > 0 OR robot_shot IS NOT NULL OR press_note IS NOT NULL) AS again`)) as any).rows;
@@ -687,6 +689,8 @@ export async function resolveRobotOrder(storeId: string, id: string, action: "pl
     const [o] = ((await db.execute(sql`SELECT status FROM purchase_orders WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot'`)) as any).rows;
     if (o && ["in_cart", "failed", "queued", "placing"].includes(o.status)) { await askOnList(id); return true; }
   }
+  // D: while the owner's question is open, Try again waits — said plainly, whichever screen pressed it
+  if (action === "retry" && ((await db.execute(sql`SELECT 1 FROM purchase_orders WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status IN ('queued', 'failed', 'in_cart') AND ${ASKED}`)) as any).rows.length) return CANDIDATE_WAIT;
   const r: any = await db.execute(
     action === "cleared" ? sql`UPDATE purchase_orders SET status = 'cancelled', robot_note = NULL WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status IN ('cancel_failed', 'cancelling') RETURNING id` : // cancelling: the cart could not be emptied for them (ordering computer silent) and the person did it
     action === "placed" ? sql`SELECT id FROM purchase_orders WHERE false` : // not open any more: answered below (already ordered = fine, otherwise the reason)
@@ -750,7 +754,19 @@ export async function setRobotStaff(storeId: string, supplierId: string, on: boo
  * did not go" / "Ordering computer is offline") — again every hour until sorted only where the owner chose that.
  * Quiet hours and the daily cap are the notification rules' own (server/notify.ts).
  */
+/** D: the question has just appeared — the owner is told once per question (the store's "An order needs your answer" rule; owner only). */
+async function tellCandidates() {
+  const rows: any[] = ((await db.execute(sql`
+    UPDATE purchase_orders o SET site_candidate = o.site_candidate || '{"told":true}'::jsonb
+    WHERE o.channel = 'robot' AND o.status IN ('queued', 'failed', 'in_cart') AND ${ASKED} AND o.site_candidate->>'told' IS NULL
+    RETURNING o.id, o.store_id, o.supplier_id, o.site_candidate->>'no' AS no`)) as any).rows;
+  for (const o of rows) {
+    const [n] = ((await db.execute(sql`SELECT coalesce(nullif(s.short_name, ''), s.name) AS supplier, (SELECT name FROM stores WHERE id = ${o.store_id}) AS store FROM suppliers s WHERE s.id = ${o.supplier_id}`)) as any).rows;
+    await notify(o.store_id, "order_question", { text: candidateNotice(n?.store ?? "", n?.supplier ?? "Supplier", o.no), ref: o.id, link: () => "/admin/ordering" }).catch(e => console.error("candidate notice:", e));
+  }
+}
 export async function alertRobotOrders() {
+  await tellCandidates().catch(e => console.error("candidate notices:", e));
   const rows: any[] = ((await db.execute(sql`
     SELECT o.id, o.status, o.store_id, o.supplier_id, o.last_alert_at, coalesce(nullif(s.short_name, ''), s.name) AS supplier, st.name AS store,
            (SELECT x.cutoff FROM ordering_supplier_settings x WHERE x.store_id = o.store_id AND x.supplier_id = o.supplier_id) AS cutoff
@@ -931,6 +947,7 @@ export async function recentOrders(storeId: string, withPrices = false, limit = 
     const c = o.status === "sent" || o.channel === "robot" ? await compareOrder(o, withPrices && o.status === "sent") : { check: "pending" as OrderCheck, lines: [] };
     out.push({ id: o.id, supplierId: o.supplier_id, supplierName: o.supplier_name, status: o.status, channel: o.channel, toEmail: o.to_email,
       subject: o.subject, error: o.error, stop: o.stop_reason ?? null, onList: o.site_check ? { state: o.site_check.state, reads: o.site_check.reads ?? 0, why: o.site_check.why ?? null } : null,
+      ...(o.channel === "robot" && ["queued", "failed", "in_cart"].includes(o.status) && o.site_candidate?.no && !o.site_candidate.answer ? { asked: true } : {}), // everyone: this order waits for the owner's answer
       // D: an order on their list that Crew did not send — the owner is asked once, while this order is still open and unanswered
       ...(withPrices && o.channel === "robot" && ["queued", "failed", "in_cart"].includes(o.status) && o.site_candidate?.no && !o.site_candidate.answer ? { candidate: await candidateOf(o.supplier_id, o.site_candidate) } : {}), leftOut: o.left_out ?? null, deliveryChange: o.delivery_change ?? null, secondLook: o.second_look ? { state: o.second_look.state, sentence: o.second_look.sentence ?? null } : null, robotNote: o.robot_note, robotShot: o.robot_shot, note: o.note,
       supplierOrderNo: o.supplier_order_no ?? null, supplierDelivery: o.supplier_delivery ?? null, deliverOn: o.deliver_on ?? null, placedShot: o.placed_shot ?? null,

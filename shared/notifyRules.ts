@@ -49,6 +49,8 @@ export const KINDS: Kind[] = [
     who: ["owner", "senders", "managers"], how: ["app", "push", "sms"], after: [0, 15, 60], again: true, def: { on: true, who: ["owner"], how: "push", after: 0, again: false } },
   { key: "order_sent", group: "Ordering", title: "Order sent", desc: "An order went to the supplier, with anything left out.", live: true, every: "each order",
     who: EVERYONE, how: ANY, after: [15, 60], again: false, def: { on: false, who: ["senders"], how: "whatsapp", after: null, again: false } },
+  // D: their order list shows an order Crew did not send — only the owner can answer, so only the owner is told (never staff, never the group)
+  live("order_question", "Ordering", "An order needs your answer", "The supplier's order list shows an order Crew did not send. The order waits until you say whether it is that one.", ["owner"], ["owner"], { urgent: true, every: "each question" }),
   // routine news, so no text instead of a phone notification: who skipped a delivery's standing order, or put it back
   live("order_skipped", "Ordering", "A delivery was skipped", "Someone skipped a delivery day's standing order, or put it back.", EVERYONE, ["senders", "owner"], { noText: true, every: "each time" }),
 
