@@ -73,6 +73,16 @@ export function onListText(c: OnList, supplier: string, owner: boolean): { title
   return null;
 }
 
+// ── D: their order list shows an order Crew did not place while a Crew order for that supplier is open (owner, 2026-12-10; docs/rooms/order-robot-contract.md) ──
+/** purchase_orders.site_candidate as the owner's screen gets it (never sent once answered, or to anyone else). name: Crew's name for the code, when it knows one. */
+export type Candidate = { no: string; date: string | null; total: number | null; lines: Array<{ code: string; qty: number; name: string | null }> | null } | null | undefined;
+/** The one question, asked once: is that order this one? Yes = this order is ordered, under their number. No = carry on; that number is not asked about again. */
+export function candidateText(c: NonNullable<Candidate>, supplier: string, dayText: string | null): { title: string; text: string; lines: string[] } {
+  return { title: "Is this the order?",
+    text: `${supplier} shows an order Crew did not send: ${c.no}${dayText ? `, ${dayText}` : ""}${c.total != null ? `, $${c.total.toFixed(2)}` : ""}. Is it this order?`,
+    lines: (c.lines ?? []).map(l => `${l.qty} × ${l.name ?? l.code}`) };
+}
+
 // ── B: the cause is outside Crew (the supplier's site is not answering): Crew keeps trying by itself and says until when; after that one thing is left — contact the supplier ──
 /** The order's stop as the screen needs it. until: the last moment Crew tries (30 minutes before the supplier's cut-off). noCutoff: no cut-off is set, two hours were used. gaveUp: that moment has passed. */
 export type Outside = { outside?: boolean; until?: string; noCutoff?: boolean; gaveUp?: boolean } | null | undefined;

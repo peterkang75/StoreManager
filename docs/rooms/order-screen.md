@@ -621,6 +621,8 @@
 
 99. **자동 전송은 "이미 간 앞 주문" 뒤에 담긴 것을 추가 주문으로 스스로 보낸다 (12-18, 사장님 "추가주문으로 자동전송해").** 조건: `liveFor` = second 이고 unclear 가 아님(같은 배송의 주문 중 sent 가 있음). 내용은 "Send as an extra order"와 같다 — 바구니 그대로 새 주문 한 건(겹치는 물품도 바구니 수량대로). 보내지 않는 경우(사람이 고름, 띠+알림 1회): 갔는지 불확실할 때(절대 추측하지 않음), 추가 주문만의 금액이 공급처 최소 주문에 확실히 닿지 않을 때(`minOrderCheck` 가 met 이 아님 — 가격 없는 줄 포함). 결과 알림은 auto_note 의 `extra: …`(shared `extraNote`)로 추가 주문임과 내용을 말한다. 고정 주문은 배송일당 한 번만 채워지므로(fill 표시) 간 주문의 양이 다시 담겨 나가지는 않는다. 화면 띠: 자동 전송이 켜져 있으면 "N items go at 8:00 pm … as an extra order"(최소 주문이 있으면 "— if it reaches the supplier's minimum order").
 
+100. **공급처 주문 목록에 Crew가 넣지 않은 주문이 보이면 사장님께 한 번만 묻는다 (D, 12-18).** 주문 컴퓨터가 열린 주문(`queued`·`failed`·`in_cart`)의 `site_candidate`에 적어 둔 것을, 답이 없는 동안 사장님 화면에만 내보낸다(`recentOrders` → `candidate`, 서버가 ADMIN에게만). 답은 그 번호에 대한 것(`candidateNo`): Yes(`candidate_yes`) = 이 주문이 `sent` + `supplier_order_no` = 그 번호, No(`candidate_no`) = `site_candidate.answer = "no"`로 그 번호는 다시 묻지 않음. 같은 답을 또 누르면 통과, 반대 답은 이유와 함께 거절("This was already answered: it is not this order" / "This order has already been placed"), 번호가 바뀌었으면 "This question is no longer open". 주문 처리 중에는 Yes가 "Crew is ordering this now"로 기다린다. 질문 문구는 `candidateText`(shared/orderLive.ts). 질문이 떠 있는 동안 다른 버튼은 막지 않는다(미결 — 사장님 결정 필요).
+
 ## 진행 중 · 미결
 - Yangzi 문자 번호 임시 변경은 끝남 (12-03 저녁): 사장님 시험 두 번(6:09, 6:22) 뒤 원래 번호(끝 373)로 되돌렸고, 시험 주문은 사본(`data/deleted-test-orders-2026-12-03*.json`)을 뜬 뒤 지움. 지금 Sushi 최근 주문은 Nippon 537641 하나.
 - **거래처 답장이 갈 곳** — 사장님 결정 대기. 지금은 보내는 메일함으로 감(Reply-To 설정 안 함). 문자 답장은 Crew가 못 읽음.

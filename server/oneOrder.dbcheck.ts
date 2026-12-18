@@ -282,6 +282,25 @@ for (const price of [10, null]) { await claimIt(); await autoSend(noSend, "s", p
 await autoSend(noSend, "s", priced(40), bl({ b: 3 }), "Pearl", today);                       // 3 × $40 reaches $100: it goes
 assert.equal((await liveOn("2026-12-27")).length, 2);
 
+// ── D: their list shows an order Crew did not send — the owner answers once, for that order number only ──
+const candOrder = async (day: string, status = "in_cart") => { const id = (await queueRobotOrder("s", "p", L({ a: 1 }), null, "mina", false, day)).id as string;
+  await db.execute(sql`UPDATE purchase_orders SET status = ${status}, site_candidate = '{"no":"SO-9","date":"2026-12-28","total":212.5,"lines":[{"code":"TUN","qty":2}],"seenAt":"2026-12-18T06:00:00Z"}'::jsonb WHERE id = ${id}`); return id; };
+const said = (id: string, yes: boolean, no = "SO-9") => resolveRobotOrder("s", id, yes ? "candidate_yes" : "candidate_no", null, undefined, no);
+const cd1 = await candOrder("2026-12-28");
+assert.equal(await said(cd1, true, "SO-8"), "This question is no longer open");                 // an answer to another order's number is not carried out
+assert.equal(await said(cd1, false), true); assert.equal(await said(cd1, false), true);          // No, twice: fine — the order carries on as it was
+assert.equal(await st(cd1), "in_cart");
+assert.equal(await said(cd1, true), "This was already answered: it is not this order");        // the other answer afterwards (a second phone): refused, with why
+assert.equal(await st(cd1), "in_cart");
+const cd2 = await candOrder("2026-12-29", "failed");
+assert.deepEqual(await Promise.all([said(cd2, true), said(cd2, true)]), [true, true]);           // Yes on two phones at once: one order, ordered once
+assert.deepEqual((await q(sql`SELECT status, supplier_order_no AS no FROM purchase_orders WHERE id = ${cd2}`))[0], { status: "sent", no: "SO-9" });
+assert.equal(await said(cd2, true), true);                                                     // again later: still fine
+assert.equal(await said(cd2, false), "This order has already been placed");                    // No after Yes: nothing is undone
+assert.equal(await st(cd2), "sent");
+const cd3 = await candOrder("2026-12-30", "working");                                        // Crew is ordering it at this moment: Yes waits, with why
+assert.equal(await said(cd3, true), "Crew is ordering this now"); assert.equal(await st(cd3), "working");
+
 console.log("oneOrder ok");
 await pool.end();
 })();

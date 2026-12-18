@@ -664,7 +664,24 @@ export async function setDeliveryDay(storeId: string, id: string, day: string, b
 
 /** A person closes a robot order: placed it on the site, hand it back to the robot, or cancel (with why). */
 /** deliverOn, on a retry only ("Send again" on the waiting screen): a day = that day, null = no day, undefined = as it was. Same order record either way. */
-export async function resolveRobotOrder(storeId: string, id: string, action: "placed" | "placed_sure" | "placed_phone" | "retry" | "cancel" | "cleared", reason: string | null, deliverOn?: string | null) {
+export async function resolveRobotOrder(storeId: string, id: string, action: "placed" | "placed_sure" | "placed_phone" | "retry" | "cancel" | "cleared" | "candidate_yes" | "candidate_no", reason: string | null, deliverOn?: string | null, /** D: their order number the owner was shown — an answer is for that order only */ candidateNo?: string) {
+  // D: their list shows an order Crew did not send, and the owner answers once. Yes = this order is that one: ordered, under their number. No = it is not; that number is not asked about again, and the order carries on.
+  if (action === "candidate_yes" || action === "candidate_no") {
+    const yes = action === "candidate_yes", no = candidateNo ?? "";
+    const done = ((await db.execute(yes
+      ? sql`UPDATE purchase_orders SET status = 'sent', sent_at = now(), supplier_order_no = site_candidate->>'no', stop_reason = NULL, error = NULL
+            WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status IN ('queued', 'failed', 'in_cart') AND site_candidate->>'no' = ${no} AND site_candidate->>'answer' IS NULL AND NOT coalesce(${CHECKING}, false) RETURNING id`
+      : sql`UPDATE purchase_orders SET site_candidate = site_candidate || '{"answer":"no"}'::jsonb
+            WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot' AND status IN ('queued', 'failed', 'in_cart', 'working') AND site_candidate->>'no' = ${no} RETURNING id`)) as any).rows.length > 0;
+    if (done) return true;
+    // the same answer again (a second tap, a second phone): fine. The other answer after the first, or a question that is no longer open: the plain reason
+    const [o] = ((await db.execute(sql`SELECT status, supplier_order_no, site_candidate->>'no' AS no, site_candidate->>'answer' AS answer FROM purchase_orders WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot'`)) as any).rows;
+    if (yes && o?.status === "sent" && o.supplier_order_no === no) return true;
+    if (o?.status === "sent") return WHY_NOT.sent;
+    if (o && o.no === no && o.answer === "no") return "This was already answered: it is not this order";
+    if (o && o.no !== no) return "This question is no longer open";
+    return WHY_NOT[o?.status ?? ""] ?? (((await db.execute(sql`SELECT 1 FROM purchase_orders WHERE id = ${id} AND ${CHECKING}`)) as any).rows.length ? ON_LIST_CHECKING : "This order can't be changed now");
+  }
   // E: "Ordered on site" does not record anything by itself — their order list is read, and the order becomes ordered when it shows there (settleOnList)
   if (action === "placed") {
     const [o] = ((await db.execute(sql`SELECT status FROM purchase_orders WHERE id = ${id} AND store_id = ${storeId} AND channel = 'robot'`)) as any).rows;
@@ -884,11 +901,17 @@ async function compareOrder(o: any, withPrices: boolean) {
   return { check: (differs ? "diff" : "match") as OrderCheck, lines: out };
 }
 
+/** The candidate for the owner's screen: their codes with Crew's names where it knows them. */
+async function candidateOf(supplierId: string, c: any) {
+  const lines: Array<{ code: string; qty: number }> | null = Array.isArray(c.lines) ? c.lines : null;
+  const names = new Map<string, string>(lines?.length ? ((await db.execute(sql`SELECT trim(sku) AS sku, coalesce(nullif(nickname, ''), name) AS name FROM supplier_products WHERE supplier_id = ${supplierId} AND sku IS NOT NULL`)) as any).rows.map((r: any) => [r.sku, r.name]) : []);
+  return { no: String(c.no), date: typeof c.date === "string" ? c.date : null, total: c.total == null ? null : Number(c.total), lines: lines?.map(l => ({ code: String(l.code), qty: Number(l.qty), name: names.get(String(l.code).trim()) ?? null })) ?? null };
+}
 export async function recentOrders(storeId: string, withPrices = false, limit = 20) {
   await autoMatch(storeId);
   await staleJobs(); // a job nobody finished gets its buttons back here too — not only when the ordering computer next asks for work
   const orders: any[] = ((await db.execute(sql`
-    SELECT o.id, o.supplier_id, s.name AS supplier_name, o.status, o.channel, o.to_email, o.subject, o.error, o.stop_reason, o.site_check, o.left_out, o.delivery_change, o.second_look, o.sent_at, o.created_at, o.robot_shot, o.note, o.robot_note,
+    SELECT o.id, o.supplier_id, s.name AS supplier_name, o.status, o.channel, o.to_email, o.subject, o.error, o.stop_reason, o.site_check, o.site_candidate, o.left_out, o.delivery_change, o.second_look, o.sent_at, o.created_at, o.robot_shot, o.note, o.robot_note,
            o.supplier_order_no, o.supplier_delivery, o.supplier_total, o.placed_shot, o.deliver_on::text AS deliver_on, o.auto,
            est.crew_estimate, est.by_weight, o.place_pressed_at,
            o.invoice_id, o.match_mode, i.invoice_number, i.invoice_date, i.amount AS invoice_amount,
@@ -907,7 +930,9 @@ export async function recentOrders(storeId: string, withPrices = false, limit = 
   for (const o of orders) {
     const c = o.status === "sent" || o.channel === "robot" ? await compareOrder(o, withPrices && o.status === "sent") : { check: "pending" as OrderCheck, lines: [] };
     out.push({ id: o.id, supplierId: o.supplier_id, supplierName: o.supplier_name, status: o.status, channel: o.channel, toEmail: o.to_email,
-      subject: o.subject, error: o.error, stop: o.stop_reason ?? null, onList: o.site_check ? { state: o.site_check.state, reads: o.site_check.reads ?? 0, why: o.site_check.why ?? null } : null, leftOut: o.left_out ?? null, deliveryChange: o.delivery_change ?? null, secondLook: o.second_look ? { state: o.second_look.state, sentence: o.second_look.sentence ?? null } : null, robotNote: o.robot_note, robotShot: o.robot_shot, note: o.note,
+      subject: o.subject, error: o.error, stop: o.stop_reason ?? null, onList: o.site_check ? { state: o.site_check.state, reads: o.site_check.reads ?? 0, why: o.site_check.why ?? null } : null,
+      // D: an order on their list that Crew did not send — the owner is asked once, while this order is still open and unanswered
+      ...(withPrices && o.channel === "robot" && ["queued", "failed", "in_cart"].includes(o.status) && o.site_candidate?.no && !o.site_candidate.answer ? { candidate: await candidateOf(o.supplier_id, o.site_candidate) } : {}), leftOut: o.left_out ?? null, deliveryChange: o.delivery_change ?? null, secondLook: o.second_look ? { state: o.second_look.state, sentence: o.second_look.sentence ?? null } : null, robotNote: o.robot_note, robotShot: o.robot_shot, note: o.note,
       supplierOrderNo: o.supplier_order_no ?? null, supplierDelivery: o.supplier_delivery ?? null, deliverOn: o.deliver_on ?? null, placedShot: o.placed_shot ?? null,
       // what the supplier's site charged against Crew's own sum (order lines × latest invoice price) — prices are the owner's business
       ...(withPrices ? { supplierTotal: o.supplier_total == null ? null : Number(o.supplier_total), crewEstimate: o.crew_estimate == null ? null : Number(o.crew_estimate) } : {}),

@@ -1,6 +1,6 @@
 // npx tsx shared/orderLive.check.ts
 import assert from "node:assert/strict";
-import { liveFor, answerFits, combine, busyText, heldBand, heldText, type LiveRow } from "./orderLive";
+import { liveFor, answerFits, combine, busyText, heldBand, heldText, type LiveRow, candidateText } from "./orderLive";
 
 const o = (x: Partial<LiveRow>): LiveRow => ({ id: "a", status: "failed", channel: "robot", day: "2026-12-11", made: "2026-12-10", pressed: false, error: true, hasBasket: true, ...x });
 const T = "2026-12-10", D = "2026-12-11";
@@ -50,4 +50,9 @@ assert.equal(heldBand(1, null, false, "8:00 pm", true).text, "An order for today
 assert.equal(heldBand(2, "Fri 11 Dec", false, null, true).title, "2 items not sent"); // no automatic send: a person chooses, as before
 assert.equal(heldBand(1, null, true, null).text, "An order for today is already waiting. This waits here until someone chooses.");
 assert.equal(heldText("Pearl", 3, "Fri 11 Dec", false), "[Order] Pearl: 3 items were NOT sent — an order for Fri 11 Dec has already gone. Open the Order screen and choose what to do.");
+// D: the one question about an order on their list that Crew did not send
+const cand = candidateText({ no: "SO-881", date: "2026-12-19", total: 212.5, lines: [{ code: "SAL", qty: 3, name: "Salmon whole" }, { code: "ZZ9", qty: 1, name: null }] }, "Pearl Seafoods", "Sat 19 Dec");
+assert.deepEqual(cand, { title: "Is this the order?", text: "Pearl Seafoods shows an order Crew did not send: SO-881, Sat 19 Dec, $212.50. Is it this order?", lines: ["3 × Salmon whole", "1 × ZZ9"] });
+assert.equal(candidateText({ no: "77", date: null, total: null, lines: null }, "Pearl", null).text, "Pearl shows an order Crew did not send: 77. Is it this order?");
+assert.doesNotMatch(cand.text, /robot/i);
 console.log("orderLive ok");
