@@ -134,6 +134,8 @@ export async function listProducts(opts: { supplierId?: string; q?: string; incl
            (SELECT count(*)::int FROM product_prices x WHERE x.product_id = p.id) AS buy_count,
            (SELECT coalesce(array_agg(DISTINCT x.store_id), '{}') FROM product_prices x WHERE x.product_id = p.id AND x.store_id IS NOT NULL) AS store_ids,
            (SELECT round(avg(x.qty)::numeric, 2) FROM product_prices x WHERE x.product_id = p.id AND x.qty IS NOT NULL) AS avg_qty,
+           -- the store's "+" (ordering_pins), as the order screen reads it
+           (SELECT ((pin.pinned_at AT TIME ZONE 'UTC') AT TIME ZONE 'Australia/Sydney')::date::text FROM ordering_pins pin WHERE pin.product_id = p.id AND pin.store_id = ${opts.storeId ?? null}) AS pinned_on,
            -- last day it was ordered (invoice, or an order sent from Crew), any store: same idea as orderingStore's last_ordered
            greatest((SELECT max(x.price_date)::date FROM product_prices x WHERE x.product_id = p.id),
                     (SELECT max(((coalesce(po.sent_at, po.created_at) AT TIME ZONE 'UTC') AT TIME ZONE 'Australia/Sydney')::date)
@@ -165,7 +167,7 @@ export async function listProducts(opts: { supplierId?: string; q?: string; incl
       lastPrice, lastNote: r.last_source === "manual" ? null : r.last_note, lastDate: r.last_date,
       prevPrice: r.prev_price == null ? null : Number(r.prev_price),
       perUnitPrice: lastPrice != null && pack ? Math.round((lastPrice / pack.qty) * 10000) / 10000 : null,
-      lastOrdered: r.last_ordered as string | null, supplierLatest: r.supplier_latest as string | null,
+      lastOrdered: r.last_ordered as string | null, pinnedOn: r.pinned_on as string | null, supplierLatest: r.supplier_latest as string | null,
       buyCount: r.buy_count, storeIds: (r.store_ids ?? []) as string[], avgQty: r.avg_qty == null ? null : Number(r.avg_qty),
     };
   });

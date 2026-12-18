@@ -20,6 +20,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { useToast } from "@/hooks/use-toast";
+import { useAuth } from "@/contexts/AuthContext";
 import { ToastAction } from "@/components/ui/toast";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -31,7 +32,7 @@ type ProductRow = {
   id: string; supplierId: string; supplierName: string; supplierShort: string; name: string; nickname: string | null; photoUrl: string | null;
   conv: { staffUnit: string | null; staffPer: number | null; orderUnit: string | null; weighed: boolean; unitKg: number | null }; brand: string | null; sku: string | null;
   unit: string | null; kind: "goods" | "fee"; hidden: boolean; source: "invoice" | "manual";
-  lastPrice: number | null; lastNote: string | null; lastDate: string | null; prevPrice: number | null; buyCount: number; avgQty: number | null; storeIds: string[]; lastOrdered: string | null; supplierLatest: string | null;
+  lastPrice: number | null; lastNote: string | null; lastDate: string | null; prevPrice: number | null; buyCount: number; avgQty: number | null; storeIds: string[]; lastOrdered: string | null; pinnedOn: string | null; supplierLatest: string | null;
   groupId: string | null; groupName: string | null; pack: Pack | null; packAuto: boolean; perUnitPrice: number | null;
 };
 type Group = { id: string; name: string; items: ProductRow[] };
@@ -165,18 +166,32 @@ export function AdminProducts() {
   const products = (supplierId === "all" ? storeProducts : storeProducts.filter(p => p.supplierId === supplierId))
     .slice().sort((a, b) => (b.lastDate ?? "").localeCompare(a.lastDate ?? "")); // newest purchase first, never-bought last
   // same rule as the order page (onOrderList): ordered within a month of ITS SUPPLIER's latest order, dates across both stores
-  const isActive = (p: ProductRow) => onOrderList({ lastOrdered: p.lastOrdered, pinnedOn: null }, { supplierLatest: p.supplierLatest ?? "", today: "", typed: false });
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Australia/Sydney" });
+  const isActive = (p: ProductRow) => onOrderList({ lastOrdered: p.lastOrdered, pinnedOn: p.pinnedOn }, { supplierLatest: p.supplierLatest ?? "", today, typed: false });
   const active = products.filter(isActive), idle = products.filter(p => !isActive(p));
   const idleOpen = showIdle || !!q.trim(); // a search hit must not hide in the folded part
   const { data: suppliers = [] } = useQuery<Supplier[]>({ queryKey: ["/api/suppliers"] });
   const filtersOff = !q.trim() && supplierId === "all" && !includeHidden;
   const storeName = productStores.find(s => s.id === storeId)?.name ?? "";
 
+  // the order screen's "+" (same call, PUT /api/ordering/:storeId/pin): back on the order list for a month, on both pages.
+  // Shown to whoever that route lets through: the owner, or someone working at this store.
+  const { user } = useAuth();
+  const { toast } = useToast();
+  const canPin = !!storeId && (user?.role === "ADMIN" || (user?.allowedStoreIds ?? []).includes(storeId));
+  const pin = async (p: ProductRow) => {
+    try {
+      await apiRequest("PUT", `/api/ordering/${storeId}/pin`, { productId: p.id });
+      await invalidateProducts(); queryClient.invalidateQueries({ predicate: k => String(k.queryKey[0]).startsWith("/api/ordering") });
+    } catch (e) { fail(toast, "Could not put it back on the order list")(e); }
+  };
+  const side = canPin ? "md:pr-[52px]" : ""; // keeps the columns in line with the rows that carry a "+"
   const row = (p: ProductRow, dim = false) => {
     const per = perLabel(p.lastPrice, p.pack), chg = moved(p.lastPrice, p.prevPrice);
     return (
-      <button key={p.id} type="button" onClick={() => setOpen(p)} data-testid={`row-product-${p.id}`}
-        className={`flex w-full items-center gap-3 border-b border-[#eeeeee] py-[11px] text-left ${dim || p.hidden ? "opacity-55" : ""}`}>
+      <div key={p.id} className={`flex items-center gap-3 border-b border-[#eeeeee] ${dim && canPin ? "" : side}`}>
+      <button type="button" onClick={() => setOpen(p)} data-testid={`row-product-${p.id}`}
+        className={`flex min-w-0 flex-1 items-center gap-3 py-[11px] text-left ${dim || p.hidden ? "opacity-55" : ""}`}>
         <span className="flex min-w-0 flex-1 items-center gap-3">
           <Pic url={p.photoUrl} />
           <span className="min-w-0 flex-1">
@@ -193,6 +208,9 @@ export function AdminProducts() {
           {(chg || per) && <span className="mt-0.5 flex items-center justify-end gap-1 text-[13px] text-[#6a6a6a]"><Change last={p.lastPrice} prev={p.prevPrice} />{chg && per && <span>·</span>}{per && <span>{per}</span>}</span>}
         </span>
       </button>
+      {dim && canPin && <button type="button" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#dddddd] bg-white text-[#222222]" aria-label={`Put ${shownName(p)} back on the order list`} title="Put back on the order list"
+        onClick={() => pin(p)} data-testid={`button-pin-${p.id}`}><Plus className="h-4 w-4" /></button>}
+      </div>
     );
   };
 
@@ -252,7 +270,7 @@ export function AdminProducts() {
           {isLoading ? <p className="py-10 text-center text-[14px] text-[#6a6a6a]"><Loader2 className="mr-2 inline h-4 w-4 animate-spin" />Loading…</p>
             : products.length === 0 ? <p className="py-10 text-center text-[14px] text-[#6a6a6a]">No products match.</p>
             : <>
-              <div className="mb-0.5 mt-[18px] flex items-center gap-3 text-[13px] text-[#6a6a6a]">
+              <div className={`mb-0.5 mt-[18px] flex items-center gap-3 text-[13px] text-[#6a6a6a] ${side}`}>
                 <span className="flex-1">Ordered this month · {active.length}</span>
                 <span className="hidden flex-1 lg:block">Supplier's name</span>
                 <span className="hidden w-28 md:block">Last bought</span>
