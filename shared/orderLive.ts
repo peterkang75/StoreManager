@@ -51,6 +51,20 @@ export const heldBand = (n: number, dayText: string | null, waiting: boolean, au
 export const heldText = (supplier: string, n: number, dayText: string | null, waiting: boolean) =>
   `[Order] ${supplier}: ${n} item${n === 1 ? "" : "s"} ${n === 1 ? "was" : "were"} NOT sent — an order${dayText ? ` for ${dayText}` : " for today"} ${waiting ? "is already waiting" : "has already gone"}. Open the Order screen and choose what to do.`;
 
+// ── E: "Ordered on site" becomes ordered only when the supplier's order list shows it (owner, 2026-12-10; docs/rooms/order-robot-contract.md) ──
+/** purchase_orders.site_check as the screen needs it. */
+export type OnList = { state: "asked" | "found" | "not_found" | "cannot_tell"; reads?: number; why?: string } | null | undefined;
+/** Their list is being read (a list that does not show it is read once more, five minutes later): the order's buttons are off until the answer. */
+export const onListChecking = (c: OnList) => c?.state === "asked" || (c?.state === "not_found" && (c.reads ?? 0) < 2);
+export const ON_LIST_CHECKING = "Checking the supplier's order list";
+/** The answer when it is not "found": what the person reads, with the one next step. owner: this person may press "Mark as ordered". */
+export function onListText(c: OnList, supplier: string, owner: boolean): { title: string; text: string } | null {
+  if (!c || onListChecking(c)) return null;
+  if (c.state === "not_found") return { title: "Not on their order list", text: `${supplier} does not show this order on their order list, so it is not marked as ordered. Tap Try again and Crew orders it — or Cancel if it is not needed.` };
+  if (c.state === "cannot_tell") return { title: "Crew can't check their order list", text: `${(c.why ?? "Their order list could not be read").replace(/\.$/, "")}. ${owner ? "Look on the supplier's site yourself: if the order is there, tap Mark as ordered." : "The owner confirms this one."}` };
+  return null;
+}
+
 // ── B: the cause is outside Crew (the supplier's site is not answering): Crew keeps trying by itself and says until when; after that one thing is left — contact the supplier ──
 /** The order's stop as the screen needs it. until: the last moment Crew tries (30 minutes before the supplier's cut-off). noCutoff: no cut-off is set, two hours were used. gaveUp: that moment has passed. */
 export type Outside = { outside?: boolean; until?: string; noCutoff?: boolean; gaveUp?: boolean } | null | undefined;

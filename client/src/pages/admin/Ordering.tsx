@@ -20,7 +20,7 @@ import type { Store } from "@shared/schema";
 import { formatPack, unitPriceLabel, type Pack } from "@shared/packSize";
 import { contactHref, dayLabel, orderNote } from "@shared/orderText";
 import { noEmoji } from "@shared/smsText";
-import { busyText, heldBand, retryingItself, gaveUpOutside, outsideText, type Met, type Answer, type Outside } from "@shared/orderLive";
+import { busyText, heldBand, onListChecking, onListText, ON_LIST_CHECKING, retryingItself, gaveUpOutside, outsideText, type Met, type Answer, type OnList, type Outside } from "@shared/orderLive";
 import { sendDayFor, sydney } from "@shared/orderAuto";
 import { arrivalDay, clockLabel, deliveryChoices, minOrderCheck, onOrderList, pickNote, suggestQty, muchMore, cheaperMate, type MinOrder } from "@shared/orderQty";
 
@@ -32,7 +32,7 @@ type Item = {
 export type SupplierBlock = { /** the standing order is used with this supplier (off = no section, nothing filled) */ standingOn?: boolean; /** the standing order is switched off for a while: nothing is filled (the amounts stay); who did it, when */ standingPaused?: boolean; standingPausedBy?: string | null; standingPausedAt?: string | null; /** delivery days whose standing order is skipped (today on) */ standingSkips?: Array<{ day: string; by: string | null; at: string }>; /** send ahead: baskets held for later delivery days, and the delivery day of a held basket that is now the current one */ laterDays?: Array<{ day: string; items: number; sendOn: string }>; heldDay?: string | null; /** items are in the basket while an order for the same delivery exists (fold = still waiting, second = gone): they go only when a person chooses */ waits?: { kind: "fold" | "second"; day: string } | null; supplierId: string; supplierName: string; shortName?: string | null; about?: string | null; prevFromCrew?: boolean; lastCrewOrder?: string | null; /** an order to this supplier has gone today: the time, "HH:MM" */ orderedToday?: string | null; orderEmail: string | null; coverWeeks: number; gapDays: number; coverAuto: boolean; orderDays: number[]; placeDays: number[]; orderMethod: string | null; orderTarget: string | null; orderLogin: string | null; hasPassword: boolean; minOrder: number | null; freightBelow: number | null; freightFee: number | null; accountNo: string | null; whatsappLink: string | null; robot: boolean; robotTest: boolean; autoPlace: boolean; robotStaff: boolean; nextOnly?: boolean; cutoff?: string | null; /** basket stage 2: reminder / automatic send (Sydney "HH:MM"), whether Crew itself can send this supplier's order, and whether a placed order can be cancelled */ remindAt?: string | null; autoAt?: string | null; autoOn?: boolean; noCancel?: boolean; canAuto?: boolean; prevOrderDate: string | null; items: Item[] };
 type Check = "pending" | "match" | "diff" | "no_items" | "unmatched";
 type CheckLine = { name: string; nick?: string | null; unit: string | null; ordered: number; received: number | null; flags: string[]; price?: number | null; prev?: number | null; productId?: string; fill?: number | null };
-export type SentOrder = { byWeight?: boolean; placedAt?: string | null; deliverOn?: string | null; stop?: OrderStop | null; /** the owner recorded that the supplier moved the delivery day; was = the day their site gave */ deliveryChange?: { was: string | null; by: string; at: string } | null; id: string; supplierId: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "placing" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot" | "sms"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null; supplierOrderNo: string | null; supplierDelivery: string | null; supplierTotal?: number | null; crewEstimate?: number | null; placedShot: string | null;
+export type SentOrder = { byWeight?: boolean; placedAt?: string | null; deliverOn?: string | null; stop?: OrderStop | null; /** "Ordered on site" was pressed: what the supplier's order list answered (E) */ onList?: OnList; /** the owner recorded that the supplier moved the delivery day; was = the day their site gave */ deliveryChange?: { was: string | null; by: string; at: string } | null; id: string; supplierId: string; supplierName: string; status: "sent" | "failed" | "sending" | "queued" | "working" | "placing" | "in_cart" | "cancelled" | "cancelling" | "clearing" | "cancel_failed"; robotNote: string | null; channel: "email" | "manual" | "robot" | "sms"; toEmail: string | null; error: string | null; robotShot: string | null; note: string | null; supplierOrderNo: string | null; supplierDelivery: string | null; supplierTotal?: number | null; crewEstimate?: number | null; placedShot: string | null;
   sentAt: string | null; createdAt: string; sentByName: string | null; /** sent automatically at the set time */ auto?: boolean; check: Check; lines: CheckLine[];
   invoice: { id: string; number: string; date: string; amount?: number; mode: "auto" | "manual" } | null };
 export type Sheet = { season: "TERM" | "HOLIDAY"; weekStart: string; today: string; orderName: string | null; suppliers: SupplierBlock[]; robotSeenAt: string | null; perms: { canOrder: boolean; canSetUsage: boolean; canSend?: boolean }; /** who sends at this store, by name; null while everyone may */ senders?: string[] | null };
@@ -100,7 +100,7 @@ const T = {
     robotHelp: "아직 주문된 것이 아닙니다 — 공급처 장바구니까지만 담습니다. 담긴 뒤 사이트에서 장바구니를 확인하고 주문 버튼을 누른 다음, 여기서 '주문 완료'를 눌러 주세요.",
     flagMore: (n: number, u: string) => `지난번(${n} ${u})보다 훨씬 많음`,
     flagCheaper: (name: string, sup: string, per: string) => `같은 묶음에 더 싼 것: ${name} (${sup}) ${per}`, siteDone: "사이트에서 주문했어요", siteHelp: "공급처 사이트에서 직접 주문한 뒤 버튼을 눌러 기록하세요.",
-    cartShot: "장바구니 화면", placed: "사이트에서 주문 완료했어요", placedAsk: "공급처 사이트에서 이 주문을 정말 넣었나요? 주문 완료로 기록됩니다.", placedOk: "주문 완료로 기록했습니다", noteLbl: "메모",
+    cartShot: "장바구니 화면", placed: "사이트에서 주문 완료했어요", placedAsk: "공급처 사이트에서 이 주문을 넣었나요? Crew가 공급처 주문 목록을 확인해서, 목록에 보이면 주문 완료로 기록합니다.", placedOk: "공급처 주문 목록을 확인하고 있습니다", noteLbl: "메모",
     needTitle: (n: number) => `조치 필요 — 아직 주문 안 된 것 ${n}건`, needHelp: "해결될 때까지 이 띠가 남습니다.", retry: "다시 시도", cancelBtn: "취소", cancelAsk: "왜 취소하나요? (꼭 적어 주세요)", openSite: "공급처 사이트 열기", robotDown: "이 주문이 처리되지 않고 있습니다 — 직접 주문하세요.",
     autoPlace: "자동 주문 (로봇이 공급처 주문 버튼까지 누름)", autoPlaceHelp: "켜면 Crew에서 주문하면 로봇이 공급처 주문 버튼까지 누릅니다. 이 공급처 대본이 여러 번 문제없이 담은 뒤에 켜세요.",
     robotStaff: "직원에게 로봇 버튼 열기", robotStaffHelp: "꺼져 있으면 로봇 버튼은 사장님에게만 보입니다. 이 공급처의 첫 실제 주문 시험이 통과한 뒤에 켜세요.",
@@ -148,7 +148,7 @@ const T = {
     robotHelp: "Not ordered yet — this only fills the cart on the supplier's site. Then press order on their site and tap 'Ordered on site' here.",
     flagMore: (n: number, u: string) => `Much more than last time (${n} ${u})`,
     flagCheaper: (name: string, sup: string, per: string) => `Cheaper in this group: ${name} (${sup}) ${per}`, siteDone: "I ordered on the site", siteHelp: "Order on the supplier's site yourself, then tap the button to record it.",
-    cartShot: "Cart screenshot", placed: "Ordered on site", placedAsk: "Was this order really placed on the supplier's site? It will be recorded as ordered.", placedOk: "Marked as ordered", noteLbl: "Note",
+    cartShot: "Cart screenshot", placed: "Ordered on site", placedAsk: "Was this order placed on the supplier's site? Crew checks their order list and marks it as ordered when it shows there.", placedOk: "Checking the supplier's order list", noteLbl: "Note",
     needTitle: (n: number) => `Action needed — ${n} not ordered yet`, needHelp: "This stays here until it is sorted.", retry: "Try again", cancelBtn: "Cancel", cancelAsk: "Why cancel? (required)", openSite: "Open supplier site", robotDown: "This order is not going through — order by hand.",
     autoPlace: "Auto-order (robot presses the supplier's order button)", autoPlaceHelp: "When on, ordering in Crew is the last step. Turn on once this supplier has gone into the cart right several times.",
     robotStaff: "Open the robot button to staff", robotStaffHelp: "When off, only the owner sees the robot button. Turn on after this supplier's first real order went through.",
@@ -1939,14 +1939,15 @@ function DeliveryDayChange({ storeId, order: o, t }: { storeId: string; order: S
 /** undefined = Crew already holds the supplier's order number; otherwise what to offer in the box: a number named in the order's own text, or nothing. */
 const siteNoGuess = (o: SentOrder) => (o.supplierOrderNo ? undefined : /\b[A-Z]{2,}[_-]\d{3,}\b/.exec(o.error ?? "")?.[0] ?? "");
 
-async function resolveOrder(storeId: string, id: string, action: "placed" | "placed_phone" | "retry" | "cancel" | "cleared" | "supplier_cancelled", t: (typeof T)[Lang], toast: ReturnType<typeof useToast>["toast"], deliverOn?: string | null, noGuess?: string) {
+async function resolveOrder(storeId: string, id: string, action: "placed" | "placed_sure" | "placed_phone" | "retry" | "cancel" | "cleared" | "supplier_cancelled", t: (typeof T)[Lang], toast: ReturnType<typeof useToast>["toast"], deliverOn?: string | null, noGuess?: string) {
   let reason: string | null = null, orderNo: string | undefined;
-  if (action === "placed" && !window.confirm(t.placedAsk)) return; // it records the order as placed — ask once
+  if (action === "placed" && !window.confirm(t.placedAsk)) return; // their order list is read first; it becomes ordered only when it shows there
   if (action === "placed_phone" && !window.confirm("Did the supplier take this order? It will be recorded as ordered.")) return;
+  if (action === "placed_sure" && !window.confirm("Is this order on the supplier's site? It will be recorded as ordered.")) return; // the list could not be read: the owner's word, asked once
   if (action === "cancel" || action === "supplier_cancelled") { reason = window.prompt(action === "cancel" ? t.cancelAsk : t.supCancelAsk)?.trim() || null; if (!reason) return; }
   // the site's number: asked (optional) only when Crew cannot tell it — a number named in the order's own text is used without asking (owner, 2026-12-06)
   if (action === "supplier_cancelled" && noGuess !== undefined) orderNo = noGuess || window.prompt(t.supNoAsk)?.trim();
-  try { await apiRequest("PUT", `/api/ordering/${storeId}/orders/${id}/resolve`, { action, reason, deliverOn, orderNo }); if (action === "placed") toast({ title: t.placedOk }); if (action === "placed_phone") toast({ title: "Marked as ordered" }); }
+  try { await apiRequest("PUT", `/api/ordering/${storeId}/orders/${id}/resolve`, { action, reason, deliverOn, orderNo }); if (action === "placed") toast({ title: t.placedOk }); if (action === "placed_sure" || action === "placed_phone") toast({ title: "Marked as ordered" }); }
   // pressed at a moment it cannot be done (the list here was a step behind): the plain reason, and the list catches up — never "Couldn't save"
   catch (e: any) { const why = refused(e); toast(why ? { title: why } : { title: t.saveFail, description: e?.message, variant: "destructive" }); }
   finally { await queryClient.invalidateQueries({ queryKey: [`/api/ordering/${storeId}/orders`] }); }
@@ -1959,8 +1960,8 @@ const untilText = (iso?: string) => { if (!iso) return ""; const d = new Date(is
 /** B: what the order's card says while the cause is outside Crew — null otherwise. */
 const outsideSaid = (o: SentOrder) => outsideText(o.status, o.stop as Outside, o.supplierName, untilText((o.stop as Outside)?.until));
 /** Why this order's buttons cannot be pressed right now (the server's WHY_NOT lines) — null when they can. They come back by themselves: the list follows the order. */
-export const orderBusy = (o: Pick<SentOrder, "status" | "error">): string | null =>
-  o.status === "working" ? "Crew is ordering this now" : o.status === "placing" && !o.error ? "Checking with the supplier" : ["cancelling", "clearing"].includes(o.status) ? "This order is being cancelled" : null;
+export const orderBusy = (o: Pick<SentOrder, "status" | "error" | "onList">): string | null =>
+  onListChecking(o.onList) && ["in_cart", "failed", "queued", "placing"].includes(o.status) ? ON_LIST_CHECKING : o.status === "working" ? "Crew is ordering this now" : o.status === "placing" && !o.error ? "Checking with the supplier" : ["cancelling", "clearing"].includes(o.status) ? "This order is being cancelled" : null;
 
 function ResolveButtons({ storeId, order: o, lang, isAdmin, down }: { storeId: string; order: SentOrder; lang: Lang; isAdmin: boolean; /** the ordering computer is silent */ down?: boolean }) {
   const t = T[lang]; const { toast } = useToast();
@@ -1971,6 +1972,8 @@ function ResolveButtons({ storeId, order: o, lang, isAdmin, down }: { storeId: s
   const [going, setGoing] = useState(false), byHand = o.status === "cancelling" && !!down, why = byHand ? null : orderBusy(o), off = going || !!why; // byHand: nobody will empty the cart for them — the person does, and says so
   const act = async (a: Parameters<typeof resolveOrder>[2]) => { setGoing(true); try { await resolveOrder(storeId, o.id, a, t, toast); } finally { setGoing(false); } };
   const BTN_OFF = "disabled:opacity-40";
+  // E: "Ordered on site" was pressed and their order list did not confirm it — said plainly, with the one next step
+  const listSaid = onListText(o.onList, o.supplierName, isAdmin), sure = isAdmin && o.onList?.state === "cannot_tell";
   // B: the supplier's site is not answering. While Crew tries by itself the only button is Cancel; once it has stopped, one action — contact the supplier — and the two ways to tell Crew what happened
   if (retryingItself(o.status, o.stop as Outside)) return (
     <button type="button" className={`${BTN_QUIET} ${BTN_OFF} sm:max-w-sm`} disabled={off} onClick={() => act("cancel")} data-testid={`button-order-cancel-${o.id}`}>{t.cancelBtn}</button>
@@ -1996,9 +1999,11 @@ function ResolveButtons({ storeId, order: o, lang, isAdmin, down }: { storeId: s
   return (
     <div className="flex flex-col gap-2 sm:max-w-sm">
       {why && <p className="flex items-center gap-1.5 text-[14px] font-medium text-[#6a6a6a]" role="status" data-testid={`text-order-busy-${o.id}`}><Loader2 className="h-4 w-4 animate-spin" />{why}</p>}
+      {!why && listSaid && <div className="flex gap-2.5 rounded-2xl bg-white/70 px-3.5 py-3 text-[14px] leading-snug text-[#222222]" role="status" data-testid={`text-on-list-${o.onList!.state}-${o.id}`}>
+        <CircleAlert className="mt-0.5 h-5 w-5 shrink-0 text-[#B45309]" /><span><b className="block text-[15px] font-semibold">{listSaid.title}</b>{listSaid.text}</span></div>}
       {(o.status !== "placing" || why) && (canSend ? <button type="button" className={`${BTN_RED} ${BTN_OFF}`} disabled={off} onClick={() => act("retry")} data-testid={`button-order-retry-${o.id}`}>{t.retry}</button> : sorts)}
       <div className="flex gap-2">
-        {isAdmin && <button type="button" className={`${BTN_QUIET} ${BTN_OFF} whitespace-nowrap px-2`} disabled={off} onClick={() => act("placed")} data-testid={`button-order-placed-${o.id}`}>{t.placed}</button>}
+        {isAdmin && <button type="button" className={`${BTN_QUIET} ${BTN_OFF} whitespace-nowrap px-2`} disabled={off} onClick={() => act(sure ? "placed_sure" : "placed")} data-testid={`button-order-placed-${o.id}`}>{sure ? "Mark as ordered" : t.placed}</button>}
         <button type="button" className={`${BTN_QUIET} ${BTN_OFF}`} disabled={off} onClick={() => act("cancel")} data-testid={`button-order-cancel-${o.id}`}>{t.cancelBtn}</button>
       </div>
     </div>

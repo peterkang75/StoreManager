@@ -143,8 +143,60 @@ const x = await ans("extra");
 assert.match(await both([() => sendOrder("s", "e", L({ m: 5 }), null, null, mail, null, x), () => sendOrder("s", "e", L({ m: 5 }), null, null, mail, null, x)]), /^(busy|second) went$/); // the other phone is shown the state as it is now (still sending, or the new order)
 assert.equal(mails, 2); assert.equal(await count("e"), 2);
 
-// ── B: the supplier's site is not answering (outside Crew): Crew keeps trying by itself until 30 minutes before the cut-off, then one thing is left — contact the supplier ──
+// ── E: "Ordered on site" becomes ordered only when the supplier's order list shows it ──
 await db.execute(sql`UPDATE purchase_orders SET status = 'cancelled' WHERE supplier_id = 'p'`);
+const CHECK = "Checking the supplier's order list";
+const cart = async (day: string) => { const id = (await queueRobotOrder("s", "p", L({ a: 1 }), null, null, false, day)).id as string; await db.execute(sql`UPDATE purchase_orders SET status = 'in_cart' WHERE id = ${id}`); return id; };
+const chk = async (id: string) => (await q(sql`SELECT site_check FROM purchase_orders WHERE id = ${id}`))[0].site_check as any;
+const robotSays = (id: string, c: object, ago = "0 minutes") => db.execute(sql`UPDATE purchase_orders SET site_check = site_check || ${JSON.stringify(c)}::jsonb || jsonb_build_object('at', to_char((now() - ${ago}::interval) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')) WHERE id = ${id}`);
+const settle = () => claimRobotJob(null); // every look by the ordering computer (and every read of the order list on a phone) acts on the answers
+const s1 = await cart("2026-12-16");
+assert.equal(await resolveRobotOrder("s", s1, "placed", null), true);
+assert.equal(await resolveRobotOrder("s", s1, "placed", null), true);              // pressed twice / from two phones: one question
+assert.equal(await st(s1), "in_cart"); assert.equal((await chk(s1)).state, "asked"); // NOT ordered yet
+assert.equal((await q(sql`SELECT count(*)::int AS n FROM robot_checks`))[0].n, 1);
+assert.equal(await resolveRobotOrder("s", s1, "retry", null), CHECK);              // while their list is read nothing else happens to it: a Try again here could order it twice
+assert.equal(await resolveRobotOrder("s", s1, "cancel", "x"), CHECK);
+assert.equal(await resolveRobotOrder("s", s1, "placed_sure", null), CHECK);
+assert.equal(await heldAs(() => queueRobotOrder("s", "p", L({ b: 1 }), null, null, false, "2026-12-16")), "second"); // a person says it is ordered: not "certainly un-sent"
+await db.execute(sql`UPDATE purchase_orders SET status = 'queued' WHERE id = ${s1}`);
+assert.equal(await claimRobotJob(null), null);                                      // and it is not run meanwhile
+await db.execute(sql`UPDATE purchase_orders SET status = 'in_cart' WHERE id = ${s1}`);
+// their list does not show it: read once more five minutes later (a list can lag) — still checking until then
+await robotSays(s1, { state: "not_found", reads: 1, why: "Not on their order list" });
+await settle(); assert.equal((await chk(s1)).state, "not_found"); assert.equal(await resolveRobotOrder("s", s1, "retry", null), CHECK);
+await robotSays(s1, {}, "6 minutes"); await settle();
+assert.equal((await chk(s1)).state, "asked"); assert.equal((await chk(s1)).reads, 1);
+// still not there: it does NOT become ordered, and the buttons are back — Try again orders it
+await robotSays(s1, { state: "not_found", reads: 2, why: "Not on their order list" }); await settle();
+assert.equal(await st(s1), "in_cart");
+assert.equal(await resolveRobotOrder("s", s1, "placed_sure", null), "Crew checks the supplier's order list first"); // "not found" is never overruled by a press
+assert.equal(await resolveRobotOrder("s", s1, "retry", null), true);
+assert.equal(await st(s1), "queued"); assert.equal(await chk(s1), null);
+// found: ordered, with their number
+await db.execute(sql`UPDATE purchase_orders SET status = 'in_cart' WHERE id = ${s1}`);
+assert.equal(await resolveRobotOrder("s", s1, "placed", null), true);
+await robotSays(s1, { state: "found", reads: 1, no: "PSF_1" }); await settle();
+assert.equal(await st(s1), "sent"); assert.equal((await q(sql`SELECT supplier_order_no AS no FROM purchase_orders WHERE id = ${s1}`))[0].no, "PSF_1");
+assert.equal(await resolveRobotOrder("s", s1, "placed", null), true);              // pressed again afterwards: fine, nothing changes
+// no answer in ten minutes (the ordering computer is silent): cannot tell — the owner looks on the site and says so
+const s2 = await cart("2026-12-17");
+assert.equal(await resolveRobotOrder("s", s2, "placed", null), true);
+await db.execute(sql`UPDATE purchase_orders SET site_check = site_check || jsonb_build_object('askedAt', to_char((now() - interval '11 minutes') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')) WHERE id = ${s2}`);
+await settle();
+assert.equal((await chk(s2)).state, "cannot_tell"); assert.equal(await st(s2), "in_cart");
+assert.equal(await resolveRobotOrder("s", s2, "placed_sure", null), true);
+assert.equal(await resolveRobotOrder("s", s2, "placed_sure", null), true);         // twice: fine
+assert.equal(await st(s2), "sent");
+// logins to their site are paused: said at once, nothing is left "checking" for ever
+await db.execute(sql`INSERT INTO robot_sites (site, locked_at) VALUES ('pearl', now())`);
+const s3 = await cart("2026-12-18");
+assert.equal(await resolveRobotOrder("s", s3, "placed", null), true);
+assert.equal((await chk(s3)).state, "cannot_tell"); assert.equal(await st(s3), "in_cart");
+assert.equal(await resolveRobotOrder("s", s3, "cancel", "x"), true);               // never stuck: the other buttons work
+
+// ── B: the supplier's site is not answering (outside Crew): Crew keeps trying by itself until 30 minutes before the cut-off, then one thing is left — contact the supplier ──
+await db.execute(sql`UPDATE purchase_orders SET status = 'cancelled' WHERE supplier_id = 'p'`); await db.execute(sql`DELETE FROM robot_sites`);
 const down = { ok: false, message: "ERR_CERT_DATE_INVALID", shot: null, why: { reason: "site_down", who: "retry", ordered: "no", outside: true, cause: "certificate", said: "certificate has expired" } };
 const stopOf = async (id: string) => (await q(sql`SELECT stop_reason FROM purchase_orders WHERE id = ${id}`))[0].stop_reason as any;
 const due = (id: string) => db.execute(sql`UPDATE purchase_orders SET next_try_at = now() WHERE id = ${id}`);
