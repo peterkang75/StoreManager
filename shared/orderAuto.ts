@@ -71,8 +71,13 @@ export const unskippedText = (supplier: string, day: string, who: string | null)
 export const skipRemindText = (supplier: string, day: string, usual: string | null) =>
   usual ? `${usual} The standing order is skipped for ${dayLabel(day)}: only what people added will go.`
     : `${supplier}: the ${dayLabel(day)} delivery is skipped, so nothing will be ordered. Need some after all? Undo the skip or add items on the Order screen.`;
+/** What an automatic extra order carries in auto_note, for its result notice: its lines, and the amounts far above the last order if any. */
+export const extraNote = (lines: BasketLine[]) => `extra: ${lines.map(l => `${l.qty} x ${l.name}`).join(", ")}${farText(lines) ? ` | ${farText(lines)}` : ""}`;
 export const byHandText = (supplier: string) => `[Order] ${supplier} order was NOT sent: this supplier's orders are sent by a person. Check it and send it on the Order screen.`;
 export function resultText(supplier: string, kind: "placed" | "stopped" | "waiting", reason: string | null, unusual: string | null) {
+  const x = /^extra: (.*?)(?: \| (.*))?$/.exec(unusual ?? ""); // an extra order (extraNote): said as one, with what was in it
+  if (kind === "placed" && x) return `[Order] ${supplier}: an extra order was sent automatically (${x[1]}).${x[2] ? ` Unusual amount: ${x[2]}.` : ""}`;
+  if (x) unusual = x[2] ?? null;
   if (kind === "placed") return `[Order] ${supplier} order was sent automatically.${unusual ? ` Unusual amount: ${unusual}.` : ""}`;
   if (kind === "waiting") return `[Order] ${supplier} order has NOT gone yet: the ordering computer is offline. It goes when the computer is back.`;
   const why = (reason ?? "it needs a person").replace(/\b(the )?(order )?robot\b/gi, "the ordering computer").replace(/\s+/g, " ").trim().slice(0, 140);

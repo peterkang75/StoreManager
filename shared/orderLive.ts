@@ -43,7 +43,11 @@ export function combine(was: Amount[], now: Amount[]): Amount[] {
 /** While Crew is busy with the supplier's order: the one line under the switched-off button. */
 export const busyText = (why: string) => ({ title: why, text: "You can send this in a moment — the button comes back by itself." });
 /** Items in the basket that an earlier order for the same delivery keeps from going by themselves. */
-export const heldBand = (n: number, dayText: string | null, waiting: boolean, autoAt: string | null) => (waiting && autoAt ? {
+export const heldBand = (n: number, dayText: string | null, waiting: boolean, autoAt: string | null, /** the earlier order has certainly reached the supplier */ gone = false, /** the supplier has a minimum order */ min = false) => (gone && autoAt ? {
+  // the earlier order has reached the supplier and the automatic send is on: these go then as an extra order (owner, 2026-12-18) — unless that order alone is under the supplier's minimum
+  title: `${n} item${n === 1 ? "" : "s"} go${n === 1 ? "es" : ""} at ${autoAt}`,
+  text: `An order${dayText ? ` for ${dayText}` : " for today"} has already gone. ${n === 1 ? "This goes" : "These go"} at ${autoAt} as an extra order${min ? " — if it reaches the supplier's minimum order" : ""}.`,
+} : waiting && autoAt ? {
   // the earlier order is still waiting and the automatic send is on: these are added to it then (owner, 2026-12-18) — nothing for a person to choose
   title: `${n} item${n === 1 ? "" : "s"} go${n === 1 ? "es" : ""} at ${autoAt}`,
   text: `An order${dayText ? ` for ${dayText}` : " for today"} is already waiting. ${n === 1 ? "This is" : "These are"} added to it at ${autoAt} and go as one order.`,

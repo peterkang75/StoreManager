@@ -1,6 +1,6 @@
 // npx tsx shared/orderAuto.check.ts
 import assert from "node:assert/strict";
-import { autoAction, byHandText, dueAt, farAbove, holdText, mustSendText, remindText, resultText, resumeFills, sendDayFor, skipRemindText, skippedText, sydney, unskippedText } from "./orderAuto";
+import { autoAction, byHandText, extraNote, dueAt, farAbove, holdText, mustSendText, remindText, resultText, resumeFills, sendDayFor, skipRemindText, skippedText, sydney, unskippedText } from "./orderAuto";
 
 const syd = (s: string) => new Date(`${s}+11:00`); // Sydney is UTC+11 in December
 assert.deepEqual(sydney(syd("2026-12-07T19:59")), { day: "2026-12-07", hm: "19:59" });
@@ -32,6 +32,10 @@ assert.equal(remindText("Pearl Seafoods", null, odd), "[Order] Pearl Seafoods ba
 assert.match(holdText("Pearl Seafoods", odd), /NOT sent: Prawn Cutlet 1kg 20 \(last order 2\)/);
 assert.equal(resultText("Green Star", "placed", null, "Avocado 9 (last order 1)"), "[Order] Green Star order was sent automatically. Unusual amount: Avocado 9 (last order 1).");
 assert.match(resultText("Pearl Seafoods", "waiting", null, null), /NOT gone yet/);
+// an automatic extra order: said as one, with what was in it
+assert.equal(resultText("Pearl", "placed", null, extraNote([{ name: "Tuna", qty: 3, last: 3 }, { name: "Salmon", qty: 1, last: null }])), "[Order] Pearl: an extra order was sent automatically (3 x Tuna, 1 x Salmon).");
+assert.equal(resultText("Pearl", "placed", null, extraNote(odd)), `[Order] Pearl: an extra order was sent automatically (${odd.map(l => `${l.qty} x ${l.name}`).join(", ")}). Unusual amount: ${farAbove(odd).map(l => `${l.name} ${l.qty} (last order ${l.last})`).join(", ")}.`);
+assert.match(resultText("Pearl", "stopped", "It needs a person", extraNote([{ name: "Tuna", qty: 3, last: 3 }])), /did NOT go through: It needs a person/);
 for (const t of [resultText("Pearl Seafoods", "stopped", "The robot could not log in", null), byHandText("Yangzi"), holdText("P", odd), remindText("P", "20:00", odd)]) assert.doesNotMatch(t, /robot|crew/i);
 assert.match(resultText("Pearl Seafoods", "stopped", "NOT ordered — the site shows delivery on Tue 8 Dec, not Mon 7 Dec", null), /did NOT go through: NOT ordered — the site shows delivery on Tue 8 Dec/);
 // stage 4: the day a basket held for a later delivery day is sent

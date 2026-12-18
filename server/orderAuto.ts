@@ -10,7 +10,8 @@ import { orderingSheet, queueRobotOrder, sendOrderSms, sendOrder, basketSent, ba
 import { heldText, combine } from "@shared/orderLive";
 import { dayLabel } from "@shared/orderText";
 import { notify } from "./notify";
-import { autoAction, byHandText, dueAt, farText, holdText, mustSendText, remindText, resultText, skipRemindText, sydney, type BasketLine } from "@shared/orderAuto";
+import { minOrderCheck } from "@shared/orderQty";
+import { autoAction, byHandText, dueAt, extraNote, farText, holdText, mustSendText, remindText, resultText, skipRemindText, sydney, type BasketLine } from "@shared/orderAuto";
 
 type Sent = { ok: true } | { ok: false; error: string };
 export type AutoDeps = {
@@ -76,7 +77,7 @@ export async function orderAutoTick(d: AutoDeps, now = new Date()) {
 
 const channelOf = (b: { orderMethod: string | null }) => (b.orderMethod === "sms" ? "sms" : b.orderMethod === "email" ? "email" : "robot") as "sms" | "email" | "robot";
 /** The basket goes out exactly as a sender's send would: the same functions the send routes call. */
-export async function autoSend(d: AutoDeps, storeId: string, b: { supplierId: string; cutoff?: string | null; orderMethod: string | null; canAuto: boolean; noCancel: boolean; nextOnly: boolean; heldDay: string | null; items?: Array<{ productId: string; prevQty: number | null }> }, lines: Array<BasketLine & { productId: string }>, name: string, today: string) {
+export async function autoSend(d: AutoDeps, storeId: string, b: { supplierId: string; cutoff?: string | null; orderMethod: string | null; canAuto: boolean; noCancel: boolean; nextOnly: boolean; heldDay: string | null; minOrder?: number | null; items?: Array<{ productId: string; prevQty: number | null; price?: number | null; staffPer?: number | null; exRatio?: number | null; gstRate?: number | null }> }, lines: Array<BasketLine & { productId: string }>, name: string, today: string) {
   // not done after all: the claim is given back, and the next minute looks at this basket again (with the orders as they are then)
   const later = () => db.execute(sql`DELETE FROM order_auto_log WHERE store_id = ${storeId} AND supplier_id = ${b.supplierId} AND day = ${today}::date AND kind = 'send' AND person = ''`);
   // a person sent this supplier's order this very minute: theirs stands (their send also refuses for two minutes after ours — routes "left"). What is still in the basket after that is looked at again
@@ -88,7 +89,17 @@ export async function autoSend(d: AutoDeps, storeId: string, b: { supplierId: st
   // (the same item: amounts added), and goes as one order. What sits in this day's basket is meant for this day — another day has its own basket (owner, 2026-12-18).
   // An order that has gone, or may have, is still a person's choice (the catch below).
   const met = await orderLive(storeId, b.supplierId, channelOf(b), on), was = met.live?.kind === "fold" ? met.met!.was!.lines : null;
-  const answer = was && met.live?.kind === "fold" ? { how: "combine" as const, id: met.live.id, stamp: met.stamp } : null;
+  // The earlier order has certainly reached the supplier: what was added since goes as an extra order, as "Send as an extra order" does — the basket as it is
+  // (an item that is in both goes again in the basket's amount). Not when it is unclear whether the earlier one went (never guessed), and not when the extra
+  // order alone does not certainly reach the supplier's minimum: those stay a person's choice (owner, 2026-12-18).
+  const gone = met.live?.kind === "second" && !met.live.unclear ? met.live : null;
+  const reaches = () => ["met", "none"].includes(minOrderCheck(lines.map(l => { const it = b.items?.find(i => i.productId === l.productId), q = it?.staffPer && l.qty > 0 ? Math.ceil(l.qty / it.staffPer - 1e-9) * it.staffPer : l.qty;
+    return { amount: it?.price == null ? null : it.price * q, exRatio: it?.exRatio ?? null, gstRate: it?.gstRate ?? null }; }), b.minOrder ?? null).state);
+  const answer = was && met.live?.kind === "fold" ? { how: "combine" as const, id: met.live.id, stamp: met.stamp }
+    : gone && reaches() ? { how: "extra" as const, id: gone.id, stamp: met.stamp } : null;
+  if (met.live?.kind === "busy") return void await later();
+  // an order for this delivery that Crew may not add to by itself (unclear whether it went, or the extra order is under the minimum): nothing sent, the basket untouched — one notice, and the band on the screen
+  if (met.live && !answer) return tell(storeId, b, today, heldText(name, lines.length, met.day ? dayLabel(met.day) : null, false));
   // the far-above-usual hold looks at the order as it would go: the combined amounts
   const whole = !was ? lines : combine(was, input).map(c => { const mine = lines.find(l => l.productId === c.productId), old = was.find(l => l.productId === c.productId);
     return { productId: c.productId, name: mine?.name ?? old!.name, qty: c.qty, last: old ? b.items?.find(i => i.productId === c.productId)?.prevQty ?? null : mine!.last }; });
@@ -97,13 +108,11 @@ export async function autoSend(d: AutoDeps, storeId: string, b: { supplierId: st
     const r = b.orderMethod === "sms" ? await sendOrderSms(storeId, b.supplierId, input, null, null, d.orderSms, on, answer)
       : b.orderMethod === "email" ? await sendOrder(storeId, b.supplierId, input, null, null, d.orderMail, on, answer)
       : await queueRobotOrder(storeId, b.supplierId, input, null, null, false, on, answer);
-    await db.execute(sql`UPDATE purchase_orders SET auto = true, auto_note = ${farText(whole) || null} WHERE id = ${r.id}`);
+    await db.execute(sql`UPDATE purchase_orders SET auto = true, auto_note = ${(answer?.how === "extra" ? extraNote(lines) : farText(whole)) || null} WHERE id = ${r.id}`);
     await basketSent(storeId, b.supplierId, r.id, input, null);
   } catch (e: any) {
     // the orders changed between the look and the send (a person's press, the ordering computer starting): nothing was sent — looked at again next minute
-    if (e instanceof OrderHeld && (e.live.kind === "busy" || !answer)) return void await later();
-    // C: an order for this delivery has gone, or may have — what happens to these items is a person's choice, never Crew's own. Nothing sent; the basket is untouched
-    if (e instanceof OrderHeld && e.live.kind !== "busy") return tell(storeId, b, today, heldText(name, lines.length, e.live.day ? dayLabel(e.live.day) : null, e.live.kind === "fold"));
+    if (e instanceof OrderHeld) return void await later();
     await tell(storeId, b, today, resultText(name, "stopped", String(e?.message ?? e), null)); // no order was made: the basket is untouched
   }
 }

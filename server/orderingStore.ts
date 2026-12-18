@@ -230,12 +230,12 @@ export async function orderingSheet(storeId: string) {
   }
   const [hb] = ((await db.execute(sql`SELECT seen_at FROM order_robot_heartbeat WHERE id = 'mac'`)) as any).rows;
   const [me] = ((await db.execute(sql`SELECT order_name FROM stores WHERE id = ${storeId}`)) as any).rows;
-  const blocks = Array.from(suppliers.values()).map(b => ({ ...b, heldDay: held.get(b.supplierId) ?? null, waits: null as { kind: "fold" | "second"; day: string } | null,
+  const blocks = Array.from(suppliers.values()).map(b => ({ ...b, heldDay: held.get(b.supplierId) ?? null, waits: null as { kind: "fold" | "second"; day: string; /** second: the earlier order is not confirmed as placed */ unclear?: boolean } | null,
       laterDays: Array.from(laterBy.get(b.supplierId) ?? []).sort().map(([day, items]) => ({ day, items, sendOn: sendDayFor(day, b) })) }));
   // items in the basket while an order for the same delivery exists: they go only when a person chooses (the band on the supplier's page; the automatic send leaves them)
   await Promise.all(blocks.filter(b => (b.items as any[]).some(i => i.basket)).map(async b => {
     const m = await orderMeets(storeId, b.supplierId, (b as any).nextOnly ? null : b.heldDay).catch(e => { console.error("order meets:", e); return null; });
-    if (m && m.kind !== "busy") b.waits = { kind: m.kind, day: m.day };
+    if (m && m.kind !== "busy") b.waits = { kind: m.kind, day: m.day, ...(m.kind === "second" ? { unclear: m.unclear } : {}) };
   }));
   return { season, weekStart: thisWeek, today: sydneyToday(), orderName: (me?.order_name as string | null) ?? null, suppliers: blocks, robotSeenAt: hb?.seen_at ?? null, senders: await senderNames(storeId).catch(() => null) };
 }

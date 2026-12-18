@@ -261,10 +261,26 @@ await db.execute(sql`INSERT INTO order_auto_log (store_id, supplier_id, day, kin
 await autoSend(noSend, "s", B("2026-12-26"), bl({ b: 3 }), "Pearl", today);
 assert.equal(await lines(w3), "a:2"); assert.deepEqual(await liveOn("2026-12-26"), [w3]);
 assert.equal((await q(sql`SELECT 1 FROM order_auto_log WHERE supplier_id = 'p' AND kind = 'send' AND day = ${today}::date`)).length, 0);
-// it has gone to the supplier: not combined, no second order — still a person's choice
-await db.execute(sql`UPDATE purchase_orders SET status = 'sent', sent_at = now() WHERE id = ${w3}`);
+// ── …and one that has certainly reached the supplier: what was added since goes as an extra order, the basket as it is (owner, 2026-12-18) ──
+const claimed = async () => (await q(sql`SELECT 1 FROM order_auto_log WHERE supplier_id = 'p' AND kind = 'send' AND day = ${today}::date`)).length;
+const claimIt = () => db.execute(sql`INSERT INTO order_auto_log (store_id, supplier_id, day, kind) VALUES ('s', 'p', ${today}::date, 'send') ON CONFLICT DO NOTHING`);
+// unclear whether it went (the order button was pressed, no answer): never guessed — nothing sent, and it is not looked at again (one notice)
+await db.execute(sql`UPDATE purchase_orders SET status = 'failed', press_note = 'pressed', error = 'not clear' WHERE id = ${w3}`); await claimIt();
 await autoSend(noSend, "s", B("2026-12-26"), bl({ b: 3 }), "Pearl", today).catch(() => {}); // the notice itself needs tables this check does not make
-assert.equal(await lines(w3), "a:2"); assert.deepEqual(await liveOn("2026-12-26"), [w3]);
+assert.deepEqual(await liveOn("2026-12-26"), [w3]); assert.equal(await claimed(), 1);
+// it has gone: an extra order with exactly the basket — an item that is in both goes again in the basket's amount, as the button does
+await db.execute(sql`UPDATE purchase_orders SET status = 'sent', sent_at = now(), press_note = NULL, error = NULL WHERE id = ${w3}`);
+await autoSend(noSend, "s", B("2026-12-26"), bl({ a: 1, b: 3 }), "Pearl", today);
+const x26 = (await liveOn("2026-12-26")).filter(id => id !== w3); assert.equal(x26.length, 1);
+assert.equal(await lines(x26[0]), "a:1 b:3"); assert.equal(await lines(w3), "a:2");
+assert.match((await q(sql`SELECT auto_note FROM purchase_orders WHERE id = ${x26[0]} AND auto`))[0].auto_note, /^extra: 1 x a, 3 x b$/);
+// under the supplier's minimum (or not certain to reach it — a line with no price): not sent, a person decides
+const w4 = (await queueRobotOrder("s", "p", L({ a: 2 }), null, "mina", false, "2026-12-27")).id as string; await basketSent("s", "p", w4, L({ a: 2 }), "mina"); await old(w4);
+await db.execute(sql`UPDATE purchase_orders SET status = 'sent', sent_at = now() WHERE id = ${w4}`);
+const priced = (price: number | null) => ({ ...B("2026-12-27"), minOrder: 100, items: [{ productId: "b", prevQty: null, price, staffPer: null, exRatio: 1, gstRate: 0 }] });
+for (const price of [10, null]) { await claimIt(); await autoSend(noSend, "s", priced(price), bl({ b: 3 }), "Pearl", today).catch(() => {}); assert.deepEqual(await liveOn("2026-12-27"), [w4]); assert.equal(await claimed(), 1); }
+await autoSend(noSend, "s", priced(40), bl({ b: 3 }), "Pearl", today);                       // 3 × $40 reaches $100: it goes
+assert.equal((await liveOn("2026-12-27")).length, 2);
 
 console.log("oneOrder ok");
 await pool.end();

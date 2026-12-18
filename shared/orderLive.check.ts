@@ -45,6 +45,9 @@ assert.ok(!/robot/i.test(JSON.stringify(words)));                               
 assert.deepEqual(heldBand(2, "Fri 11 Dec", false, "8:00 pm"), { title: "2 items not sent", text: "An order for Fri 11 Dec has already gone. These wait here until someone chooses. They won't go at 8:00 pm." });
 assert.deepEqual(heldBand(2, "Fri 11 Dec", true, "8:00 pm"), { title: "2 items go at 8:00 pm", text: "An order for Fri 11 Dec is already waiting. These are added to it at 8:00 pm and go as one order." });
 assert.equal(heldBand(1, null, true, "8:00 pm").title, "1 item goes at 8:00 pm");
+assert.deepEqual(heldBand(2, "Fri 11 Dec", false, "8:00 pm", true, true), { title: "2 items go at 8:00 pm", text: "An order for Fri 11 Dec has already gone. These go at 8:00 pm as an extra order — if it reaches the supplier's minimum order." });
+assert.equal(heldBand(1, null, false, "8:00 pm", true).text, "An order for today has already gone. This goes at 8:00 pm as an extra order.");
+assert.equal(heldBand(2, "Fri 11 Dec", false, null, true).title, "2 items not sent"); // no automatic send: a person chooses, as before
 assert.equal(heldBand(1, null, true, null).text, "An order for today is already waiting. This waits here until someone chooses.");
 assert.equal(heldText("Pearl", 3, "Fri 11 Dec", false), "[Order] Pearl: 3 items were NOT sent — an order for Fri 11 Dec has already gone. Open the Order screen and choose what to do.");
 console.log("orderLive ok");
