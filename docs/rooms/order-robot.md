@@ -606,3 +606,9 @@ node run.mjs try <site> CODE=QTY # Crew 없이 담아 보기
 - **D**: 읽을 때마다, 열린 Crew 주문(가장 최근 하나)에 품목이 다른(또는 품목을 알 수 없는) 새 주문을 `site_candidate`로. `answer: "no"`인 번호는 다시 안 올린다.
 - **C·F**: 로봇 코드 변경 없음. 같은 날 두 번째 주문은 Pearl만 본 적 있음(19·20 Nov).
 - 시험: `server/onList.dbcheck.ts`, `server/alreadyOrdered.dbcheck.ts`, `robot/sites/check.test.mjs`. **실제로 돈 것은 없다**(화면에서 부르는 곳이 아직 없음).
+
+## §39 Pearl 만료 인증서 임시 예외 삭제 (2026-12-18, 사장님 "지워")
+
+- Pearl이 인증서를 갱신했다(일련번호 `BDE314AD8A932DC0`, 2026-12-11 ~ 2027-06-27, 12월 18일 5:46 pm 정상 검증). §35의 예외(`expiredCert`, `--ignore-certificate-errors-spki-list`)를 `robot/sites/pearl.mjs`와 `robot/run.mjs`에서 통째로 지웠다. Pearl은 다른 사이트와 똑같이 검사된다.
+- 예외는 12월 17일 0시에 이미 스스로 꺼져 있었다. 갱신 뒤 첫 실제 주문: 12월 17일 5:04 pm `PSF_72613`(예외 없이).
+- 인증서 문제로 멈추면 지금처럼 `site_down` + `cause: "certificate"`로 보고된다(그대로).
