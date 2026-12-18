@@ -233,6 +233,39 @@ await db.execute(sql`UPDATE purchase_orders SET status = 'cancelled' WHERE id = 
 for (let i = 0; i < 3; i++) { await due(b3); assert.equal((await claimRobotJob(null))?.id, b3); assert.equal(await robotResult(b3, { ...down, why: { reason: "site_down", who: "retry", ordered: "no" } }), i < 2 ? "queued" : "failed"); }
 assert.equal(await resolveRobotOrder("s", b3, "placed_phone", null), "This order can't be changed now");
 
+// ── The automatic send meets an order for the same delivery that is still waiting: combined into it, one order (owner, 2026-12-18) ──
+const { autoSend } = await import("./orderAuto");
+await db.execute(sql.raw(`ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS auto_note text; UPDATE purchase_orders SET status = 'cancelled' WHERE status <> 'sent'`));
+const noSend = { orderSms: async () => ({ ok: true as const }), orderMail: async () => {} };
+const B = (day: string) => ({ supplierId: "p", orderMethod: "website", canAuto: true, noCancel: false, nextOnly: false, heldDay: day, items: [] });
+const bl = (x: Record<string, number>) => Object.entries(x).map(([productId, qty]) => ({ productId, qty, name: productId, last: null }));
+const old = (_id: string) => db.execute(sql`UPDATE purchase_orders SET created_at = created_at - interval '10 minutes'`); // no order of this supplier was "sent this very minute"
+const liveOn = async (day: string) => (await q(sql`SELECT id FROM purchase_orders WHERE deliver_on = ${day}::date AND status <> 'cancelled'`)).map(r => r.id as string);
+const today = sydney(new Date()).day;
+const w1 = (await queueRobotOrder("s", "p", L({ a: 2 }), null, "mina", false, "2026-12-24")).id as string; await basketSent("s", "p", w1, L({ a: 2 }), "mina"); await old(w1);
+await autoSend(noSend, "s", B("2026-12-24"), bl({ a: 1, b: 3 }), "Pearl", today);
+assert.equal(await lines(w1), "a:3 b:3"); assert.equal(await kept(w1), "a:3 b:3");            // the same item: amounts added — as the button does
+assert.deepEqual(await liveOn("2026-12-24"), [w1]);                                          // one order, not two
+assert.equal((await q(sql`SELECT auto, status FROM purchase_orders WHERE id = ${w1}`))[0].auto, true); assert.equal(await st(w1), "queued");
+// the run and a person's press at the same moment, and the run twice: never two orders, never a line doubled
+const w2 = (await queueRobotOrder("s", "p", L({ a: 2 }), null, "mina", false, "2026-12-25")).id as string; await basketSent("s", "p", w2, L({ a: 2 }), "mina"); await old(w2);
+const mine = await seen("combine", "2026-12-25");
+await Promise.allSettled([autoSend(noSend, "s", B("2026-12-25"), bl({ a: 1, b: 3 }), "Pearl", today), autoSend(noSend, "s", B("2026-12-25"), bl({ a: 1, b: 3 }), "Pearl", today),
+  queueRobotOrder("s", "p", L({ c: 1 }), null, "mina", false, "2026-12-25", mine)]);
+assert.deepEqual(await liveOn("2026-12-25"), [w2]);
+assert.ok(["a:3 b:3", "a:2 c:1"].includes(await lines(w2)), await lines(w2));
+// the ordering computer has just started on it: nothing is changed, and the send is looked at again next minute (its claim is given back)
+const w3 = (await queueRobotOrder("s", "p", L({ a: 2 }), null, "mina", false, "2026-12-26")).id as string; await basketSent("s", "p", w3, L({ a: 2 }), "mina"); await old(w3);
+await db.execute(sql`UPDATE purchase_orders SET status = 'working', robot_claimed_at = now() WHERE id = ${w3}`);
+await db.execute(sql`INSERT INTO order_auto_log (store_id, supplier_id, day, kind) VALUES ('s', 'p', ${today}::date, 'send') ON CONFLICT DO NOTHING`);
+await autoSend(noSend, "s", B("2026-12-26"), bl({ b: 3 }), "Pearl", today);
+assert.equal(await lines(w3), "a:2"); assert.deepEqual(await liveOn("2026-12-26"), [w3]);
+assert.equal((await q(sql`SELECT 1 FROM order_auto_log WHERE supplier_id = 'p' AND kind = 'send' AND day = ${today}::date`)).length, 0);
+// it has gone to the supplier: not combined, no second order — still a person's choice
+await db.execute(sql`UPDATE purchase_orders SET status = 'sent', sent_at = now() WHERE id = ${w3}`);
+await autoSend(noSend, "s", B("2026-12-26"), bl({ b: 3 }), "Pearl", today).catch(() => {}); // the notice itself needs tables this check does not make
+assert.equal(await lines(w3), "a:2"); assert.deepEqual(await liveOn("2026-12-26"), [w3]);
+
 console.log("oneOrder ok");
 await pool.end();
 })();

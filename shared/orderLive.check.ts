@@ -43,6 +43,8 @@ assert.deepEqual(combine([{ productId: "sal", qty: 3 }, { productId: "king", qty
 const words = [busyText("Crew is ordering this now"), heldBand(2, "Fri 11 Dec", false, "8:00 pm"), heldBand(1, null, true, null), heldText("Pearl", 3, "Fri 11 Dec", false), heldText("Pearl", 1, null, true)];
 assert.ok(!/robot/i.test(JSON.stringify(words)));                                 // staff never read "robot"
 assert.deepEqual(heldBand(2, "Fri 11 Dec", false, "8:00 pm"), { title: "2 items not sent", text: "An order for Fri 11 Dec has already gone. These wait here until someone chooses. They won't go at 8:00 pm." });
+assert.deepEqual(heldBand(2, "Fri 11 Dec", true, "8:00 pm"), { title: "2 items go at 8:00 pm", text: "An order for Fri 11 Dec is already waiting. These are added to it at 8:00 pm and go as one order." });
+assert.equal(heldBand(1, null, true, "8:00 pm").title, "1 item goes at 8:00 pm");
 assert.equal(heldBand(1, null, true, null).text, "An order for today is already waiting. This waits here until someone chooses.");
 assert.equal(heldText("Pearl", 3, "Fri 11 Dec", false), "[Order] Pearl: 3 items were NOT sent — an order for Fri 11 Dec has already gone. Open the Order screen and choose what to do.");
 console.log("orderLive ok");
