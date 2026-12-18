@@ -146,3 +146,12 @@
 - 버튼이 꺼진 이유를 아래 문장에 표시: "Give the group a name" / "Tick at least two products" / `There is already a group called "X". Use Add products on it.`(대소문자 무시; 서버도 같은 이름은 거절).
 - 시안과 다른 점: 알림은 앱의 기존 알림(위쪽 흰 상자)을 씀 — 시안의 아래쪽 검은 막대가 아님. 입력 칸은 창 전체 공통 모양(`fieldCls`).
 - 확인: 운영 화면에 가짜 자료를 끼워(`data/order-screen-check/new-group-fake.js`, 서버로 간 쓰기 0건) 390·1440 폭. 기록 `new-group-check.md`, 캡처 `new-group-0*.png`.
+
+## 2026-12-18 접힌 목록 줄에 "+" (209a0d3)
+- 사장님이 Products의 "Not ordered for over a month"에서 Katsuobushi를 찾았는데 "+가 없어". 주문 화면에만 있던 것.
+- 같은 호출을 씀: `PUT /api/ordering/:storeId/pin` (`pinItem`, 같은 줄을 다시 쓰는 방식이라 두 번·두 휴대폰에서 눌러도 한 건, 오류 없음). 두 번째 방법 없음. Ordering.tsx는 안 건드림.
+- 전에는 Products가 고정을 아예 안 읽었다(`pinnedOn: null`). `listProducts`가 고른 매장의 `pinned_on`을 돌려주고 화면이 `onOrderList`에 넘김 → 주문 화면에서 고정한 것도 Products 위 목록에 뜸(Katsuobushi는 12월 10일 고정분으로 이미 위에 있음).
+- 버튼은 그 호출이 통과시키는 사람에게만: 사장님 계정, 또는 그 매장에서 일하는 사람. 나머지는 버튼 자체가 없음.
+- 줄 전체가 버튼이라 "+"를 그 안에 넣을 수 없어 줄을 `div`로 감싸고 옆에 둠. PC에서는 "+" 없는 줄과 머리글에 같은 폭의 여백을 줘 칸이 맞음.
+- 차이 하나: Products의 "주문한 지 한 달"은 두 매장 날짜를 합쳐 보고 주문 화면은 그 매장만 봄(전부터 그랬음) — 그래서 두 화면의 접힌 목록이 완전히 같지는 않음.
+- 확인(Aside, 읽기만, 390·1440): 접힌 29줄에 "+" 29개(40x40), 위 78줄에는 없음, 가로 넘침 없음, PC 칸 맞음. `data/order-screen-check/products-pin-*`.
