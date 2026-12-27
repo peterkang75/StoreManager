@@ -7572,14 +7572,16 @@ export async function registerRoutes(
         }
       }
 
-      if (validInvoiceAttachments.length === 0) {
-        // ── Body-text fallback ─────────────────────────────────────────────
-        // Some suppliers (AGL, Telstra, Google Workspace, Stripe, etc.) put
-        // the invoice details directly in the email body instead of a PDF.
-        // Try to parse the body text; create a PENDING row only when the
-        // parser returns a positive amount AND at least one of (invoice#,
-        // due date). Falls through to FYI_ARCHIVE on any weaker signal so
-        // marketing/confirmation emails don't create ghost invoices.
+      // ── Body-text fallback ─────────────────────────────────────────────
+      // Some suppliers (AGL, Telstra, Google Workspace, Stripe, etc.) put
+      // the invoice details directly in the email body instead of a PDF.
+      // Try to parse the body text; create a PENDING row only when the
+      // parser returns a positive amount AND at least one of (invoice#,
+      // due date). Returns the response to send, or null on any weaker
+      // signal so marketing/confirmation emails don't create ghost invoices.
+      // Also used when a lone attachment can't be read (Total Equipment's
+      // linked PDF is a picture with no text, but the body has amount/REF/due).
+      const tryBodyInvoice = async (): Promise<Record<string, unknown> | null> => {
         const bodyTrim = emailBody.trim();
         if (bodyTrim.length >= 120) {
           try {
@@ -7628,7 +7630,7 @@ export async function registerRoutes(
                 const invNum = first.invoiceNumber || `BODY-${Date.now()}`;
                 if (existingInvNums.has(invoiceKey(invNum))) {
                   console.log(`[Webhook] Body-parse: ${invNum} already exists for ${matchedSupplier.name} — skipping as dupe`);
-                  return res.status(200).json({ received: true, action: "body_parse_duplicate", supplier: matchedSupplier.name, invoiceNumber: invNum });
+                  return { received: true, action: "body_parse_duplicate", supplier: matchedSupplier.name, invoiceNumber: invNum };
                 }
                 // Resolve storeId — try the admin-curated bodyAliases first
                 // (the most reliable signal for utility-style suppliers like
@@ -7663,7 +7665,7 @@ export async function registerRoutes(
                     },
                   } as any);
                   console.log(`[Webhook] Body-parse SUCCESS: ${matchedSupplier.name} #${invNum} $${first.totalAmount} → PENDING (store=${resolvedStoreId ?? "unassigned"})`);
-                  return res.status(200).json({ received: true, action: "parsed_from_body", supplier: matchedSupplier.name, invoiceNumber: invNum, amount: first.totalAmount });
+                  return { received: true, action: "parsed_from_body", supplier: matchedSupplier.name, invoiceNumber: invNum, amount: first.totalAmount };
                 } catch (createErr: any) {
                   console.warn(`[Webhook] Body-parse create failed for ${matchedSupplier.name}:`, createErr?.message ?? createErr);
                 }
@@ -7677,6 +7679,12 @@ export async function registerRoutes(
             console.warn(`[Webhook] Body-parse pipeline threw:`, bodyParseErr?.message ?? bodyParseErr);
           }
         }
+        return null;
+      };
+
+      if (validInvoiceAttachments.length === 0) {
+        const fromBody = await tryBodyInvoice();
+        if (fromBody) return res.status(200).json(fromBody);
         console.log(`[Webhook] Micro-Filter: No valid attachments → FYI_ARCHIVE (${matchedSupplier.name})`);
         return res.status(200).json({ received: true, action: "fyi_archived_no_attachment", supplier: matchedSupplier.name, reason: "No PDF/image attachments and body yielded no parseable invoice" });
       }
@@ -7768,6 +7776,14 @@ export async function registerRoutes(
 
         // ── Step 4: Handle unreadable PDF (claude: only when the parser returned nothing) ─
         if (useClaudeParser ? !apResult : !pdfResult) {
+          // one unreadable attachment: the body may still carry the invoice (as before Oct 2026)
+          if (validInvoiceAttachments.length === 1) {
+            const fromBody = await tryBodyInvoice();
+            if (fromBody) {
+              console.log(`[Webhook] Attachment "${attName}" unreadable — used the email body instead`);
+              return res.status(200).json({ ...fromBody, unreadableAttachment: attName });
+            }
+          }
           const placeholder = await storage.createSupplierInvoice({
             supplierId: matchedSupplier.id, storeId: null,
             invoiceNumber: `EMAIL-${Date.now()}-${attIdx}`,

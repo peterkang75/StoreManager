@@ -1019,3 +1019,11 @@ All tables use `varchar` UUID primary keys (`gen_random_uuid()`).
 - [x] 운영 반영 (2026-12-03): 0715b9e 배포 후 15분 자동 처리가 매번 실패 — 재추출 조회에 닫는 괄호가 하나 더 있었음(운영 기록 `[lineItems] sweep failed: syntax error at or near ")"`). 10:55~12:53 동안 새 인보이스 품목 추출도 멈춤. fa4b388로 수정(파일의 조회를 그대로 운영에서 실행해 확인). 이후 운영: 898장 OK, 상품 가격 기록 GST 포함으로 재계산 — 공급처별 가격 합계 = 인보이스 총액(KTC $203,658 · Maru $52,947.80 · Riverina $36,823.40 · Pomona $909.15 등), GST 미확인 1줄(NumberKeepers). 예: Bakery 크루아상 $3.05 → $3.355. 실패 19장은 모두 기존 실패(Bakery OMI432277 장부 금액 불일치 · Escalate INV-00042950 · Foodlink 크레딧 · MULTIZ 할인 3 · NumberKeepers 4 · Total Equipment 그림 PDF 8).
   - 교훈: SQL을 바꾸면 파일에 적힌 조회를 그대로 꺼내 운영에서 실행해 볼 것(손으로 다시 쓴 조회로 시험하지 말 것).
   - [ ] 남은 것: Bakery OMI432277은 예전 품목 5줄이 GST 제외 가격으로 남음(장부 $182.43 vs 인보이스 $224.33 — 사장님 확인 후 장부 금액 고치면 자동으로 GST 포함 재계산).
+
+### Total Equipment — 10~12월 인보이스가 0원 검토함에 멈춤 (2026-12-27, 기획방 요청·사장님 "맡겨")
+- [x] 원인: 59df4b2(2026-10-19)가 "본문에 PDF 링크만 있는 메일"이면 링크의 PDF를 받아 첨부처럼 처리하게 바꿈. Total Equipment PDF는 글자 없는 그림 한 장(jsPDF) — 운영은 글자 추출 판독기(`AP_PARSER`≠claude)라 추출이 비어 "could not be read" 0원 REVIEW 행이 생기고, 9월까지 잘 되던 본문 읽기로는 넘어가지 않음. 증거: 9/17까지 본문으로 PENDING, 10/21부터 6건 모두 REVIEW·파일명이 링크 PDF 이름.
+- [x] 수정: 본문 읽기를 `tryBodyInvoice()`로 묶어, 첨부가 하나뿐인데 못 읽으면 먼저 본문으로 인보이스를 만듦(금액>0 + 번호나 납기일 있을 때만, 공급처+번호 중복 검사 그대로). 본문도 안 되면 예전처럼 REVIEW 행.
+- [x] 원본 확보: Aside로 accounts@ 그룹 메일 6통 확인(`data/total_equipment_emails.json`, 커밋 안 함). 파일명 6개가 멈춘 6건 메모와 정확히 일치. 받는 사람 EATEM Sandwich→Sandwich, Olitin Pty Ltd→Sushi. 모두 $480.00 — 10월 REF-ABVG(Sandwich)·REF-IJ40(Sushi) 납기 10/23, 11월 REF-VND3·REF-1F07 납기 11/20, 12월 REF-F7NI·REF-3N8U 납기 12/14.
+- [ ] 6건 운영 복구(REVIEW·0원 → PENDING, 위 번호·가게·금액·납기일, 결제 표시 안 함): SQL 준비됨, 자동 검사가 운영 쓰기를 막아 사장님 허락 대기.
+- 다른 공급처 같은 증상("could not be read" REVIEW): 0건.
+- 확인 안 한 것: 은행 결제 여부(Aside가 "12월 18일 결제"를 언급했으나 확인 안 함), 다음 달 메일이 실제로 본문으로 들어오는지(1월 중순 첫 메일에서 확인).
